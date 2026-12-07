@@ -97,7 +97,7 @@ A site's owner invites writers and Editors with links whose secret lives in the 
 the relay. Each mailbox is one `EditorialMailbox` object, named by its origin and ID, with its state in the object's
 SQLite storage (`src/mailbox-store.ts`), made only when the owner creates it; the protocol, its schemas and its limits are shared with the app in
 `src/shared/editorial/`. The relay holds only ciphertext and signatures: briefs inside sealed invitations, submission
-envelopes and their encrypted frames, and decisions.
+envelopes and their encrypted frames, attached photos' encrypted chunks, and decisions.
 
 - **The mailbox.** Its ID is the first 16 bytes of a SHA-256 over its owner's signing and encryption keys, so no one
   else can create it, and the creation is signed for one relay's origin.
@@ -111,17 +111,39 @@ envelopes and their encrypted frames, and decisions.
   frames before it is stored. The same submission ID with the same digest is answered with its first receipt; with
   other bytes, it is refused. Decisions come from the owner or an Editor the submission names as its reviewer, and
   are kept for the writer after the owner collects them.
-- **Limits.** Per mailbox: 128 MiB of ciphertext, 100 submissions waiting for the owner, and 32 active grants. Per
-  rolling hour: 10 new messages a grant, 40 a mailbox, the owner's decisions included.
+- **Attachments.** A submission's photos (at most 8, 24 MiB together) are kept in a private R2 bucket,
+  `MAILBOX_BLOBS`, that only the mailbox's object reads and writes (`src/blob-store.ts`, `src/mailbox-attachments.ts`):
+  no client ever reaches the bucket, and every chunk goes up and comes down through the mailbox's own operations. The
+  submission's envelope opens an upload that reserves its whole room in the mailbox and its place in the hour before
+  any chunk is written; its chunks follow one request each (`submissions/chunk`) under `staging/`, each under a key
+  of its own that the mailbox journals before writing it; and `submissions/commit` reads every chunk back, checks its
+  size and digest and each photo's digest as the writer's device signed it, writes each photo as one object under
+  `committed/`, and only then queues the submission for the owner. One request at a time commits an upload or
+  writes any one of its chunks; another meanwhile is refused with `upload_busy`, to try again shortly. An upload not
+  committed within an hour is let go and its room freed. The owner (`inbox/chunk`) and the Editors a submission names (`review/chunk`) fetch its
+  chunks one at a time. Whatever the mailbox lets go of (an acknowledged or expired submission, an abandoned upload, a
+  commit's leftovers) it queues for deletion in the same transaction and deletes at once, or by its alarm, retrying,
+  if the bucket fails; it refuses to serve a submission's chunks past its 30 days whether or not the bucket still
+  holds them. A mailbox without the binding takes submissions with no attachments and refuses the rest.
+- **Limits.** Per mailbox: 128 MiB of ciphertext, 100 submissions waiting for the owner, and 32 active grants; an
+  open upload counts as the submission it will be. Per rolling hour: 10 new messages a grant, 40 a mailbox, the
+  owner's decisions included, an upload counted from when it opened however it ends.
 - **The owner's intake.** The owner collects messages under a 60-second consumer lease whose generation goes up with
   every renewal and takeover; an acknowledgement under any lease but the current one is refused.
 - **Retention.** Every request first expires what is due, and the object's alarm, set in the same commit as each
   change, does it for a mailbox no one is using: lapsed links, ended grants' challenges, messages after 30 days, and
   the compact receipts that answer retries after 35. An ended grant's record (its ID and last generation, nothing
   secret) stays for a year, as long as a registration of it could still be accepted.
-- **Not yet.** Submissions with attachments are refused until attachments have a store of their own. A relay
-  without the `MAILBOXES` binding answers the mailbox origin with 503 and serves live sessions as before; the
-  production environment binds it when contributor links are provisioned there.
+- **Not yet in production.** A relay without the `MAILBOXES` binding answers the mailbox origin with 503 and serves
+  live sessions as before; the production environment binds it, and the `MAILBOX_BLOBS` bucket, when contributor
+  links are provisioned there. The bucket is private (no public access, no custom domain, no CORS rule) and has two
+  lifecycle rules, the backstop for anything the mailbox fails to delete itself:
+
+  ```sh
+  npx wrangler r2 bucket create siteorigin-builder-mailbox-blobs
+  npx wrangler r2 bucket lifecycle add siteorigin-builder-mailbox-blobs staging staging/ --expire-days 1
+  npx wrangler r2 bucket lifecycle add siteorigin-builder-mailbox-blobs committed committed/ --expire-days 30
+  ```
 
 ## Access
 
@@ -171,8 +193,8 @@ relay.
 ## Tests
 
 `tests/unit/relay-*.test.ts` run the relay in Cloudflare's local simulator (workerd, through wrangler) as part of
-`npm test`; `relay-mailbox-store.test.ts` runs the mailbox's state machine on Node's own SQLite, with the clock in the
-test's hands. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
+`npm test`, its R2 bucket simulated too; `relay-mailbox-store.test.ts` runs the mailbox's state machine and its
+attachments on Node's own SQLite and an in-memory blob store, with the clock in the test's hands. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
 Workers types, as part of `npm run typecheck`.
 
 ## Configuration

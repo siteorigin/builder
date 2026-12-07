@@ -1,6 +1,7 @@
 import { canonicalJson } from '../../src/shared/editorial/bytes';
 import { decisionSubjectProblem, type DecisionSubject } from '../../src/shared/editorial/envelope';
-import { EDITORIAL_VERSION, MAX_GRANT_LIFETIME_MS } from '../../src/shared/editorial/limits';
+import { frameBytes } from '../../src/shared/editorial/frames';
+import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_GRANT_LIFETIME_MS } from '../../src/shared/editorial/limits';
 import {
   CLAIMED_GRANT_MS,
   CONSUMER_LEASE_MS,
@@ -12,6 +13,7 @@ import {
   MESSAGE_RETENTION_MS,
   RECEIPT_RETENTION_MS,
   UNCLAIMED_LINK_MS,
+  UPLOAD_LIFETIME_MS,
   type ClaimChallenge,
   type ClaimResponse,
   type GrantState,
@@ -24,12 +26,14 @@ import {
   type OwnerChallenge,
   type Page,
   type Receipt,
-  type SignerProof
+  type SignerProof,
+  type UploadStatus
 } from '../../src/shared/editorial/mailbox';
 import { checkChallenge, checkClaim, checkReceipt, type ClaimState } from '../../src/shared/editorial/replay';
 import {
   quotaExceeded,
   type AssignmentScope,
+  type AttachmentDescriptor,
   type DecisionEnvelope,
   type DeviceChallenge,
   type GrantRegistration,
@@ -38,6 +42,7 @@ import {
   type SignedDeviceClaim,
   type SubmissionEnvelope
 } from '../../src/shared/editorial/wire';
+import { COMMITTED_PREFIX, STAGING_PREFIX } from './blob-store';
 
 /**
  * One contributor mailbox's state, in its EditorialMailbox object's SQLite database, and every change to it. Each
@@ -48,6 +53,12 @@ import {
  * The mailbox holds no plaintext: the owner's public keys, each grant's public scope, the owner's signed registration
  * of it and its sealed invitation (the brief it carries is encrypted), the claim that bound a device, challenges,
  * sealed messages, and receipts (a message's ID, digest and times, kept after its ciphertext is gone).
+ *
+ * A submission's attachments are kept in the mailbox's blob store (blob-store.ts), never here: the store keeps only
+ * where each chunk is and its size and digest. It reserves a submission's whole room when its upload opens, so no
+ * chunk is written beyond what the mailbox can hold, and names every object before it is written (blob_deletions), so
+ * an object whose upload or message the mailbox let go of is always deleted, if need be by the alarm, retrying. What
+ * writes and reads the objects, and verifies them, is mailbox-attachments.ts.
  *
  * Mutable counts (bytes held, pending submissions, active grants, messages in the last hour) are worked out from the
  * rows each time they are needed, never kept beside them, so they can never drift from what is stored.
@@ -149,6 +160,7 @@ CREATE TABLE IF NOT EXISTS receipts (
   forget_at INTEGER NOT NULL,
   host_acked_at INTEGER,
   subject TEXT,
+  upload_id TEXT,
   UNIQUE (kind, message_id)
 );
 CREATE INDEX IF NOT EXISTS receipts_by_sender ON receipts (counted, sender_grant_id, accepted_at);
@@ -163,11 +175,51 @@ CREATE TABLE IF NOT EXISTS messages (
   reviewers TEXT,
   writer_grant_id TEXT,
   writer_generation INTEGER,
-  writer_key_id TEXT
+  writer_key_id TEXT,
+  blobs TEXT
 );
 CREATE INDEX IF NOT EXISTS messages_by_pending ON messages (host_pending, seq);
 CREATE INDEX IF NOT EXISTS messages_by_writer ON messages (writer_grant_id, writer_generation, seq);
 CREATE INDEX IF NOT EXISTS messages_by_expiry ON messages (expires_at);
+CREATE TABLE IF NOT EXISTS uploads (
+  upload_id TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL UNIQUE,
+  grant_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  envelope TEXT NOT NULL,
+  body TEXT NOT NULL,
+  cipher_bytes INTEGER NOT NULL,
+  reviewers TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  began_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS uploads_by_grant ON uploads (grant_id, generation);
+CREATE INDEX IF NOT EXISTS uploads_by_expiry ON uploads (expires_at);
+CREATE TABLE IF NOT EXISTS upload_admissions (
+  grant_id TEXT NOT NULL,
+  began_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS upload_admissions_by_grant ON upload_admissions (grant_id, began_at);
+CREATE INDEX IF NOT EXISTS upload_admissions_by_began ON upload_admissions (began_at);
+CREATE TABLE IF NOT EXISTS upload_chunks (
+  upload_id TEXT NOT NULL,
+  attachment INTEGER NOT NULL,
+  chunk INTEGER NOT NULL,
+  key TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY (upload_id, attachment, chunk)
+);
+CREATE TABLE IF NOT EXISTS blob_deletions (
+  key TEXT PRIMARY KEY,
+  upload_id TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  retry_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS blob_deletions_by_upload ON blob_deletions (upload_id);
+CREATE INDEX IF NOT EXISTS blob_deletions_by_retry ON blob_deletions (retry_at);
 `;
 
 interface MailboxRow {
@@ -220,6 +272,8 @@ interface ReceiptRow {
   expires_at: number;
   host_acked_at: number | null;
   subject: string | null;
+  /** The upload whose commit queued it, for a submission with attachments. */
+  upload_id: string | null;
 }
 
 interface MessageRow extends ReceiptRow {
@@ -231,6 +285,33 @@ interface MessageRow extends ReceiptRow {
   writer_grant_id: string | null;
   writer_generation: number | null;
   writer_key_id: string | null;
+  blobs: string | null;
+}
+
+/** A submission with attachments while its chunks arrive: what it will be queued as, and the room it holds. */
+interface UploadRow {
+  upload_id: string;
+  submission_id: string;
+  grant_id: string;
+  generation: number;
+  digest: string;
+  envelope: string;
+  body: string;
+  cipher_bytes: number;
+  reviewers: string;
+  subject: string;
+  began_at: number;
+  expires_at: number;
+}
+
+/** One chunk an upload has received: where it is, and its size and SHA-256 as it arrived. */
+interface ChunkRow {
+  upload_id: string;
+  attachment: number;
+  chunk: number;
+  key: string;
+  bytes: number;
+  digest: string;
 }
 
 /** What the mailbox keeps of a submission for deciding it later: DecisionSubject, less the mailbox it is in. */
@@ -275,6 +356,66 @@ export interface VerifiedDecision {
 /** The proof a request carried, once its signature verified: what is left is the challenge's own record. */
 export type CheckedProof = { kind: 'owner'; challenge: OwnerChallenge } | { kind: 'device'; challenge: DeviceChallenge };
 
+/** Which upload a request is about: its submission and the upload's own ID. */
+export interface UploadRef {
+  submissionId: string;
+  uploadId: string;
+}
+
+/** One chunk of an attachment, by the attachment's ID and the chunk's index within it. */
+export interface ChunkPlace {
+  attachmentId: string;
+  index: number;
+}
+
+/** Where an arriving chunk is to be written, under a key no other write has used. */
+export interface ChunkTarget {
+  uploadId: string;
+  attachment: number;
+  chunk: number;
+  key: string;
+}
+
+/** A chunk an upload received, as its commit reads it back. */
+export interface StagedChunk {
+  attachment: number;
+  chunk: number;
+  key: string;
+  bytes: number;
+  digest: string;
+}
+
+/**
+ * What a commit has to do: read back each attachment's chunks, in order, check them, and write the attachment as one
+ * object at `key`. `acceptedAt` is when the commit began, the time its submission's 30-day deadline counts from.
+ */
+export interface CommitPlan {
+  uploadId: string;
+  submissionId: string;
+  acceptedAt: number;
+  attachments: Array<{ descriptor: AttachmentDescriptor; key: string; chunks: StagedChunk[] }>;
+}
+
+/** Where one chunk of a stored attachment is: its object, and the bytes of it the chunk takes. */
+export interface ChunkSource {
+  key: string;
+  offset: number;
+  length: number;
+  /** The submission's deadline: no chunk of it is served from then on, whatever the bucket still holds. */
+  expiresAt: number;
+}
+
+/** How long the first retry of a failed deletion waits; each one after waits twice as long, up to RETRY_MAX_MS. */
+const RETRY_BASE_MS = 30_000;
+const RETRY_MAX_MS = 60 * 60_000;
+/** How long a device is told to wait, in seconds, when the commit or chunk write it asks for is already under way. */
+const BUSY_RETRY_AFTER = 2;
+
+const stagingKey = (scope: string, uploadId: string, attachment: number, chunk: number, attempt: string) =>
+  `${STAGING_PREFIX}${scope}/${uploadId}/${attachment}/${chunk}/${attempt}`;
+const committedKey = (scope: string, uploadId: string, attempt: string, attachment: number) =>
+  `${COMMITTED_PREFIX}${scope}/${uploadId}/${attempt}/${attachment}`;
+
 export class MailboxStore {
   /**
    * Whether the mailbox's tables exist. They are made by its creation, never before: a request for a mailbox no one
@@ -282,9 +423,14 @@ export class MailboxStore {
    */
   private ready: boolean;
 
+  /**
+   * @param scope What the mailbox's blob keys start with, after their prefix: its object's own ID, which no other
+   *   mailbox shares, whatever its origin.
+   */
   constructor(
     private readonly sql: Sql,
-    private readonly transaction: <T>(fn: () => T) => T
+    private readonly transaction: <T>(fn: () => T) => T,
+    private readonly scope = 'mailbox'
   ) {
     this.ready = this.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'mailbox'").length > 0;
   }
@@ -569,12 +715,17 @@ export class MailboxStore {
       : null;
   }
 
-  /** The bytes the mailbox holds now, its pending submissions and its active grants. */
+  /**
+   * The bytes the mailbox holds now, its pending submissions and its active grants. An open upload counts as the
+   * submission it will be, all of its bytes included, from the moment it opens: its room is reserved.
+   */
   usage(): { cipherBytes: number; pendingSubmissions: number; grants: number } {
     const u = this.row<{ bytes: number; pending: number; grants: number }>(
       `SELECT
-         (SELECT COALESCE(SUM(invite_bytes), 0) FROM grants) + (SELECT COALESCE(SUM(cipher_bytes), 0) FROM messages) AS bytes,
-         (SELECT COUNT(*) FROM messages m JOIN receipts r ON r.seq = m.seq WHERE r.kind = 'submission' AND m.host_pending = 1) AS pending,
+         (SELECT COALESCE(SUM(invite_bytes), 0) FROM grants) + (SELECT COALESCE(SUM(cipher_bytes), 0) FROM messages)
+           + (SELECT COALESCE(SUM(cipher_bytes), 0) FROM uploads) AS bytes,
+         (SELECT COUNT(*) FROM messages m JOIN receipts r ON r.seq = m.seq WHERE r.kind = 'submission' AND m.host_pending = 1)
+           + (SELECT COUNT(*) FROM uploads) AS pending,
          (SELECT COUNT(*) FROM grants WHERE state IN ${ACTIVE}) AS grants`
     )!;
     return { cipherBytes: Number(u.bytes), pendingSubmissions: Number(u.pending), grants: Number(u.grants) };
@@ -615,11 +766,17 @@ export class MailboxStore {
       if (holder && holder.grant_id !== scope.grantId) return refuse(409, 'conflict');
       const usage = this.usage();
       const replacing = existing && (existing.state === 'unclaimed' || existing.state === 'claimed');
-      // What retiring the old generation lets go: its sealed invitation and the replies kept only for its writer.
+      // What retiring the old generation lets go: its sealed invitation, the replies kept only for its writer, and the
+      // room its open uploads reserved.
       const freed = existing
         ? existing.invite_bytes +
           this.count(
             'SELECT COALESCE(SUM(cipher_bytes), 0) AS n FROM messages WHERE host_pending = 0 AND writer_grant_id = ? AND writer_generation = ?',
+            existing.grant_id,
+            existing.generation
+          ) +
+          this.count(
+            'SELECT COALESCE(SUM(cipher_bytes), 0) AS n FROM uploads WHERE grant_id = ? AND generation = ?',
             existing.grant_id,
             existing.generation
           )
@@ -694,17 +851,20 @@ export class MailboxStore {
   }
 
   /**
-   * Take a grant's generation out of use: its link and sealed invitation go, its open challenges go, and the replies
-   * kept only for its writer go, as nothing can fetch them now. Messages it sent stay for the owner. `state` is what
-   * the grant is now (revoked or expired), or null when a reissue is about to replace the row.
+   * Take a grant's generation out of use: its link and sealed invitation go, its open challenges go, its open uploads
+   * go (their room freed, their chunks deleted), and the replies kept only for its writer go, as nothing can fetch them
+   * now. Messages it sent stay for the owner. `state` is what the grant is now (revoked or expired), or null when a
+   * reissue is about to replace the row.
    */
   private retire(grant: GrantRow, state: 'revoked' | 'expired' | null, now: number): void {
     this.sql.exec('DELETE FROM challenges WHERE grant_id = ?', grant.grant_id);
-    this.sql.exec(
-      'DELETE FROM messages WHERE host_pending = 0 AND writer_grant_id = ? AND writer_generation = ?',
+    for (const upload of this.rows<UploadRow>(
+      'SELECT * FROM uploads WHERE grant_id = ? AND generation = ?',
       grant.grant_id,
       grant.generation
-    );
+    ))
+      this.dropUpload(upload, now);
+    this.dropMessages('host_pending = 0 AND writer_grant_id = ? AND writer_generation = ?', now, grant.grant_id, grant.generation);
     if (state)
       this.sql.exec(
         `UPDATE grants SET state = ?, lookup_id = NULL, invite = NULL, invite_bytes = 0, forget_at = ? WHERE grant_id = ?`,
@@ -851,38 +1011,47 @@ export class MailboxStore {
 
   /**
    * Why a new message may not be taken now: its grant's own hourly allowance (none for the owner's), or the mailbox's,
-   * each counted over the hour before `now` from the messages accepted in it. A refusal says when the oldest of those
-   * leaves the hour.
+   * each counted over the hour before `now` from the messages accepted in it and the uploads opened in it. An upload
+   * is counted from when it opened, once (its commit's receipt is not counted again), and stays counted for the hour
+   * however it ends: a grant that expires or is revoked with uploads open frees no allowance. A refusal says when the
+   * oldest of those leaves the hour.
    */
   private rateProblem(grantId: string | null, now: number): Outcome<never> | null {
     const since = now - HOUR;
-    const windows: [MailboxLimit, number, string, SqlValue[]][] = [['mailbox', MAILBOX_MESSAGES_PER_HOUR, '', []]];
-    if (grantId !== null) windows.unshift(['grant', GRANT_MESSAGES_PER_HOUR, 'AND sender_grant_id = ?', [grantId]]);
-    for (const [limit, max, where, bindings] of windows) {
-      const window = this.row<{ n: number; oldest: number | null }>(
-        `SELECT COUNT(*) AS n, MIN(accepted_at) AS oldest FROM receipts WHERE counted = 1 AND accepted_at > ? ${where}`,
+    const windows: [MailboxLimit, number, string, string, SqlValue[]][] = [['mailbox', MAILBOX_MESSAGES_PER_HOUR, '', '', []]];
+    if (grantId !== null) windows.unshift(['grant', GRANT_MESSAGES_PER_HOUR, 'AND sender_grant_id = ?', 'AND grant_id = ?', [grantId]]);
+    for (const [limit, max, receiptsWhere, uploadsWhere, bindings] of windows) {
+      const accepted = this.row<{ n: number; oldest: number | null }>(
+        `SELECT COUNT(*) AS n, MIN(accepted_at) AS oldest FROM receipts WHERE counted = 1 AND accepted_at > ? ${receiptsWhere}`,
         since,
         ...bindings
       )!;
-      if (Number(window.n) >= max)
-        return refuse(429, 'rate_limited', { limit, retryAfter: Math.max(1, Math.ceil((Number(window.oldest) + HOUR - now) / 1000)) });
+      const opened = this.row<{ n: number; oldest: number | null }>(
+        `SELECT COUNT(*) AS n, MIN(began_at) AS oldest FROM upload_admissions WHERE began_at > ? ${uploadsWhere}`,
+        since,
+        ...bindings
+      )!;
+      if (Number(accepted.n) + Number(opened.n) >= max) {
+        const oldest = Math.min(...[accepted.oldest, opened.oldest].filter((at) => at !== null).map(Number));
+        return refuse(429, 'rate_limited', { limit, retryAfter: Math.max(1, Math.ceil((oldest + HOUR - now) / 1000)) });
+      }
     }
     return null;
   }
 
   private insertMessage(
-    receipt: Omit<ReceiptRow, 'seq' | 'host_acked_at' | 'expires_at'> & { counted: boolean },
+    receipt: Omit<ReceiptRow, 'seq' | 'host_acked_at' | 'expires_at' | 'upload_id'> & { counted: boolean; upload_id?: string },
     message: Pick<
       MessageRow,
-      'envelope' | 'body' | 'cipher_bytes' | 'reviewers' | 'writer_grant_id' | 'writer_generation' | 'writer_key_id'
+      'envelope' | 'body' | 'cipher_bytes' | 'reviewers' | 'writer_grant_id' | 'writer_generation' | 'writer_key_id' | 'blobs'
     >
   ): Receipt {
     const seq = this.mailbox()!.last_seq + 1;
     const expiresAt = receipt.accepted_at + MESSAGE_RETENTION_MS;
     this.sql.exec('UPDATE mailbox SET last_seq = ? WHERE id = 1', seq);
     this.sql.exec(
-      `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject, upload_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       seq,
       receipt.kind,
       receipt.message_id,
@@ -893,11 +1062,12 @@ export class MailboxStore {
       receipt.accepted_at,
       expiresAt,
       receipt.accepted_at + RECEIPT_RETENTION_MS,
-      receipt.subject
+      receipt.subject,
+      receipt.upload_id ?? null
     );
     this.sql.exec(
-      `INSERT INTO messages (seq, envelope, body, cipher_bytes, expires_at, host_pending, reviewers, writer_grant_id, writer_generation, writer_key_id)
-       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      `INSERT INTO messages (seq, envelope, body, cipher_bytes, expires_at, host_pending, reviewers, writer_grant_id, writer_generation, writer_key_id, blobs)
+       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
       seq,
       message.envelope,
       message.body,
@@ -906,18 +1076,40 @@ export class MailboxStore {
       message.reviewers,
       message.writer_grant_id,
       message.writer_generation,
-      message.writer_key_id
+      message.writer_key_id,
+      message.blobs
     );
     return this.receiptOf(this.row<ReceiptRow>('SELECT * FROM receipts WHERE seq = ?', seq)!);
   }
 
   /**
-   * Queue a submission its grant's bound device signed, sealed to exactly the owner and the reviewers its assignment
-   * names, with frames matching its envelope (all checked by the caller). The same submission again is answered with
-   * its first receipt and counted once; the same ID with other content is refused.
+   * Queue a submission with no attachments that its grant's bound device signed, sealed to exactly the owner and the
+   * reviewers its assignment names, with body frames matching its envelope (all checked by the caller). The same
+   * submission again is answered with its first receipt and counted once; the same ID with other content is refused.
    */
   submit(proof: CheckedProof, submission: VerifiedSubmission, now: number): Outcome<Receipt> {
-    return this.tx(now, () => {
+    return this.admit(proof, submission, now, null) as Outcome<Receipt>;
+  }
+
+  /**
+   * A submission with attachments, checked as submit() checks one without: it is not queued yet, but opens an upload
+   * under `uploadId` (202), holding its room in the mailbox and its place in the hour while its chunks arrive and until
+   * its commit queues it (commitPlan). The same submission again is answered with its upload as it stands, or its
+   * receipt once it is queued; the same ID with other content is refused.
+   */
+  openUpload(proof: CheckedProof, submission: VerifiedSubmission, uploadId: string, now: number): Outcome<Receipt | UploadStatus> {
+    return this.admit(proof, submission, now, uploadId);
+  }
+
+  private admit(
+    proof: CheckedProof,
+    submission: VerifiedSubmission,
+    now: number,
+    uploadId: string | null
+  ): Outcome<Receipt | UploadStatus> {
+    return this.tx<Receipt | UploadStatus>(now, () => {
+      if ((uploadId !== null) !== submission.envelope.attachments.length > 0)
+        throw new Error('A submission with attachments opens an upload, and only one with attachments does.');
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
@@ -929,6 +1121,9 @@ export class MailboxStore {
       const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.submissionId, submission.digest);
       if (!replay.ok) return refuse(409, 'conflict');
       if (replay.retry) return done(200, this.receiptOf(seen!));
+      // An open upload holds its submission's ID as a receipt does: only the same submission is answered with it.
+      const open = this.row<UploadRow>('SELECT * FROM uploads WHERE submission_id = ?', context.submissionId);
+      if (open) return uploadId && open.digest === submission.digest ? done(202, this.uploadStatus(open)) : refuse(409, 'conflict');
       const scope = JSON.parse(grant.scope) as GrantScope;
       const assignment = scope.assignments.find((a) => a.assignmentId === context.assignmentId);
       if (!assignment) return refuse(422, 'invalid_message');
@@ -942,6 +1137,26 @@ export class MailboxStore {
         writer: { grantId: grant.grant_id, generation: grant.generation, keyId: scope.keyId },
         assignment
       };
+      if (uploadId) {
+        this.sql.exec(
+          `INSERT INTO uploads (upload_id, submission_id, grant_id, generation, digest, envelope, body, cipher_bytes, reviewers, subject, began_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          uploadId,
+          context.submissionId,
+          grant.grant_id,
+          grant.generation,
+          submission.digest,
+          canonicalJson(submission.envelope),
+          canonicalJson(submission.body),
+          submission.cipherBytes,
+          canonicalJson(assignment.reviewers),
+          canonicalJson(subject),
+          now,
+          now + UPLOAD_LIFETIME_MS
+        );
+        this.sql.exec('INSERT INTO upload_admissions (grant_id, began_at) VALUES (?, ?)', grant.grant_id, now);
+        return done(202, this.uploadStatus(this.row<UploadRow>('SELECT * FROM uploads WHERE upload_id = ?', uploadId)!));
+      }
       return done(
         201,
         this.insertMessage(
@@ -962,7 +1177,8 @@ export class MailboxStore {
             reviewers: canonicalJson(assignment.reviewers),
             writer_grant_id: null,
             writer_generation: null,
-            writer_key_id: null
+            writer_key_id: null,
+            blobs: null
           }
         )
       );
@@ -1038,11 +1254,301 @@ export class MailboxStore {
             reviewers: null,
             writer_grant_id: forWriter ? writer.grantId : null,
             writer_generation: forWriter ? writer.generation : null,
-            writer_key_id: forWriter ? writer.keyId : null
+            writer_key_id: forWriter ? writer.keyId : null,
+            blobs: null
           }
         )
       );
     });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Uploads: a submission's attachments, chunk by chunk, until its commit queues it
+
+  private uploadRow(uploadId: string): UploadRow | null {
+    return this.row<UploadRow>('SELECT * FROM uploads WHERE upload_id = ?', uploadId);
+  }
+
+  /** The upload a device's request names, while it is open and the device's grant generation's own. */
+  private uploadFor(ref: UploadRef, grant: GrantRow): UploadRow | null {
+    const u = this.uploadRow(ref.uploadId);
+    return u && u.submission_id === ref.submissionId && u.grant_id === grant.grant_id && u.generation === grant.generation ? u : null;
+  }
+
+  private uploadStatus(u: UploadRow): UploadStatus {
+    const envelope = JSON.parse(u.envelope) as SubmissionEnvelope;
+    const held = new Set(
+      this.rows<ChunkRow>('SELECT attachment, chunk FROM upload_chunks WHERE upload_id = ?', u.upload_id).map(
+        (c) => `${c.attachment}/${c.chunk}`
+      )
+    );
+    const missing = envelope.attachments
+      .map((a, i) => ({
+        attachmentId: a.attachmentId,
+        indices: Array.from({ length: a.totalChunks }, (_, c) => c).filter((c) => !held.has(`${i}/${c}`))
+      }))
+      .filter((m) => m.indices.length > 0);
+    return { submissionId: u.submission_id, uploadId: u.upload_id, expiresAt: u.expires_at, missing };
+  }
+
+  /**
+   * Where one chunk of an open upload is to be written, for its device's request (the proof is spent here). The chunk
+   * must be one the envelope describes, exactly its size. A chunk already received is answered as stored when it has
+   * the same digest, and refused when it has another: a received chunk is replaced only after a commit found it bad.
+   * The key is new for every write, and journalled before it is written, so a write that never finishes, or finishes
+   * after its upload ended, never leaves an object the mailbox does not know of. While another write of the same
+   * chunk is under way (`busy`), the request is refused, to try again, once its proof is spent and its upload checked.
+   */
+  chunkTarget(
+    proof: CheckedProof,
+    ref: UploadRef & ChunkPlace,
+    frame: { bytes: number; digest: string },
+    attempt: string,
+    now: number,
+    busy = false
+  ): Outcome<{ stored: UploadStatus } | { target: ChunkTarget }> {
+    return this.tx<{ stored: UploadStatus } | { target: ChunkTarget }>(now, () => {
+      if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const u = this.uploadFor(ref, spent.body!);
+      if (!u) return refuse(404, 'not_found');
+      const envelope = JSON.parse(u.envelope) as SubmissionEnvelope;
+      const attachment = envelope.attachments.findIndex((a) => a.attachmentId === ref.attachmentId);
+      if (attachment < 0 || frameBytes(envelope.attachments[attachment].plainBytes, ref.index) !== frame.bytes)
+        return refuse(422, 'invalid_message');
+      const held = this.row<ChunkRow>(
+        'SELECT * FROM upload_chunks WHERE upload_id = ? AND attachment = ? AND chunk = ?',
+        u.upload_id,
+        attachment,
+        ref.index
+      );
+      if (held) return held.digest === frame.digest ? done(200, { stored: this.uploadStatus(u) }) : refuse(409, 'conflict');
+      if (busy) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
+      const key = stagingKey(this.scope, u.upload_id, attachment, ref.index, attempt);
+      this.journal([key], u.upload_id, u.expires_at);
+      return done(200, { target: { uploadId: u.upload_id, attachment, chunk: ref.index, key } });
+    });
+  }
+
+  /**
+   * A chunk written to its target: received, if its upload is still open and nothing took its place meanwhile. If its
+   * upload ended, or the same chunk arrived first by another request, its object is queued for deletion.
+   */
+  adoptChunk(target: ChunkTarget, frame: { bytes: number; digest: string }, now: number): Outcome<UploadStatus> {
+    return this.tx<UploadStatus>(now, () => {
+      const u = this.uploadRow(target.uploadId);
+      const journalled = this.row('SELECT key FROM blob_deletions WHERE key = ? AND upload_id = ?', target.key, target.uploadId);
+      if (!u || !journalled) {
+        this.due([target.key], now);
+        return refuse(404, 'not_found');
+      }
+      const held = this.row<ChunkRow>(
+        'SELECT * FROM upload_chunks WHERE upload_id = ? AND attachment = ? AND chunk = ?',
+        u.upload_id,
+        target.attachment,
+        target.chunk
+      );
+      if (held) {
+        this.due([target.key], now);
+        return held.digest === frame.digest ? done(200, this.uploadStatus(u)) : refuse(409, 'conflict');
+      }
+      this.sql.exec(
+        'INSERT INTO upload_chunks (upload_id, attachment, chunk, key, bytes, digest) VALUES (?, ?, ?, ?, ?, ?)',
+        u.upload_id,
+        target.attachment,
+        target.chunk,
+        target.key,
+        frame.bytes,
+        frame.digest
+      );
+      this.sql.exec('DELETE FROM blob_deletions WHERE key = ?', target.key);
+      return done(200, this.uploadStatus(u));
+    });
+  }
+
+  /** Objects a write or a commit gave up on, whether or not they were written: queued for deletion now. */
+  abandon(keys: readonly string[], now: number): void {
+    if (keys.length && this.ready) this.transaction(() => this.due(keys, now));
+  }
+
+  /**
+   * Begin committing an upload, for its device's request (the proof is spent here): every chunk the envelope describes
+   * must have arrived. Answers what the commit has to read back and write, each attachment's object under a key of its
+   * own for this attempt (journalled, as a chunk's are), or the receipt when the submission is already queued. While
+   * another commit of the upload is under way (`busy`), the request is refused, to try again, once its proof is spent
+   * and its upload checked.
+   */
+  commitPlan(
+    proof: CheckedProof,
+    ref: UploadRef,
+    attempt: string,
+    now: number,
+    busy = false
+  ): Outcome<{ receipt: Receipt } | { plan: CommitPlan }> {
+    return this.tx<{ receipt: Receipt } | { plan: CommitPlan }>(now, () => {
+      if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const grant = spent.body!;
+      const queued = this.committedReceipt(ref, grant.grant_id, grant.generation);
+      if (queued) return done(200, { receipt: queued });
+      const u = this.uploadFor(ref, grant);
+      if (!u) return refuse(404, 'not_found');
+      if (busy) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
+      if (this.uploadStatus(u).missing.length > 0) return refuse(409, 'upload_incomplete');
+      const envelope = JSON.parse(u.envelope) as SubmissionEnvelope;
+      const chunks = this.rows<ChunkRow>('SELECT * FROM upload_chunks WHERE upload_id = ? ORDER BY attachment, chunk', u.upload_id);
+      const attachments = envelope.attachments.map((descriptor, i) => ({
+        descriptor,
+        key: committedKey(this.scope, u.upload_id, attempt, i),
+        chunks: chunks
+          .filter((c) => c.attachment === i)
+          .map((c) => ({ attachment: c.attachment, chunk: c.chunk, key: c.key, bytes: c.bytes, digest: c.digest }))
+      }));
+      this.journal(
+        attachments.map((a) => a.key),
+        u.upload_id,
+        u.expires_at
+      );
+      return done(200, { plan: { uploadId: u.upload_id, submissionId: u.submission_id, acceptedAt: now, attachments } });
+    });
+  }
+
+  /**
+   * The receipt of a submission this upload's commit queued (or did), when this grant generation sent it: never one
+   * that another upload, or no upload, queued under the same submission ID.
+   */
+  private committedReceipt(ref: UploadRef, grantId: string, generation: number): Receipt | null {
+    const r = this.receiptRow('submission', ref.submissionId);
+    return r && r.upload_id === ref.uploadId && r.sender_grant_id === grantId && r.sender_generation === generation
+      ? this.receiptOf(r)
+      : null;
+  }
+
+  /**
+   * A commit found chunks missing from the store, or not what arrived, or an attachment whose chunks are each what
+   * arrived but together not what its envelope signed: those chunks are let go, to be sent again, and the objects the
+   * commit wrote are queued for deletion. Only the chunks it read are let go, by key, so a chunk sent again since then
+   * stays. Answers the refusal, or the receipt when another commit queued the submission meanwhile.
+   */
+  invalidate(plan: CommitPlan, bad: readonly StagedChunk[], written: readonly string[], now: number): Outcome<Receipt> {
+    return this.tx<Receipt>(now, () => {
+      this.due(written, now);
+      for (const c of bad)
+        this.sql.exec(
+          'DELETE FROM upload_chunks WHERE upload_id = ? AND attachment = ? AND chunk = ? AND key = ?',
+          plan.uploadId,
+          c.attachment,
+          c.chunk,
+          c.key
+        );
+      this.due(
+        bad.map((c) => c.key),
+        now
+      );
+      return this.unfinished(plan);
+    });
+  }
+
+  /**
+   * Why a commit that cannot finish is answered as it is: incomplete while its upload is open, the receipt if another
+   * commit of the same upload queued it, or not found when the upload ended without one.
+   */
+  private unfinished(plan: CommitPlan): Outcome<Receipt> {
+    const u = this.uploadRow(plan.uploadId);
+    if (u) return refuse(409, 'upload_incomplete');
+    const r = this.receiptRow('submission', plan.submissionId);
+    return r?.upload_id === plan.uploadId ? done(200, this.receiptOf(r)) : refuse(404, 'not_found');
+  }
+
+  /**
+   * Whether a commit may write its next object: only while its upload is still open, so no object is written after
+   * the upload let its keys go for deletion, where a deletion already on its way could land before the write.
+   */
+  commitOpen(plan: CommitPlan, now: number): boolean {
+    const open = this.tx<boolean>(now, () => done(200, this.uploadRow(plan.uploadId) !== null));
+    return open.ok && open.body;
+  }
+
+  /**
+   * A commit that stops before it finishes, because the blob store failed it or its upload ended: whatever it wrote or
+   * meant to write is queued for deletion, and it is answered as unfinished() says.
+   */
+  dropCommit(plan: CommitPlan, now: number): Outcome<Receipt> {
+    return this.tx<Receipt>(now, () => {
+      this.due(
+        plan.attachments.map((a) => a.key),
+        now
+      );
+      return this.unfinished(plan);
+    });
+  }
+
+  /**
+   * Finish a commit whose attachments were all checked and written to `plan`'s keys: if the upload is still open, its
+   * submission is queued for the owner in the room the upload held, its deadline counted from when the commit began,
+   * and its staged chunks are queued for deletion. If it is not (it lapsed, its grant ended, or another commit
+   * finished first), this commit's objects are queued for deletion, and the receipt, if any, is the answer.
+   */
+  finishCommit(plan: CommitPlan, now: number): Outcome<Receipt> {
+    return this.tx<Receipt>(now, () => {
+      const keys = plan.attachments.map((a) => a.key);
+      const u = this.uploadRow(plan.uploadId);
+      if (!u) {
+        this.due(keys, now);
+        return this.unfinished(plan);
+      }
+      // The commit's objects are the message's now: out of the journal before the upload's leftovers are let go.
+      for (const key of keys) this.sql.exec('DELETE FROM blob_deletions WHERE key = ?', key);
+      const receipt = this.insertMessage(
+        {
+          kind: 'submission',
+          message_id: u.submission_id,
+          digest: u.digest,
+          sender_grant_id: u.grant_id,
+          sender_generation: u.generation,
+          // Counted against the hour when its upload opened (upload_admissions), never again.
+          counted: false,
+          accepted_at: plan.acceptedAt,
+          subject: u.subject,
+          upload_id: u.upload_id
+        },
+        {
+          envelope: u.envelope,
+          body: u.body,
+          cipher_bytes: u.cipher_bytes,
+          reviewers: u.reviewers,
+          writer_grant_id: null,
+          writer_generation: null,
+          writer_key_id: null,
+          blobs: canonicalJson(keys)
+        }
+      );
+      this.dropUpload(u, now);
+      return done(201, receipt);
+    });
+  }
+
+  /**
+   * Let an upload go: its room is freed, and every object it received or journalled (chunks, and whatever an
+   * unfinished commit wrote) is queued for deletion.
+   */
+  private dropUpload(u: UploadRow, now: number): void {
+    this.due(
+      this.rows<{ key: string }>('SELECT key FROM upload_chunks WHERE upload_id = ?', u.upload_id).map((c) => c.key),
+      now
+    );
+    this.sql.exec('UPDATE blob_deletions SET upload_id = NULL, retry_at = MIN(retry_at, ?) WHERE upload_id = ?', now, u.upload_id);
+    this.sql.exec('DELETE FROM upload_chunks WHERE upload_id = ?', u.upload_id);
+    this.sql.exec('DELETE FROM uploads WHERE upload_id = ?', u.upload_id);
+  }
+
+  /** Delete the messages `where` names, their attachments' objects queued for deletion. */
+  private dropMessages(where: string, now: number, ...bindings: SqlValue[]): void {
+    for (const m of this.rows<{ blobs: string }>(`SELECT blobs FROM messages WHERE blobs IS NOT NULL AND ${where}`, ...bindings))
+      this.due(JSON.parse(m.blobs) as string[], now);
+    this.sql.exec(`DELETE FROM messages WHERE ${where}`, ...bindings);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -1129,6 +1635,36 @@ export class MailboxStore {
         ...scope.body.bindings
       );
       return m ? done(200, this.messageOf(m)) : refuse(404, 'not_found');
+    });
+  }
+
+  /**
+   * Where one chunk of one of a submission's attachments is, for a reader who may see the submission (the owner, or an
+   * Editor it names while it waits for the owner). Nothing of a submission past its deadline is served, whatever the
+   * blob store still holds: its lifecycle rule may lag, the mailbox never does.
+   */
+  chunkSource(proof: CheckedProof, queue: 'inbox' | 'review', seq: number, place: ChunkPlace, now: number): Outcome<ChunkSource> {
+    return this.tx<ChunkSource>(now, () => {
+      const scope = this.readable(proof, queue, now);
+      if (!scope.ok) return scope;
+      const m = this.row<MessageRow>(
+        `SELECT r.*, m.envelope, m.blobs FROM messages m JOIN receipts r ON r.seq = m.seq
+         WHERE m.expires_at > ? AND m.seq = ? AND r.kind = 'submission' AND m.blobs IS NOT NULL AND ${scope.body.where}`,
+        now,
+        seq,
+        ...scope.body.bindings
+      );
+      if (!m) return refuse(404, 'not_found');
+      const attachments = (JSON.parse(m.envelope) as SubmissionEnvelope).attachments;
+      const attachment = attachments.findIndex((a) => a.attachmentId === place.attachmentId);
+      const length = attachment < 0 ? -1 : frameBytes(attachments[attachment].plainBytes, place.index);
+      if (length < 0) return refuse(404, 'not_found');
+      return done(200, {
+        key: (JSON.parse(m.blobs!) as string[])[attachment],
+        offset: place.index * (CHUNK_BYTES + GCM_TAG_BYTES),
+        length,
+        expiresAt: m.expires_at
+      });
     });
   }
 
@@ -1221,8 +1757,63 @@ export class MailboxStore {
         writer.generation === m.writer_generation &&
         writer.expires_at > now;
       if (keepForWriter) this.sql.exec('UPDATE messages SET host_pending = 0 WHERE seq = ?', seq);
-      else this.sql.exec('DELETE FROM messages WHERE seq = ?', seq);
+      else this.dropMessages('seq = ?', now, seq);
       return done(204, null);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Deleting objects
+
+  /**
+   * Name objects an upload is about to write, before they are written. They are deleted at the upload's end unless
+   * the upload takes them first (adoptChunk, finishCommit), so an object is never written that the mailbox could lose
+   * track of.
+   */
+  private journal(keys: readonly string[], uploadId: string, until: number): void {
+    for (const key of keys)
+      this.sql.exec('INSERT INTO blob_deletions (key, upload_id, attempts, retry_at) VALUES (?, ?, 0, ?)', key, uploadId, until);
+  }
+
+  /** Queue objects for deletion now: the record that keeps trying until the blob store has deleted them. */
+  private due(keys: readonly string[], now: number): void {
+    for (const key of keys)
+      this.sql.exec(
+        `INSERT INTO blob_deletions (key, upload_id, attempts, retry_at) VALUES (?, NULL, 0, ?)
+         ON CONFLICT (key) DO UPDATE SET upload_id = NULL, retry_at = MIN(blob_deletions.retry_at, excluded.retry_at)`,
+        key,
+        now
+      );
+  }
+
+  /**
+   * Objects due for deletion, at most `limit`, each claimed by putting its next try off first (30 seconds, doubling, to
+   * an hour), so a deletion that never reports back is tried again. Report the ones deleted with deleted().
+   */
+  claimDeletions(now: number, limit: number): string[] {
+    if (!this.ready) return [];
+    return this.transaction(() => {
+      const due = this.rows<{ key: string; attempts: number }>(
+        'SELECT key, attempts FROM blob_deletions WHERE upload_id IS NULL AND retry_at <= ? ORDER BY retry_at, key LIMIT ?',
+        now,
+        limit
+      );
+      for (const { key, attempts } of due)
+        this.sql.exec(
+          'UPDATE blob_deletions SET attempts = ?, retry_at = ? WHERE key = ?',
+          attempts + 1,
+          now + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(attempts, 16)),
+          key
+        );
+      return due.map((d) => d.key);
+    });
+  }
+
+  /** Objects the blob store has deleted: no longer anything to do for them. */
+  deleted(keys: readonly string[]): void {
+    if (!keys.length || !this.ready) return;
+    this.transaction(() => {
+      for (const key of keys) this.sql.exec('DELETE FROM blob_deletions WHERE key = ? AND upload_id IS NULL', key);
     });
   }
 
@@ -1230,9 +1821,10 @@ export class MailboxStore {
   // Time
 
   /**
-   * Everything due by `now`: lapsed grants retire, retired grants and spent challenges are forgotten, messages past
-   * their retention lose their ciphertext, receipts past theirs go, a lapsed lease is cleared, and a grant's proofs go
-   * once neither its current generation nor any kept message needs them. Running it twice changes nothing more. Every
+   * Everything due by `now`: lapsed grants retire, uploads past their hour go and free their room, retired grants and
+   * spent challenges are forgotten, messages past their retention lose their ciphertext, receipts past theirs go, a
+   * lapsed lease is cleared, and a grant's proofs go once neither its current generation nor any kept message needs
+   * them. The objects of whatever went are queued for deletion (claimDeletions), never deleted here. Running it twice changes nothing more. Every
    * operation does the same first, as of its own time (tx); the alarm does it for a mailbox no one is using.
    */
   expireDue(now: number): void {
@@ -1242,10 +1834,12 @@ export class MailboxStore {
   private purge(now: number): void {
     for (const grant of this.rows<GrantRow>(`SELECT * FROM grants WHERE state IN ${ACTIVE} AND expires_at <= ?`, now))
       this.retire(grant, 'expired', now);
+    for (const upload of this.rows<UploadRow>('SELECT * FROM uploads WHERE expires_at <= ?', now)) this.dropUpload(upload, now);
     this.sql.exec(`DELETE FROM grants WHERE state NOT IN ${ACTIVE} AND forget_at <= ?`, now);
     this.sql.exec('DELETE FROM fences WHERE forget_at <= ?', now);
     this.sql.exec('DELETE FROM challenges WHERE expires_at <= ?', now);
-    this.sql.exec('DELETE FROM messages WHERE expires_at <= ?', now);
+    this.sql.exec('DELETE FROM upload_admissions WHERE began_at <= ?', now - HOUR);
+    this.dropMessages('expires_at <= ?', now, now);
     this.sql.exec('DELETE FROM receipts WHERE forget_at <= ?', now);
     this.sql.exec('UPDATE mailbox SET lease_holder = NULL, lease_expires_at = NULL WHERE lease_expires_at <= ?', now);
     this.sql.exec(
@@ -1267,7 +1861,9 @@ export class MailboxStore {
       'SELECT MIN(expires_at) AS at FROM challenges',
       'SELECT MIN(expires_at) AS at FROM messages',
       'SELECT MIN(forget_at) AS at FROM receipts',
-      'SELECT lease_expires_at AS at FROM mailbox WHERE lease_holder IS NOT NULL'
+      'SELECT lease_expires_at AS at FROM mailbox WHERE lease_holder IS NOT NULL',
+      'SELECT MIN(expires_at) AS at FROM uploads',
+      'SELECT MIN(retry_at) AS at FROM blob_deletions'
     ]
       .map((query) => this.row<{ at: number | null }>(query)?.at)
       .filter((at): at is number => at !== null && at !== undefined)

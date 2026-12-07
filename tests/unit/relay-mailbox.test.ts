@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openInvitation, signDeviceChallenge, verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
-import { newId, randomBytes, toBase64Url } from '../../src/shared/editorial/bytes';
-import { openDecision, openSubmission, sealSubmission } from '../../src/shared/editorial/envelope';
+import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
+import { openDecision, openSubmission } from '../../src/shared/editorial/envelope';
+import { CHUNK_BYTES } from '../../src/shared/editorial/limits';
 import {
   MAX_OPEN_CHALLENGES,
   mailboxOrigin,
@@ -11,15 +12,17 @@ import {
   signMailboxCreate,
   signOwnerChallenge,
   type MailboxOperation,
-  type Principal
+  type Principal,
+  type UploadStatus
 } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
-import type { SubmissionEnvelope } from '../../src/shared/editorial/wire';
-import { documentPageBrief, entryBody, entryBrief, makeWorld, pageCopyBrief, picture, type World } from './editorial-fixtures';
-import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, writerSubmission } from './mailbox-fixtures';
+import { submissionCipherBytes, type SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import { documentPageBrief, entryBrief, makeWorld, pageCopyBrief, type World } from './editorial-fixtures';
+import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, photoSubmission, writerSubmission } from './mailbox-fixtures';
 import {
   admittedGuest,
+  configWithoutBlobs,
   configWithoutMailboxes,
   ORIGIN,
   openRoom,
@@ -591,25 +594,6 @@ describe('a mailbox’s round trip', () => {
     expect((await mailbox.as('editor', 'replies/list', { after: 0 })).body.items).toEqual([]);
   });
 
-  it('refuses attachments until they have a store of their own', async () => {
-    const mailbox = await (await newMailbox(relay)).enrolled();
-    const { world } = mailbox;
-    const attachmentId = newId();
-    const photo = picture('png', 2000);
-    const sealed = await sealSubmission({
-      invitation: world.writer.invitation,
-      assignmentId: world.brief.assignmentId,
-      device: world.writer.device,
-      body: entryBody(world, [{ attachmentId, kind: 'png', bytes: photo.length }]),
-      attachments: [{ attachmentId, bytes: photo }],
-      now: Date.now()
-    });
-    expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
-      status: 422,
-      body: { error: 'attachments_unsupported' }
-    });
-  });
-
   it('fences acknowledgements to the current lease, which outlives the mailbox’s object being evicted', async () => {
     const mailbox = await (await newMailbox(relay)).enrolled();
     const sealed = await writerSubmission(mailbox.world, Date.now());
@@ -626,4 +610,215 @@ describe('a mailbox’s round trip', () => {
     expect((await mailbox.as('owner', 'inbox/ack', { lease: renewed.body.lease, ...ack })).status).toBe(204);
     expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(404);
   });
+});
+
+/** One upload on the relay: the sealed submission and its photos, and the upload its envelope opened. */
+interface Upload {
+  sealed: Awaited<ReturnType<typeof photoSubmission>>['sealed'];
+  photos: Awaited<ReturnType<typeof photoSubmission>>['photos'];
+  status: UploadStatus;
+  ref: { submissionId: string; uploadId: string };
+}
+
+/** Open an upload as the mailbox's writer, for PNG photos of these sizes: by default one of two chunks and one of one. */
+async function openUpload(mailbox: Mailbox, sizes: readonly number[] = [CHUNK_BYTES + 1000, 2000]): Promise<Upload> {
+  const { sealed, photos } = await photoSubmission(mailbox.world, Date.now(), sizes);
+  const opened = await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) });
+  expect(opened.status).toBe(202);
+  const status = opened.body as UploadStatus;
+  return { sealed, photos, status, ref: { submissionId: status.submissionId, uploadId: status.uploadId } };
+}
+
+const attachmentOf = (u: Upload, attachment: number) => u.sealed.envelope.attachments[attachment].attachmentId;
+
+function sendChunk(mailbox: Mailbox, u: Upload, attachment: number, index: number, frame: Bytes = u.sealed.attachments[attachment][index]) {
+  return mailbox.as('writer', 'submissions/chunk', {
+    ...u.ref,
+    attachmentId: attachmentOf(u, attachment),
+    index,
+    frame: toBase64Url(frame)
+  });
+}
+
+async function sendAll(mailbox: Mailbox, u: Upload): Promise<void> {
+  for (const [attachment, frames] of u.sealed.attachments.entries())
+    for (let index = 0; index < frames.length; index++) expect((await sendChunk(mailbox, u, attachment, index)).status).toBe(200);
+}
+
+/** The bucket's keys for one upload under `prefix`. */
+async function uploadKeys(relay: Relay, prefix: 'staging/' | 'committed/', u: Upload): Promise<string[]> {
+  return (await relay.blobKeys(prefix)).filter((key) => key.split('/')[2] === u.ref.uploadId);
+}
+
+/** Wait until the bucket holds `count` keys for one upload under `prefix`: deletions other than an ACK's run by alarm. */
+async function settleKeys(relay: Relay, prefix: 'staging/' | 'committed/', u: Upload, count: number): Promise<string[]> {
+  let keys: string[] = [];
+  for (const until = Date.now() + 8000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 100))) {
+    keys = await uploadKeys(relay, prefix, u);
+    if (keys.length === count) break;
+  }
+  return keys;
+}
+
+describe('attachments', () => {
+  it('go up chunk by chunk under staging/, are checked whole on commit, and come down to the owner and the Editor it names', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const { world } = mailbox;
+    const u = await openUpload(mailbox);
+    expect(u.status.missing).toEqual([
+      { attachmentId: attachmentOf(u, 0), indices: [0, 1] },
+      { attachmentId: attachmentOf(u, 1), indices: [0] }
+    ]);
+    // Its whole room was reserved when it opened: every byte of every frame it will send, attachments included.
+    const reserved = Number((await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT cipher_bytes FROM uploads'))[0].cipher_bytes);
+    const sent = [u.sealed.body, ...u.sealed.attachments].flat().reduce((n, frame) => n + frame.length, 0);
+    expect(reserved).toBe(submissionCipherBytes(u.sealed.envelope));
+    expect(reserved).toBeGreaterThanOrEqual(sent);
+    await sendAll(mailbox, u);
+    expect(await uploadKeys(relay, 'staging/', u)).toHaveLength(3);
+    // Nothing reaches the owner until it is committed.
+    expect((await mailbox.as('owner', 'inbox/list', { after: 0 })).body.items).toEqual([]);
+    const committed = await mailbox.as('writer', 'submissions/commit', u.ref);
+    expect(committed).toMatchObject({ status: 201, body: { kind: 'submission', messageId: u.ref.submissionId } });
+    expect(await mailbox.as('writer', 'submissions/commit', u.ref)).toMatchObject({ status: 200, body: committed.body });
+    // Its chunks are deleted, and each photo is one object under committed/.
+    expect(await settleKeys(relay, 'staging/', u, 0)).toEqual([]);
+    expect(await uploadKeys(relay, 'committed/', u)).toHaveLength(2);
+
+    // The owner reads its envelope and every chunk over HTTPS, and opens the photos.
+    const seq = committed.body.seq;
+    const message = (await mailbox.as('owner', 'inbox/fetch', { seq })).body;
+    const frames: Bytes[][] = [];
+    for (const a of u.sealed.envelope.attachments) {
+      const chunks: Bytes[] = [];
+      for (let index = 0; index < a.totalChunks; index++) {
+        const read = await mailbox.as('owner', 'inbox/chunk', { seq, attachmentId: a.attachmentId, index });
+        expect(read.status).toBe(200);
+        chunks.push(fromBase64Url(read.body.frame)!);
+      }
+      frames.push(chunks);
+    }
+    const opened = await openSubmission(
+      { envelope: message.envelope, body: message.body.map((f: string) => fromBase64Url(f)!), attachments: frames },
+      {
+        mailboxId: world.mailboxId,
+        grant: world.writer.scope,
+        deviceKey: world.writer.device.publicKey,
+        ownerKeyId: (world.owner.reader.recipient as { keyId: string }).keyId,
+        brief: world.brief
+      },
+      world.owner.reader
+    );
+    if (!opened.ok) throw new Error(opened.problem);
+    expect(opened.value.attachments.map((a) => a.bytes)).toEqual(u.photos.map((p) => p.bytes));
+    // The Editor it names reads them too; the writer reads neither queue's.
+    const place = { seq, attachmentId: attachmentOf(u, 1), index: 0 };
+    expect((await mailbox.as('editor', 'review/chunk', place)).body.frame).toBe(toBase64Url(u.sealed.attachments[1][0]));
+    expect((await mailbox.as('writer', 'inbox/chunk', place)).status).toBe(401);
+    expect((await mailbox.as('writer', 'review/chunk', place)).status).toBe(403);
+  });
+
+  it('resume after an interrupted upload, and let go of a chunk the bucket no longer holds as it arrived', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const u = await openUpload(mailbox);
+    expect((await sendChunk(mailbox, u, 0, 0)).status).toBe(200);
+    expect(await mailbox.as('writer', 'submissions/commit', u.ref)).toMatchObject({ status: 409, body: { error: 'upload_incomplete' } });
+    // The writer's connection drops and the mailbox's object is evicted. Sending the envelope again says what is left.
+    await relay.evictMailbox(MAILBOX, mailbox.world.mailboxId);
+    const resumed = await mailbox.as('writer', 'submissions', { envelope: u.sealed.envelope, body: frames64(u.sealed.body) });
+    expect(resumed).toMatchObject({
+      status: 202,
+      body: {
+        uploadId: u.ref.uploadId,
+        missing: [
+          { attachmentId: attachmentOf(u, 0), indices: [1] },
+          { attachmentId: attachmentOf(u, 1), indices: [0] }
+        ]
+      }
+    });
+    expect((await sendChunk(mailbox, u, 0, 1)).status).toBe(200);
+    expect((await sendChunk(mailbox, u, 1, 0)).status).toBe(200);
+    // A chunk changed in the bucket behind the mailbox's back fails the commit's check and is asked for again, alone.
+    const [changed] = (await uploadKeys(relay, 'staging/', u)).filter((key) => key.split('/').slice(3, 5).join('/') === '0/1');
+    const bytes = Uint8Array.from(u.sealed.attachments[0][1]);
+    bytes[0] ^= 1;
+    await relay.putBlob(changed, bytes);
+    expect(await mailbox.as('writer', 'submissions/commit', u.ref)).toMatchObject({ status: 409, body: { error: 'upload_incomplete' } });
+    expect(await mailbox.as('writer', 'submissions', { envelope: u.sealed.envelope, body: frames64(u.sealed.body) })).toMatchObject({
+      status: 202,
+      body: { missing: [{ attachmentId: attachmentOf(u, 0), indices: [1] }] }
+    });
+    expect((await sendChunk(mailbox, u, 0, 1)).status).toBe(200);
+    expect((await mailbox.as('writer', 'submissions/commit', u.ref)).status).toBe(201);
+    expect(await settleKeys(relay, 'staging/', u, 0)).toEqual([]);
+    expect(await uploadKeys(relay, 'committed/', u)).toHaveLength(2);
+  });
+
+  it('are deleted from the bucket as soon as the owner acknowledges them, and a duplicate acknowledgement changes nothing', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const u = await openUpload(mailbox);
+    await sendAll(mailbox, u);
+    const receipt = (await mailbox.as('writer', 'submissions/commit', u.ref)).body;
+    expect(await uploadKeys(relay, 'committed/', u)).toHaveLength(2);
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const ack = { lease, seq: receipt.seq, messageId: receipt.messageId, digest: receipt.digest };
+    expect((await mailbox.as('owner', 'inbox/ack', ack)).status).toBe(204);
+    expect(await uploadKeys(relay, 'committed/', u)).toEqual([]);
+    expect((await mailbox.as('owner', 'inbox/ack', ack)).status).toBe(204);
+    expect((await mailbox.as('owner', 'inbox/chunk', { seq: receipt.seq, attachmentId: attachmentOf(u, 1), index: 0 })).status).toBe(404);
+    expect(await mailbox.relay.mailboxRows(MAILBOX, mailbox.world.mailboxId, 'SELECT key FROM blob_deletions')).toEqual([]);
+  });
+
+  it('are never served past their submission’s 30 days, whatever the bucket still holds, and are deleted then', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const u = await openUpload(mailbox);
+    await sendAll(mailbox, u);
+    const receipt = (await mailbox.as('writer', 'submissions/commit', u.ref)).body;
+    const place = { seq: receipt.seq, attachmentId: attachmentOf(u, 0), index: 1 };
+    expect((await mailbox.as('owner', 'inbox/chunk', place)).status).toBe(200);
+    // Thirty days pass: the submission's deadline, as the mailbox holds it, is now. The bucket's rule has not run.
+    const past = Date.now() - 1;
+    await relay.mailboxRows(MAILBOX, mailbox.world.mailboxId, `UPDATE messages SET expires_at = ${past} WHERE seq = ${receipt.seq}`);
+    await relay.mailboxRows(MAILBOX, mailbox.world.mailboxId, `UPDATE receipts SET expires_at = ${past} WHERE seq = ${receipt.seq}`);
+    expect(await uploadKeys(relay, 'committed/', u)).toHaveLength(2);
+    expect(await mailbox.as('owner', 'inbox/chunk', place)).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    expect((await mailbox.as('editor', 'review/chunk', place)).status).toBe(404);
+    // The mailbox deletes them itself, by its alarm, without waiting for the bucket's rule.
+    expect(await settleKeys(relay, 'committed/', u, 0)).toEqual([]);
+  });
+
+  it('are refused by a relay without the bucket, which still takes submissions with none', async () => {
+    const bare = await startRelay({}, configWithoutBlobs());
+    try {
+      const mailbox = await (await newMailbox(bare)).enrolled();
+      const { sealed } = await photoSubmission(mailbox.world, Date.now(), [2000]);
+      expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
+        status: 422,
+        body: { error: 'attachments_unsupported' }
+      });
+      const ref = { submissionId: sealed.envelope.context.submissionId, uploadId: newId() };
+      const chunk = {
+        ...ref,
+        attachmentId: sealed.envelope.attachments[0].attachmentId,
+        index: 0,
+        frame: toBase64Url(sealed.attachments[0][0])
+      };
+      expect(await mailbox.as('writer', 'submissions/chunk', chunk)).toMatchObject({
+        status: 422,
+        body: { error: 'attachments_unsupported' }
+      });
+      expect(await mailbox.as('writer', 'submissions/commit', ref)).toMatchObject({
+        status: 422,
+        body: { error: 'attachments_unsupported' }
+      });
+      const plain = await writerSubmission(mailbox.world, Date.now());
+      const queued = await mailbox.as('writer', 'submissions', { envelope: plain.envelope, body: frames64(plain.body) });
+      expect(queued.status).toBe(201);
+      const place = { seq: queued.body.seq, attachmentId: chunk.attachmentId, index: 0 };
+      expect(await mailbox.as('owner', 'inbox/chunk', place)).toMatchObject({ status: 404, body: { error: 'not_found' } });
+      expect(await mailbox.as('editor', 'review/chunk', place)).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    } finally {
+      await bare.dispose();
+    }
+  }, 60_000);
 });

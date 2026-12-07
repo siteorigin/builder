@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { checkRelayUrl } from '../live/relay-url';
 import { b64Length, digest64, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
 import { chunksFor } from './frames';
-import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_STRUCTURED_BYTES } from './limits';
+import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENTS, MAX_STRUCTURED_BYTES } from './limits';
 import { signBytes, signingKeyId, verifySignature, type SigningKeyPair } from './signatures';
 import {
   DECISION_ENVELOPE_SCHEMA,
@@ -36,6 +36,13 @@ import {
  * request (requestDigest over the mailbox origin, the operation's path and its data): signed by the owner's P-256
  * key, or by the P-256 key a grant's link bound to the writer's device, which also signed the request for the
  * challenge. A challenge is used once, so an answer can neither be replayed nor spent on another operation.
+ *
+ * A submission with attachments goes up in steps, each its own request: `submissions` sends its envelope and body and
+ * opens an upload, which reserves the whole submission's room in the mailbox for an hour; `submissions/chunk` sends
+ * one sealed chunk of one attachment at a time, in any order; `submissions/commit` asks the mailbox to check every
+ * chunk against the envelope and only then queue the submission for the owner. Its readers fetch the envelope as for
+ * any message, and each chunk with `inbox/chunk` or `review/chunk`. Chunks are kept in the relay's private object
+ * store, never reached but through these operations.
  */
 
 const MINUTE = 60_000;
@@ -50,6 +57,11 @@ export const CLAIMED_GRANT_MS = 30 * DAY;
 export const MESSAGE_RETENTION_MS = 30 * DAY;
 /** How long the mailbox keeps a message's receipt (its ID and digest, for retries and later decisions about it). */
 export const RECEIPT_RETENTION_MS = 35 * DAY;
+/**
+ * How long an upload (a submission with attachments, its chunks still on their way) may stay open before it is let go
+ * and the room it reserved freed, whether or not its chunks arrived. Its commit is refused after.
+ */
+export const UPLOAD_LIFETIME_MS = HOUR;
 /** How long the owner's consumer lease lasts from when it was taken or last renewed. */
 export const CONSUMER_LEASE_MS = MINUTE;
 /** How many new messages one grant may send in any hour: submissions, and an Editor's decisions. */
@@ -83,12 +95,16 @@ export const MAILBOX_OPERATIONS = [
   'invites/challenge',
   'invites/claim',
   'submissions',
+  'submissions/chunk',
+  'submissions/commit',
   'decisions',
   'inbox/list',
   'inbox/fetch',
+  'inbox/chunk',
   'inbox/ack',
   'review/list',
   'review/fetch',
+  'review/chunk',
   'replies/list',
   'replies/fetch',
   'lease/acquire',
@@ -97,8 +113,13 @@ export const MAILBOX_OPERATIONS = [
 ] as const;
 export type MailboxOperation = (typeof MAILBOX_OPERATIONS)[number];
 
-/** The operations whose requests may carry a sealed invitation or a message's ciphertext. */
-export const LARGE_OPERATIONS: ReadonlySet<MailboxOperation> = new Set(['grants/register', 'submissions', 'decisions']);
+/** The operations whose requests may carry a sealed invitation, a message's ciphertext or an attachment's chunk. */
+export const LARGE_OPERATIONS: ReadonlySet<MailboxOperation> = new Set([
+  'grants/register',
+  'submissions',
+  'submissions/chunk',
+  'decisions'
+]);
 
 /** A mailbox's own address (PUT creates it), or one of its operations. */
 export const mailboxPath = (mailboxId: string, operation?: MailboxOperation): string =>
@@ -301,8 +322,32 @@ export const REVOKE_DATA_SCHEMA = z.strictObject({ grantId: ID_SCHEMA, generatio
 export const LOOKUP_DATA_SCHEMA = z.strictObject({ lookupId: DIGEST_SCHEMA });
 /** `invites/claim`: the device's claim, signed with the link's key and its own. */
 export const CLAIM_DATA_SCHEMA = SIGNED_DEVICE_CLAIM_SCHEMA;
-/** `submissions` (a grant's device): a sealed submission. Attachments are not stored yet: its envelope names none. */
+/**
+ * `submissions` (a grant's device): a sealed submission's envelope and body. One with no attachments is queued for the
+ * owner at once; one with attachments opens an upload for their chunks (UPLOAD_STATUS_SCHEMA).
+ */
 export const SUBMISSION_DATA_SCHEMA = z.strictObject({ envelope: SUBMISSION_ENVELOPE_SCHEMA, body: BODY_FRAMES_SCHEMA });
+/** An attachment's chunk by its place: the attachment's ID in the envelope and the chunk's index within it. */
+const CHUNK_PLACE = {
+  attachmentId: ID_SCHEMA,
+  index: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_ATTACHMENT_CHUNKS - 1)
+};
+/**
+ * `submissions/chunk` (the uploading device): one sealed chunk of one attachment of an open upload, named by the
+ * upload's ID as well as the submission's, so a request delayed past its upload's end never lands in a later one.
+ */
+export const CHUNK_UPLOAD_DATA_SCHEMA = z.strictObject({
+  submissionId: ID_SCHEMA,
+  uploadId: ID_SCHEMA,
+  ...CHUNK_PLACE,
+  frame: FRAME_SCHEMA
+});
+/** `submissions/commit` (the uploading device): check every chunk of the upload and queue its submission for the owner. */
+export const COMMIT_DATA_SCHEMA = z.strictObject({ submissionId: ID_SCHEMA, uploadId: ID_SCHEMA });
 /** `decisions` (the owner, or an Editor's device): a sealed review decision. */
 export const DECISION_DATA_SCHEMA = z.strictObject({ envelope: DECISION_ENVELOPE_SCHEMA, body: BODY_FRAMES_SCHEMA });
 /** Every listing: the items after sequence number `after`, oldest first. */
@@ -312,6 +357,8 @@ export const LIST_DATA_SCHEMA = z.strictObject({
 });
 /** Every fetch: one item by its sequence number. */
 export const FETCH_DATA_SCHEMA = z.strictObject({ seq: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) });
+/** `inbox/chunk` (owner) and `review/chunk` (a named Editor): one chunk of one attachment of a submission it may read. */
+export const CHUNK_FETCH_DATA_SCHEMA = z.strictObject({ seq: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), ...CHUNK_PLACE });
 
 /**
  * The owner's consumer lease: who holds it (an ID each running consumer makes for itself) and its fencing generation,
@@ -350,6 +397,25 @@ export const RECEIPT_SCHEMA = z.strictObject({
   expiresAt: TIME_SCHEMA
 });
 export type Receipt = z.infer<typeof RECEIPT_SCHEMA>;
+
+/**
+ * An open upload, answering `submissions` (202) and each `submissions/chunk`: its ID, when it lapses, and the chunks
+ * the mailbox has yet to receive, by attachment, each attachment's indices in order. None missing means it may be
+ * committed. Sending `submissions` again with the same envelope answers it as it stands, so a writer resuming after a
+ * lost connection learns what is left to send.
+ */
+export const UPLOAD_STATUS_SCHEMA = z.strictObject({
+  submissionId: ID_SCHEMA,
+  uploadId: ID_SCHEMA,
+  expiresAt: TIME_SCHEMA,
+  missing: z
+    .array(z.strictObject({ attachmentId: ID_SCHEMA, indices: z.array(CHUNK_PLACE.index).min(1).max(MAX_ATTACHMENT_CHUNKS) }))
+    .max(MAX_ATTACHMENTS)
+});
+export type UploadStatus = z.infer<typeof UPLOAD_STATUS_SCHEMA>;
+
+/** One fetched chunk of an attachment. */
+export const CHUNK_RESPONSE_SCHEMA = z.strictObject({ frame: FRAME_SCHEMA });
 
 /** A page of a listing; `next` is the `after` to ask for the page that follows. */
 export const PAGE_SCHEMA = z.strictObject({ items: z.array(RECEIPT_SCHEMA), next: z.number().int().min(0) });
@@ -427,6 +493,9 @@ export const MAILBOX_ERRORS = [
   'conflict',
   'invalid_message',
   'attachments_unsupported',
+  'upload_incomplete',
+  'upload_busy',
+  'storage_unavailable',
   'quota_exceeded',
   'rate_limited',
   'lease_held',

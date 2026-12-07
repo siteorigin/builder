@@ -1,5 +1,5 @@
 import { createInvitation, deriveBootstrapKeys, parseFragment, signDeviceClaim } from '../../src/shared/editorial/bootstrap';
-import { toBase64Url } from '../../src/shared/editorial/bytes';
+import { newId, toBase64Url } from '../../src/shared/editorial/bytes';
 import {
   sealDecision,
   sealSubmission,
@@ -11,7 +11,7 @@ import type { ClaimChallenge } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
 import type { InvitationPayload } from '../../src/shared/editorial/briefs';
 import type { SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
-import { entryBody, type World } from './editorial-fixtures';
+import { entryBody, picture, type World } from './editorial-fixtures';
 
 /**
  * Sealed messages and links for the contributor mailbox's tests, made with the protocol's own code: a writer's
@@ -31,6 +31,26 @@ export function writerSubmission(world: World, now: number): Promise<SealedSubmi
     attachments: [],
     now
   });
+}
+
+/**
+ * The world's writer's submission with a PNG photo of each of `sizes` bytes attached, sealed at `now`, with the photos
+ * it carries: its envelope, its body's frames and each photo's.
+ */
+export async function photoSubmission(world: World, now: number, sizes: readonly number[]) {
+  const photos = sizes.map((bytes, i) => ({ attachmentId: newId(), bytes: picture('png', bytes, i + 1) }));
+  const sealed = await sealSubmission({
+    invitation: world.writer.invitation,
+    assignmentId: world.brief.assignmentId,
+    device: world.writer.device,
+    body: entryBody(
+      world,
+      photos.map((p) => ({ attachmentId: p.attachmentId, kind: 'png' as const, bytes: p.bytes.length }))
+    ),
+    attachments: photos,
+    now
+  });
+  return { sealed, photos };
 }
 
 /** A decision about `subject`, by the owner or the world's Editor, sealed to the owner and (unless `writer` is false) the writer. */

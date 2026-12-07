@@ -229,6 +229,24 @@ export class Relay {
       .then((storage) => storage.exec(query));
   }
 
+  /** The keys the contributor mailboxes' bucket (MAILBOX_BLOBS) holds under `prefix`, sorted. */
+  async blobKeys(prefix = ''): Promise<string[]> {
+    const bucket = await this.miniflare.getR2Bucket('MAILBOX_BLOBS', WORKER_NAME);
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({ prefix, cursor });
+      keys.push(...page.objects.map((object) => object.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    return keys.sort();
+  }
+
+  /** Put bytes in the contributor mailboxes' bucket behind the mailbox's back, as a fault in the bucket would. */
+  async putBlob(key: string, bytes: Uint8Array): Promise<void> {
+    await (await this.miniflare.getR2Bucket('MAILBOX_BLOBS', WORKER_NAME)).put(key, bytes);
+  }
+
   /** Reset a room's object as a deployment does: memory goes and every socket is disconnected; storage stays. */
   async reset(roomId: string): Promise<void> {
     await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', {
@@ -248,9 +266,17 @@ export class Relay {
  * temporary folder, with the Worker's entry and assets named by absolute path.
  */
 export function configWithoutMailboxes(): string {
+  return configWithout(/\[\[durable_objects\.bindings\]\]\nname = "MAILBOXES"\nclass_name = "EditorialMailbox"\n/, 'MAILBOXES');
+}
+
+/** relay/wrangler.toml without the contributor mailboxes' bucket, as a relay that stores no attachments has it. */
+export function configWithoutBlobs(): string {
+  return configWithout(/\[\[r2_buckets\]\]\nbinding = "MAILBOX_BLOBS"\nbucket_name = "[^"]+"\n/, 'MAILBOX_BLOBS');
+}
+
+function configWithout(binding: RegExp, name: string): string {
   const source = readFileSync('relay/wrangler.toml', 'utf8');
-  const binding = /\[\[durable_objects\.bindings\]\]\nname = "MAILBOXES"\nclass_name = "EditorialMailbox"\n/;
-  if (!binding.test(source)) throw new Error('relay/wrangler.toml no longer binds MAILBOXES as this expects.');
+  if (!binding.test(source)) throw new Error(`relay/wrangler.toml no longer binds ${name} as this expects.`);
   const config = source
     .replace(binding, '')
     .replace(/^main = "src\/index\.ts"$/m, `main = ${JSON.stringify(resolve('relay/src/index.ts'))}`)

@@ -10,6 +10,11 @@ export interface Env {
    * still serves live sessions, and answers the mailbox origin with 503.
    */
   MAILBOXES?: DurableObjectNamespace<EditorialMailbox>;
+  /**
+   * Contributor mailboxes' attachments: the private R2 bucket their sealed chunks are kept in (blob-store.ts). Optional:
+   * a mailbox without it takes submissions with no attachments and refuses the rest.
+   */
+  MAILBOX_BLOBS?: R2Bucket;
   /** The viewer's static files (relay/viewer/), which the Worker serves at the paths it names. */
   ASSETS: Fetcher;
   ROOM_CREATION_LIMITER: RateLimit;
