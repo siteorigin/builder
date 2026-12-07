@@ -4,6 +4,7 @@ import {
   authorEmailProblem,
   authorNameProblem,
   DEFAULT_PUBLISH_BRANCH,
+  isSharedBranch,
   publishBranchProblem,
   type GitPublicationAuthor,
   type GitRemote,
@@ -13,7 +14,7 @@ import {
 } from '@shared/git-publish';
 import { runsOnNode } from '@shared/deploy-target';
 import type { CloudHostingProviderId } from '@shared/hosting';
-import { api, getState, useStore } from '../store';
+import { api, confirmDialog, confirmRemembering, getState, useStore, withdrawConfirm } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
@@ -88,6 +89,42 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
   }
 }
 
+/** The question a push asks before it writes anything (#4623): taken back unanswered once it no longer applies. */
+const CONFIRM_KEY = 'git-publish-confirm';
+
+/**
+ * Where the yes to pushing to a shared branch is kept (#4623): this project, in this folder, publishing to this repository's
+ * branch. Another repository, or another copy of the project, asks again; connecting again to the same one does not.
+ */
+export function sharedBranchKey(projectId: string, dir: string, remote: Pick<GitRemote, 'url' | 'branch'>): string {
+  return `git-shared-branch-ok:${JSON.stringify([projectId, dir, remote.url, remote.branch])}`;
+}
+/** The open project's key for `remote`, or null when no project is open. */
+function openSharedBranchKey(remote: GitRemote): string | null {
+  const snap = getState().snapshot;
+  return snap ? sharedBranchKey(snap.state.manifest.projectId, snap.dir, remote) : null;
+}
+function sharedBranchRemembered(remote: GitRemote): boolean {
+  const k = openSharedBranchKey(remote);
+  try {
+    return !!k && localStorage.getItem(k) === '1';
+  } catch {
+    // Not readable: asked each time.
+    return false;
+  }
+}
+function rememberSharedBranch(remote: GitRemote) {
+  const k = openSharedBranchKey(remote);
+  try {
+    if (k) localStorage.setItem(k, '1');
+  } catch {
+    // Not kept: asked again next time.
+  }
+}
+
+/** What the check before a push came to (#4623): go ahead (over the host's `over`, with a yes to a shared branch), stay as it was, or say this. */
+type Consent = { kind: 'go'; over?: string; shared: boolean } | { kind: 'cancel' } | { kind: 'said'; outcome: Outcome };
+
 /** What can be done about the branch a check found (#3896), for connection `bindingId`, or nothing. */
 export function branchAction(
   bindingId: string,
@@ -152,6 +189,8 @@ export function GitPublish({
   const server = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
   // The host a push is for, while Push and import runs.
   const [importing, setImporting] = useState<(typeof GIT_HOSTS)[number] | null>(null);
+  // A push checking the branch again and asking about it before it writes anything (#4623).
+  const [asking, setAsking] = useState(false);
   const [authorName, setAuthorName] = useState('');
   const [authorEmail, setAuthorEmail] = useState('');
   const [editingAuthor, setEditingAuthor] = useState(false);
@@ -330,7 +369,8 @@ export function GitPublish({
    * pushed. Given `over`, the host's commit the author chose to publish over (#3896), for that connection alone.
    */
   const publish = async ({ host, over }: { host?: (typeof GIT_HOSTS)[number]; over?: { bindingId: string; tip: string } } = {}) => {
-    if (anyBusy || blocked || !remote) return;
+    // One at a time, a second click before the section shows it busy included.
+    if (anyBusy || blocked || !remote || attempt.current) return;
     if (over && over.bindingId !== remote.bindingId) return;
     if (!author || editingAuthor) {
       say({
@@ -344,15 +384,113 @@ export function GitPublish({
     const opening = workspaceKey;
     const shown = remote;
     const dialog = getState().modal;
+    // Publishing over the host's history is asked every time; a shared branch holding commits, until the author says to
+    // stop asking for it (#4623). Either is checked again first, so the question is about the branch as it is now.
+    const shared = !over && isSharedBranch(shown.branch);
+    const remembered = shared && sharedBranchRemembered(shown);
+    const asks = !!over || (shared && !remembered);
     onBusy('publish');
     setImporting(host ?? null);
-    say(null);
+    // What the section said stays until the author says yes: a Cancel leaves it as it was.
+    if (asks) setAsking(true);
+    else say(null);
     const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
     const mine = { stopped: false, asked: false, end: () => undefined as void };
     attempt.current = mine;
     const waiting = new Promise<'stopped'>((resolve) => (mine.end = () => resolve('stopped')));
+    // Whether this attempt is still the one the author is looking at.
+    const current = () =>
+      !mine.stopped && attempt.current === mine && key.current === opening && getState().modal === dialog && !!opening;
+    /** Check the branch again and ask about it (#4623): nothing is prepared or sent before a yes. */
+    const consent = async (): Promise<Consent> => {
+      let r: GitRemoteCheckResult;
+      try {
+        r = await api.project.gitRemoteCheck(shown.bindingId);
+      } catch {
+        return current() ? { kind: 'said', outcome: { tone: 'danger', message: 'The repository could not be checked.' } } : { kind: 'cancel' };
+      }
+      if (!current()) return { kind: 'cancel' };
+      if (!r.ok) {
+        if (r.code === 'not-bound') void load(opening);
+        return { kind: 'said', outcome: { tone: 'danger', message: r.message } };
+      }
+      // The branch as the check found it, said as Check branch says it: with publishing over it for the host asked for.
+      const found = (): Consent => {
+        const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
+        return {
+          kind: 'said',
+          outcome: {
+            ...relationText(r.relation, shown.branch, r.tip),
+            ...(action ? { action: action.kind === 'over' && host ? { ...action, host: host.provider } : action } : {})
+          }
+        };
+      };
+      const branch = `“${shown.branch}”`;
+      if (over) {
+        // Gone its own way no longer (or no longer at a commit to publish over): what it holds now is said instead.
+        if (r.relation !== 'diverged' || !r.tip) return found();
+        const tip = shortCommit(r.tip);
+        const yes = await confirmDialog({
+          title: `Publish over ${branch}?`,
+          body: `Your website replaces every file on the branch ${branch}. Its earlier commits stay in its history, beneath yours.`,
+          subject: `${shown.branch} at ${tip}`,
+          subjectNote: 'The commit your push supersedes, which this project didn’t push',
+          details: [
+            { kind: 'risk', text: 'A host that builds from this branch puts your website live in place of what it holds.' },
+            { kind: 'keep', text: `Commit ${tip} and everything before it stay in the branch’s history, where they can be brought back.` }
+          ],
+          icon: 'replace',
+          tone: 'danger',
+          confirmLabel: `Publish over ${branch}`,
+          key: CONFIRM_KEY
+        });
+        return yes === true && current() ? { kind: 'go', over: r.tip, shared: false } : { kind: 'cancel' };
+      }
+      // Nothing there yet: pushing makes it, and there is nothing to ask about.
+      if (r.relation === 'absent' || !r.tip) return { kind: 'go', shared: false };
+      // History of its own: the push would be refused, so what can be done is said instead.
+      if (r.relation === 'diverged') return found();
+      const tip = shortCommit(r.tip);
+      const answer = await confirmRemembering({
+        title: `Push to ${branch}?`,
+        body: `${branch} is usually a repository’s main branch, which other people and hosts build from, and it already holds commits.`,
+        subject: `${shown.branch} at ${tip}`,
+        subjectNote: 'The commit the branch is at now',
+        details: [
+          { kind: 'risk', text: 'A host that builds from this branch puts your website live as soon as it arrives.' },
+          { kind: 'keep', text: 'The commits already there stay in the branch’s history.' }
+        ],
+        icon: 'publish-site',
+        confirmLabel: `Push to ${branch}`,
+        remember: `Don’t ask again for ${branch} in this project`,
+        key: CONFIRM_KEY
+      });
+      if (answer.ok !== true || !current()) return { kind: 'cancel' };
+      if (answer.remember) rememberSharedBranch(shown);
+      return { kind: 'go', shared: true };
+    };
     try {
+      let overTip = over?.tip;
+      let sharedConfirmed = remembered;
+      if (asks) {
+        const said = await Promise.race([consent(), waiting]);
+        if (key.current !== opening) return;
+        if (said === 'stopped') {
+          say({ tone: 'info', message: STOPPED_EARLY.message });
+          return;
+        }
+        // Cancelled, dismissed, or asked of a section or project no longer shown: nothing changes.
+        if (said.kind === 'cancel') return;
+        if (said.kind === 'said') {
+          say(said.outcome);
+          return;
+        }
+        overTip = said.over;
+        sharedConfirmed = said.shared;
+        setAsking(false);
+        say(null);
+      }
       // What is still being typed is saved first, so what is published is what is on screen.
       const settled = afterEditsSettle(
         () => settleEdits(),
@@ -365,7 +503,8 @@ export function GitPublish({
             bindingId: shown.bindingId,
             opening,
             ...(host ? { host: host.provider } : {}),
-            ...(over ? { over: over.tip } : {})
+            ...(overTip ? { over: overTip } : {}),
+            ...(sharedConfirmed ? { sharedBranchConfirmed: true as const } : {})
           });
         }
       );
@@ -406,7 +545,7 @@ export function GitPublish({
             ...(r.warnings ?? [])
           ].join(' ')
         });
-      } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
+      } else if (r.code === 'cancelled' || r.code === 'confirm-shared') say({ tone: 'info', message: r.message });
       else if (r.code === 'diverged') {
         // The branch went its own way: said as a check says it, with publishing over it on offer (#3896).
         // Asked to push for a host to import (#3820): publishing over it is for that host too.
@@ -431,6 +570,7 @@ export function GitPublish({
       if (key.current === opening) say({ tone: 'danger', message: 'The website could not be pushed.' });
     } finally {
       if (attempt.current === mine) attempt.current = null;
+      setAsking(false);
       setImporting(null);
       onBusy(null);
     }
@@ -476,6 +616,8 @@ export function GitPublish({
   useEffect(() => {
     if (busy !== 'publish' && busy !== 'pull') setStopping(false);
   }, [busy]);
+  // A question still open for a project no longer shown, or a section no longer there, is taken back unanswered.
+  useEffect(() => () => withdrawConfirm(CONFIRM_KEY), [workspaceKey]);
   const stop = () => {
     if (busy === 'pull' && !stopping) {
       setStopping(true);
@@ -518,7 +660,9 @@ export function GitPublish({
         : busy === 'check'
           ? 'Asking the host what the branch holds…'
           : busy === 'publish'
-            ? importing && server
+            ? asking
+              ? 'Asking the host what the branch holds…'
+              : importing && server
               ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…`
               : 'Preparing the push and sending it…'
             : busy === 'pull'
@@ -839,7 +983,8 @@ export function GitPublish({
             </button>
           </div>
         )}
-        {outcome && !busy && (
+        {/* Still shown while a push asks about the branch (#4623), so a Cancel leaves the section as it was. */}
+        {outcome && (!busy || (busy === 'publish' && asking)) && (
           <div
             ref={outcomeRef}
             tabIndex={-1}

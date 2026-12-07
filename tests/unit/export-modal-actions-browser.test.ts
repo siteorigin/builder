@@ -320,7 +320,7 @@ const SOURCE_BRIDGE = `
 /**
  * The bridge with publishing to a Git repository answered (#2289): no connection at first, then the one each connect
  * names; every call recorded on window.__calls, and a check and a publish answered as window.__check and
- * window.__publish say. Never answers with the token.
+ * window.__publish say (a check held while window.__holdCheck, until window.__releaseCheck()). Never answers with the token.
  */
 const GIT_BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
@@ -338,7 +338,7 @@ const GIT_BRIDGE = `
     : key === 'gitSetPublicationAuthor' ? async (a) => (window.__calls.push(['set-author', a]), (window.__author = a), { ok: true, author: a })
     : key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
     : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
-    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__check)
+    : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__holdCheck && (await new Promise((r) => (window.__releaseCheck = r))), window.__check)
     : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
     : key === 'gitRemotePull' ? async (r) => (window.__calls.push(['pull', r]), window.__pull)
     : key === 'gitRemoteCancel' ? async () => void window.__calls.push(['cancel'])
@@ -2889,7 +2889,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await chooseGit();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own');
 
-    // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for.
+    // Stopped while its edits are still being saved (Escape, as the dialog's own way out): it is never asked for. The
+    // branch is empty again, so pushing to it asks nothing (#4623).
+    await page.evaluate(`window.__check = { ok: true, relation: 'absent', tip: null, local: null }`);
     const held = await page.evaluateHandle('window.__holdEdits()');
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByRole('button', { name: 'Stop pushing' }).count()).toBe(1);
@@ -2953,7 +2955,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     ]);
     // and the host's own history is published over only at the author's word, from a refused push as from a check.
     await page.evaluate(
-      `window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`
+      `window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }; window.__check = { ok: true, relation: 'absent', tip: null, local: null }`
     );
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
@@ -2961,9 +2963,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
       .toContain('Publish over it to put your website on the branch');
     await page.evaluate(
-      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`
+      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }; window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01', local: null }`
     );
+    // Asked first, every time (#4623).
     await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
     await expect
       .poll(() => section.getByTestId('git-publish-outcome').innerText())
       .toContain('Published over “main” (c0ffee1). Its earlier history is kept beneath it.');
@@ -3010,14 +3014,159 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const publishOver = section.getByRole('button', { name: 'Publish over “main”' });
     await publishOver.waitFor();
     await page.evaluate(
-      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`
+      `window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }; window.__check = { ok: true, relation: 'diverged', tip: 'abcdef0123456789abcdef0123456789abcdef01', local: null }`
     );
     await publishOver.click();
+    await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Netlify is open in your browser');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual([
       'publish',
       { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'netlify', over: 'abcdef0123456789abcdef0123456789abcdef01' }
     ]);
+  });
+
+  it('asks before pushing to a shared branch with history or publishing over a branch’s own history, checking it first (#4623)', async () => {
+    const TIP = 'c0ffee1234567890c0ffee1234567890c0ffee12';
+    const OTHER = 'abcdef0123456789abcdef0123456789abcdef01';
+    const MOVED = 'beef0123456789abcdef0123456789abcdef0123';
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const remote = `window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    const push = section.getByRole('button', { name: 'Push to branch', exact: true });
+    const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const sharedQuestion = page.getByRole('dialog', { name: 'Push to “main”?' });
+
+    // main holding commits: checked again, then asked, before anything is prepared or sent.
+    await push.click();
+    await sharedQuestion.waitFor();
+    expect(await calls('check')).toEqual([['check', SHOWN]]);
+    expect(await sharedQuestion.innerText()).toContain('main at c0ffee1');
+    expect(await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).isChecked()).toBe(false);
+    // Cancel: nothing sent, nothing said, and the section free again.
+    await sharedQuestion.getByRole('button', { name: 'Cancel' }).click();
+    await sharedQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    expect(await calls('publish')).toEqual([]);
+    expect(await section.getByTestId('git-publish-outcome').count()).toBe(0);
+    // Escape answers the question, not the Publish dialog under it.
+    await push.click();
+    await sharedQuestion.waitFor();
+    await page.keyboard.press('Escape');
+    await sharedQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    expect(await section.isVisible()).toBe(true);
+    expect(await calls('publish')).toEqual([]);
+
+    // A yes once, the box left as it is: pushed with the yes, and asked again next time.
+    await push.click();
+    await sharedQuestion.getByRole('button', { name: 'Push to “main”' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main” (c0ffee1).');
+    expect(await calls('publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1', sharedBranchConfirmed: true }]]);
+    await push.click();
+    await sharedQuestion.waitFor();
+    // The box ticked: kept for this project and branch, and never asked again.
+    await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).check();
+    await sharedQuestion.getByRole('button', { name: 'Push to “main”' }).click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(2);
+    expect(
+      await page.evaluate(`Object.keys(localStorage).filter((k) => k.startsWith('git-shared-branch-ok:') && k.includes('https://git.example/team/site.git') && k.includes('"main"'))`)
+    ).toHaveLength(1);
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    const checked = (await calls('check')).length;
+    await push.click();
+    await expect.poll(async () => (await calls('publish')).length).toBe(3);
+    expect((await calls('publish')).at(-1)).toEqual(['publish', { bindingId: SHOWN, opening: 'w1', sharedBranchConfirmed: true }]);
+    expect((await calls('check')).length, 'a remembered yes checks nothing').toBe(checked);
+    expect(await sharedQuestion.count()).toBe(0);
+
+    // Publishing over the branch's own history is asked every time, about the commit it is at now.
+    await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    const publishOver = section.getByRole('button', { name: 'Publish over “main”' });
+    await publishOver.waitFor();
+    await page.evaluate(
+      `window.__check = { ok: true, relation: 'diverged', tip: '${MOVED}', local: null }; window.__publish = { ok: true, commit: '${TIP}', uploaded: true, reconciled: false }`
+    );
+    const overQuestion = page.getByRole('dialog', { name: 'Publish over “main”?' });
+    await publishOver.click();
+    await overQuestion.waitFor();
+    // The branch, and the commit superseded as the fresh check found it.
+    expect(await overQuestion.innerText()).toContain('main at beef012');
+    expect(await overQuestion.innerText()).toContain('Its earlier commits stay in its history');
+    expect(await overQuestion.getByRole('checkbox').count(), 'never one to stop asking').toBe(0);
+    // Cancel: what the section said, and its way out, stay as they were.
+    await overQuestion.getByRole('button', { name: 'Cancel' }).click();
+    await overQuestion.waitFor({ state: 'hidden' });
+    await expect.poll(() => publishOver.getAttribute('aria-disabled')).toBeNull();
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    expect((await calls('publish')).filter((c) => (c[1] as { over?: string }).over)).toEqual([]);
+    // Asked again, and said yes to: published over the commit the question named.
+    await publishOver.click();
+    await overQuestion.getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect
+      .poll(() => section.getByTestId('git-publish-outcome').innerText())
+      .toContain('Published over “main” (c0ffee1). Its earlier history is kept beneath it.');
+    expect((await calls('publish')).at(-1)).toEqual(['publish', { bindingId: SHOWN, opening: 'w1', over: MOVED }]);
+
+    // The branch no longer its own way when checked again: what it holds is said, and nothing is asked or sent.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    await publishOver.waitFor();
+    const published = (await calls('publish')).length;
+    await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+    await publishOver.click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds this project’s latest push (c0ffee1)');
+    expect(await overQuestion.count()).toBe(0);
+    expect((await calls('publish')).length).toBe(published);
+
+    // Stopped while the branch is checked again, and clicked twice: checked once, then never asked, never sent.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    await publishOver.waitFor();
+    await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__holdCheck = true`);
+    const before = (await calls('check')).length;
+    await publishOver.click();
+    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Asking the host what the branch holds');
+    await publishOver.click({ force: true });
+    expect((await calls('check')).length).toBe(before + 1);
+    await section.getByRole('button', { name: 'Stop pushing' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushing was stopped, so nothing was sent.');
+    await page.evaluate('window.__holdCheck = false; window.__releaseCheck()');
+    await page.waitForTimeout(200);
+    expect(await overQuestion.count()).toBe(0);
+    expect((await calls('publish')).length).toBe(published + 1);
+  });
+
+  it('pushes to a branch that is not shared, or one empty so far, without asking (#4623)', async () => {
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const remote = `window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'gh-pages', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: 'c0ffee1234567890c0ffee1234567890c0ffee12', local: null };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “gh-pages”');
+    const calls = await page.evaluate<unknown[][]>('window.__calls');
+    expect(calls.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1' }]]);
+    expect(calls.filter((c) => c[0] === 'check'), 'a branch that is not shared is not checked first').toEqual([]);
+
+    // main, empty so far: checked, and pushed without a question.
+    await page.context().close();
+    await open(1100, 900, {
+      quiet: true,
+      bridge: `${GIT_BRIDGE}window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' };`,
+      ask: { kind: 'export' }
+    });
+    await chooseGit();
+    const again = page.getByTestId('git-publish');
+    await again.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => again.getByTestId('git-publish-outcome').innerText()).toContain('Pushed to “main”');
+    const after = await page.evaluate<unknown[][]>('window.__calls');
+    expect(after.filter((c) => c[0] === 'check')).toEqual([['check', SHOWN]]);
+    expect(after.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: SHOWN, opening: 'w1' }]]);
+    expect(await page.getByRole('dialog', { name: 'Push to “main”?' }).count()).toBe(0);
   });
 
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {

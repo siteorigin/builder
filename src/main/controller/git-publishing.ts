@@ -31,6 +31,7 @@ import {
   checkedAuthor,
   DEFAULT_PUBLISH_BRANCH,
   EMPTY_REPOSITORY_BRANCH,
+  isSharedBranch,
   publishBranchProblem,
   publishBranchRef,
   type GitPublicationAuthor,
@@ -88,6 +89,9 @@ const DIVERGED =
 
 /** Said when the host's branch moved after the author was shown where it was (#3896). */
 const HOST_MOVED = 'The branch at the host changed since it was checked, so nothing was changed. Check it again.';
+/** A push to a shared branch holding commits that the author has not said yes to (#4623). */
+const SHARED_UNCONFIRMED = (branch: string) =>
+  `The branch “${branch}” holds commits that others may build from, so nothing was sent. Push again to confirm pushing to it.`;
 
 /** A Git repository's binding as the editor is shown it (#2289): never a credential. */
 const shownRemote = (state: RemoteState | null): GitRemote | null =>
@@ -602,6 +606,7 @@ export class GitPublishing {
       });
     const host = r.host;
     const over = r.over as Oid | undefined;
+    const sharedConfirmed = r.sharedBranchConfirmed === true;
     const closed: GitRemoteFailure = { ok: false, code: 'closed', message: 'The project was closed before it was pushed.' };
     // Asked of the opening the author saw: a request that arrives once that project was closed (and opened again) is not its.
     if (typeof r.opening !== 'string' || !this.context.workspaceKey || r.opening !== this.context.workspaceKey)
@@ -662,6 +667,10 @@ export class GitPublishing {
         const c = await this.remoteTransport.compare(s.dir, request);
         // Publishing over the host's own history (#3896) is only ever for the commit the author was shown.
         if (over !== undefined && c.tip !== over) return { ok: false, code: 'conflict', message: HOST_MOVED, actual: c.tip };
+        // A shared branch holding commits (#4623) is pushed to only at the author's word, given after it was checked: one
+        // that gained them since is refused here, before anything is pulled, prepared or sent.
+        if (over === undefined && c.tip && c.relation !== 'diverged' && isSharedBranch(binding.branch) && !sharedConfirmed)
+          return { ok: false, code: 'confirm-shared', message: SHARED_UNCONFIRMED(binding.branch), actual: c.tip };
         // Asked to publish over the commit the host is at, it is, whatever the check makes of it now: a branch the push
         // would refuse as another's (one at history published over before) is never offered the way out in vain.
         if (c.relation === 'diverged' || (over !== undefined && c.tip)) {
