@@ -8,6 +8,7 @@ import { dependentsOf } from '@engine/definitions';
 import { hasStorefront, templateKindOf } from '@engine/storefront-templates';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
+import { pagesShowing } from '@shared/page-shell';
 import type { SlotOverview } from './slot-overview';
 
 /** Names in a list: "Home", "Home and About", "Home, About and Contact", "Home, About, Contact and 2 more". */
@@ -48,8 +49,33 @@ function layoutTitle(st: ProjectState, owner: OwnerRef): string {
 }
 
 /**
+ * Where a shared header or footer shows (#4159): every page unless some page hides it, and then the pages that show it
+ * (a page's Header & footer setting), with each collection's entries and archive, which always have the shared parts.
+ */
+export function shellReach(st: ProjectState, part: string) {
+  const shown = pagesShowing(st, part as 'header' | 'footer');
+  const everyPage = shown.length === st.site.pageOrder.filter((id) => Object.hasOwn(st.pages, id)).length;
+  const routes: string[] = [];
+  const layouts = new Map<string, string>();
+  if (!everyPage)
+    for (const id of Object.keys(st.collections ?? {}))
+      for (const kind of ['template', 'archive'] as const) {
+        const reached = layoutRoutes(st, { kind, id });
+        routes.push(...reached);
+        if (reached.length) layouts.set(`${kind}:${id}`, layoutTitle(st, { kind, id }));
+      }
+  return { everyPage, pages: shown.map((p) => p.id), routes, layouts };
+}
+
+/** The pages a shared part shows on, named, for a line that says where it is placed. */
+export function shellTitles(st: ProjectState, part: string): { everyPage: boolean; titles: string[] } {
+  const r = shellReach(st, part);
+  return { everyPage: r.everyPage, titles: [...r.pages.map((id) => st.pages[id]?.title ?? 'a page'), ...r.layouts.values()] };
+}
+
+/**
  * How far a component reaches: its placements, and the pages they show on. A placement in a shared part shows on
- * every page; one in a collection's entry layout on each of its entries' pages, and one in its archive layout on each
+ * every page (or, when a page hides that part, on the pages that show it); one in a collection's entry layout on each of its entries' pages, and one in its archive layout on each
  * of its archive pages; one inside another component wherever that component is placed, followed all the way out.
  * `titles` names each page, and each collection layout once ("the Blog entries"), rather than each of its many pages.
  */
@@ -62,7 +88,15 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
   const walk = (list: ReturnType<typeof placesOf>) => {
     for (const p of list) {
       if (p.owner.kind === 'page') pages.add(p.owner.id);
-      else if (p.owner.kind === 'shell') everyPage = true;
+      else if (p.owner.kind === 'shell') {
+        const r = shellReach(st, p.owner.id);
+        if (r.everyPage) everyPage = true;
+        else {
+          for (const id of r.pages) pages.add(id);
+          for (const route of r.routes) routes.add(route);
+          for (const [k, v] of r.layouts) layouts.set(k, v);
+        }
+      }
       else if (p.owner.kind === 'template' || p.owner.kind === 'archive') {
         const reached = layoutRoutes(st, p.owner);
         for (const r of reached) routes.add(r);
