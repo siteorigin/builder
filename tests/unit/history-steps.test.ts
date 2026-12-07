@@ -204,7 +204,7 @@ describe('stepping History to a chosen entry', () => {
     const r = await s.stepTo(second, 'undo', { revision: s.revision });
     expect(r).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: true } });
     expect(r.error?.message).toBe(
-      `Cannot undo 3 changes yet: ${again.state.pages[about].title} changed outside the app. Try again in a moment.`
+      `Cannot undo 3 changes yet: ${s.state.pages[about].title} changed outside the app. Try again in a moment.`
     );
     expect(unchanged(s)).toEqual(before);
     expect(JSON.parse(readFileSync(aboutPath, 'utf8')).seo.title).toBe('By hand');
