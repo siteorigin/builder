@@ -159,6 +159,8 @@ let store: StoreModule;
 let current: { session: ProjectSession; orch: Orchestrator; dir: string } | null = null;
 const stopCalls: string[] = [];
 let applyCalls = 0;
+/** The batches the author's edits sent to the project, in order. */
+const sentBatches: Array<{ operations: EditOperation[]; expectedRevision?: number }> = [];
 /** Runs once, just before the next write reaches the session: something that happens meanwhile. */
 let beforeApply: (() => Promise<void> | void) | null = null;
 const dirs: string[] = [];
@@ -203,6 +205,7 @@ beforeAll(async () => {
           opts?: { label?: string; coalesceKey?: string; opening?: string }
         ) => {
           applyCalls++;
+          sentBatches.push(batch);
           const meanwhile = beforeApply;
           beforeApply = null;
           // As the controller answers it (Controller.apply): a save that could not be written is a refusal that says so.
@@ -275,6 +278,7 @@ afterEach(async () => {
   current = null;
   stopCalls.length = 0;
   applyCalls = 0;
+  sentBatches.length = 0;
   beforeApply = null;
   store.setState({
     snapshot: null,
@@ -1125,10 +1129,11 @@ describe('the labels a page rename leaves behind (#28)', () => {
   it('keeps the offer while the author is out of the page editor, for any workspace, for back there (#4085)', async () => {
     const { about, session } = await setup([]);
     for (const workspace of ['site', 'seo', 'posts']) {
-      store.setState({ renameOffer: null });
+      // Renamed again before answering: the labels still say the name before every rename.
       await rename(about, session.state.pages[about].title, `Our story ${workspace}`);
       const offer = store.getState().renameOffer!;
-      expect(offer).toMatchObject({ to: `Our story ${workspace}` });
+      expect(offer).toMatchObject({ from: 'About', to: `Our story ${workspace}` });
+      expect(renameLabels(session.state, about, offer.from)).toHaveLength(2);
       store.setState({ workspace });
       expect(store.getState().renameOffer).toBe(offer);
       // Back in the page editor, it is there to answer.
@@ -1164,6 +1169,7 @@ describe('the labels a page rename leaves behind (#28)', () => {
     const calls = applyCalls;
     expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(true);
     expect(applyCalls - calls).toBe(1);
+    expect(sentBatches.at(-1)).toEqual({ operations: picked.map((l) => l.op), expectedRevision: shown.revision });
     expect(renameLabels(session.state, about, 'About').map((l) => l.key)).toEqual(
       offered.filter((l) => l.key.startsWith('header:')).map((l) => l.key)
     );
@@ -1205,6 +1211,26 @@ describe('the labels a page rename leaves behind (#28)', () => {
     expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
   });
 
+  it('never retries an answer on its way once a newer rename’s offer has taken its place (#4085)', async () => {
+    const { about, session } = await setup([]);
+    const contact = Object.values(session.state.pages).find((p) => p.title === 'Contact')!.id;
+    await rename(about, 'About', 'Our story');
+    store.setState({ snapshot: snapshot() });
+    const offer = store.getState().renameOffer!;
+    const shown = store.getState().snapshot!;
+    const picked = renameLabels(shown.state, about, 'About');
+    // Update is pressed; before it lands, a save elsewhere moves the project on and Contact is renamed, whose offer
+    // replaces this one.
+    beforeApply = async () => {
+      await elsewhere(session, [{ type: 'page.update', pageId: about, seoTitle: 'Our story, told' }]);
+      await rename(contact, 'Contact', 'Visit us');
+    };
+    expect(await store.updateRenameLabels(offer, picked, shown.revision)).toBe(false);
+    expect(renameLabels(session.state, about, 'About').map((l) => l.key)).toEqual(picked.map((l) => l.key));
+    expect(store.getState().renameOffer).toMatchObject({ pageId: contact, from: 'Contact', to: 'Visit us' });
+    expect(store.getState().toasts.filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
   it('offers the labels of a page renamed beside a post’s preview, which is on the canvas (#3107)', async () => {
     const { about } = await setup([]);
     const preview = {
@@ -1221,19 +1247,23 @@ describe('the labels a page rename leaves behind (#28)', () => {
     expect(store.getState().renameOffer).toMatchObject({ to: 'Our story' });
   });
 
-  it('keeps the offer of a rename saved once the author has left the page editor, for back there (#4085)', async () => {
+  it('keeps the offer of a rename saved once the author has left the page editor, for any workspace, for back there (#4085)', async () => {
     const { about, session } = await setup([]);
-    // The rename is on its way when the author opens Site settings (the title field is left for it).
-    beforeApply = () => store.setState({ workspace: 'site' });
-    await rename(about, 'About', 'Our story');
-    expect(session.state.pages[about].title).toBe('Our story');
-    expect(store.getState().renameOffer).toEqual({
-      opening: `${current!.dir}#1`,
-      pageId: about,
-      from: 'About',
-      to: 'Our story',
-      revision: session.revision
-    });
+    for (const workspace of ['site', 'seo', 'posts']) {
+      store.setState({ workspace: null, renameOffer: null, snapshot: snapshot() });
+      const from = session.state.pages[about].title;
+      // The rename is on its way when the author opens the workspace (the title field is left for it).
+      beforeApply = () => store.setState({ workspace });
+      await rename(about, from, `Our story ${workspace}`);
+      expect(session.state.pages[about].title).toBe(`Our story ${workspace}`);
+      expect(store.getState().renameOffer).toEqual({
+        opening: `${current!.dir}#1`,
+        pageId: about,
+        from,
+        to: `Our story ${workspace}`,
+        revision: session.revision
+      });
+    }
   });
 
   it('keeps the offer of a rename held while the AI worked and saved once the author has left the page editor (#4085)', async () => {
@@ -1249,7 +1279,13 @@ describe('the labels a page rename leaves behind (#28)', () => {
     g.release();
     await applying;
     expect(session.state.pages[about].title).toBe('Our story');
-    expect(store.getState().renameOffer).toMatchObject({ pageId: about, from: 'About', to: 'Our story', revision: session.revision });
+    expect(store.getState().renameOffer).toEqual({
+      opening: `${current!.dir}#1`,
+      pageId: about,
+      from: 'About',
+      to: 'Our story',
+      revision: session.revision
+    });
   });
 
   it('keeps a refusal of a choice the project moved on from to the workspace it was made in (#3107)', async () => {

@@ -30,6 +30,18 @@ const pageMenu = async (title, item) => {
   await win.getByRole('menuitem', { name: item }).click();
 };
 const pageByTitle = async (title) => Object.values((await snapshot()).state.pages).find((p) => p.title === title);
+/** The labels of the header's or footer's links to a page, as saved. */
+const shellLabels = async (part, pageId) => {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    if (v.link?.target === pageId && typeof v.label === 'string') out.push(v.label);
+    Object.values(v).forEach(walk);
+  };
+  walk((await snapshot()).state.site.shell[part]);
+  return out;
+};
 
 step('add Lookbook from Pages with Add to header menu checked');
 await win.locator('.pages-head-add').click();
@@ -93,7 +105,13 @@ await titleField.fill('Showcase');
 await win.locator('.rail [data-rail="site"]').click();
 const siteSettings = win.locator('.site-settings-view');
 await siteSettings.waitFor();
-await eventually(async () => assert.ok(await pageByTitle('Showcase'), 'the rename is saved'), 30000);
+const showcase = await eventually(async () => {
+  const p = await pageByTitle('Showcase');
+  assert.ok(p, 'the rename is saved');
+  return p;
+}, 30000);
+// The editor has the rename too (its Undo names it) before the card is looked for.
+await win.locator('[aria-label="Undo Rename page Lookbook to Showcase"]').first().waitFor({ state: 'attached' });
 assert.equal(await offer.count(), 0, 'the offer is out of sight in Site settings');
 await siteSettings.getByRole('button', { name: 'Close' }).click();
 await siteSettings.waitFor({ state: 'hidden' });
@@ -104,9 +122,11 @@ await offer.getByRole('button', { name: 'Update 3 labels' }).click();
 await offer.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await heading(), 'Showcase'), 30000);
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Showcase']), 30000);
+assert.deepEqual(await shellLabels('footer', showcase.id), ['Showcase'], 'the footer link follows');
 // Undo takes the labels back, then the rename, for the steps that follow.
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Lookbook']), 30000);
+assert.deepEqual(await shellLabels('footer', showcase.id), ['Lookbook'], 'the first undo takes the footer link back too');
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.ok(await pageByTitle('Lookbook'), 'the second undo takes the rename back'), 30000);
 
