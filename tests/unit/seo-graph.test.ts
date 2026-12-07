@@ -30,6 +30,20 @@ function expectLinked(g: SeoGraph) {
       expect(ids, `${n['@id']} → ${id}`).toContain(id);
 }
 
+describe('buildSeoGraph WebPage url (#4108)', () => {
+  it('names the canonical URL when it names another address, and the page\'s own address otherwise', () => {
+    const { state, home } = seoSite();
+    const own = node(graphOf(state, { kind: 'page', pageId: home })!, 'https://example.com/studio/#webpage');
+    expect(own.url).toBe('https://example.com/studio/');
+    const copy = structuredClone(state);
+    copy.pages[home].seo = { ...copy.pages[home].seo, canonical: 'https://elsewhere.example/original/' };
+    const g = graphOf(copy, { kind: 'page', pageId: home })!;
+    const page = node(g, 'https://example.com/studio/#webpage');
+    expect(page.url).toBe('https://elsewhere.example/original/');
+    expectLinked(g);
+  });
+});
+
 describe('buildSeoGraph', () => {
   it('links the organization, website, Home page and its breadcrumb by IDs hung off the public URL', () => {
     const { state, home } = seoSite();
