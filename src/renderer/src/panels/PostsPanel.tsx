@@ -72,6 +72,7 @@ import {
 } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
+import { NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
 import {
   OPENING_NOW,
@@ -835,6 +836,8 @@ export function PostsPanel() {
   const [group, setGroup] = useState('');
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<string | null>(null);
+  /** Where Collection settings opens: at its Fields from an empty list that has none. */
+  const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   const [addingCollection, setAddingCollection] = useState(false);
   /** Connect external source for a collection: the editor's own dialog, which Chat opens too (#1964). */
   const setConnecting = (collectionId: string) => {
@@ -1907,7 +1910,7 @@ export function PostsPanel() {
               label: 'Collection settings…',
               icon: <Settings2 />,
               description: 'Fields, groupings and pages.',
-              onSelect: () => void openSaved().then((ok) => ok && setSchema(id))
+              onSelect: () => void openSaved().then((ok) => ok && (setSchemaAt(undefined), setSchema(id)))
             },
             {
               label: 'Edit layout',
@@ -2411,7 +2414,7 @@ export function PostsPanel() {
       <span className="sr-only" role="status">
         {syncingHere ? `Syncing ${heading} from ${source?.name ?? 'its source'}…` : ''}
       </span>
-      {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
+      {schema && <CollectionSchemaDialog collectionId={schema} at={schemaAt} onClose={() => setSchema(null)} />}
       {managing && (
         <TermsManager
           collectionId={collection.settings.id}
@@ -2457,11 +2460,23 @@ export function PostsPanel() {
             <p>
               {isBlog
                 ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.`
-                : `No ${pluralNoun(noun)} yet.`}
+                : emptyNeedsFields(collection, canDraft, readOnly || connectedUnsynced)
+                  ? `No ${pluralNoun(noun)} yet. ${NO_FIELDS_NOTE}`
+                  : `No ${pluralNoun(noun)} yet.`}
             </p>
             {canDraft && !connectedUnsynced && (
               <button className="btn btn-sm btn-primary" {...waitOpen} onClick={() => !entryOpening && openForm()}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
+              </button>
+            )}
+            {!guest && !readOnly && !connectedUnsynced && !isBlog && emptyNeedsFields(collection, canDraft, false) && (
+              <button
+                className="btn btn-sm"
+                data-testid="posts-add-fields-empty"
+                aria-haspopup="dialog"
+                onClick={() => void openSaved().then((ok) => ok && (setSchemaAt('fields'), setSchema(collection.settings.id)))}
+              >
+                <Settings2 aria-hidden="true" /> Add fields
               </button>
             )}
             {/* Offered only where something can come in: the options' Import… says why when nothing can. */}

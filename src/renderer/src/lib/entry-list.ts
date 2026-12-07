@@ -133,6 +133,17 @@ export const firstEntryLabel = (collection: Collection) =>
   `${collection.settings.id === POSTS_COLLECTION_ID ? 'Write' : 'Add'} the first ${entryNounLower(collection)}`;
 
 /**
+ * Whether an empty collection is one whose entries are made of fields it doesn't have yet: a records collection (not an
+ * article one) with no custom fields, that this person can add entries to and whose entries are made here rather than
+ * synced from a source. Its empty list then says so and offers Collection settings at its Fields beside adding one.
+ */
+export const emptyNeedsFields = (collection: Collection, canAdd: boolean, fromSource: boolean) =>
+  canAdd && !fromSource && !isArticleCollection(collection) && Object.keys(collection.settings.fields ?? {}).length === 0;
+
+/** What an empty collection that has no fields yet says about them. */
+export const NO_FIELDS_NOTE = 'Its entries are made of fields, and it has none yet. Add the fields first, or start with a title alone.';
+
+/**
  * What an empty collection's list says under its heading, or nothing where its first-entry action says it all: the
  * blog's line about what a post is (the sidebar's); for a synced collection or one connected to a source (`fromSource`:
  * before its first sync, too), that its entries come from there, by name (`source`); to a person who can't add one
@@ -142,7 +153,8 @@ export function emptyCollectionNote(
   collection: Collection,
   canAdd = true,
   fromSource = isReadOnlyCollection(collection),
-  source?: string
+  source?: string,
+  host = true
 ): string | null {
   const plural = pluralNoun(entryNounLower(collection));
   if (fromSource)
@@ -150,6 +162,7 @@ export function emptyCollectionNote(
       ? `${plural.replace(/^./, (c) => c.toUpperCase())} come in from ${source} with its first sync.`
       : `These ${plural} come from an outside source, and show here once it syncs.`;
   if (!canAdd) return `${plural.replace(/^./, (c) => c.toUpperCase())} show here once they are added.`;
+  if (host && emptyNeedsFields(collection, canAdd, fromSource)) return NO_FIELDS_NOTE;
   return collection.settings.id === POSTS_COLLECTION_ID
     ? `Write articles, news and updates. Each ${entryNounLower(collection)} gets a page of its own on the site.`
     : null;

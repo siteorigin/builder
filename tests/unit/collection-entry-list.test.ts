@@ -11,6 +11,8 @@ import { starterCollectionOps } from '@shared/content';
 import {
   emptyCollectionNote,
   emptyCollectionTitle,
+  emptyNeedsFields,
+  NO_FIELDS_NOTE,
   entryListAnnouncement,
   entryListCountLine,
   entryListNoMatch,
@@ -192,7 +194,20 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(emptyCollectionTitle(s.collections.faqs)).toBe('No FAQs yet');
     expect(firstEntryLabel(s.collections.faqs)).toBe('Add the first FAQ');
     expect(firstEntryLabel(s.collections.posts)).toBe('Write the first post');
-    expect(emptyCollectionNote(s.collections.faqs)).toBeNull();
+    // No fields yet: its entries are made of them, so the note says so (#4129); with one, the button says it all.
+    expect(emptyCollectionNote(s.collections.faqs)).toBe(NO_FIELDS_NOTE);
+    expect(emptyNeedsFields(s.collections.faqs, true, false)).toBe(true);
+    // A guest can't open Collection settings, so is never sent there.
+    expect(emptyCollectionNote(s.collections.faqs, true, false, undefined, false)).toBeNull();
+    expect(emptyNeedsFields(s.collections.faqs, false, false)).toBe(false);
+    expect(emptyNeedsFields(s.collections.faqs, true, true)).toBe(false);
+    expect(emptyNeedsFields(s.collections.posts, true, false)).toBe(false);
+    const withField = {
+      ...s.collections.faqs,
+      settings: { ...s.collections.faqs.settings, fields: { answer: { label: 'Answer', kind: 'text' } } }
+    } as unknown as typeof s.collections.faqs;
+    expect(emptyNeedsFields(withField, true, false)).toBe(false);
+    expect(emptyCollectionNote(withField)).toBeNull();
     expect(emptyCollectionNote(s.collections.faqs, false)).toBe('FAQs show here once they are added.');
     const synced = { ...s.collections.faqs, settings: { ...s.collections.faqs.settings, sourceId: 'src_1' } };
     expect(emptyCollectionNote(synced)).toBe('These FAQs come from an outside source, and show here once it syncs.');
