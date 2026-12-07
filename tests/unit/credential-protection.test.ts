@@ -154,7 +154,7 @@ async function readAll() {
     editorial: (await editorial().authority(workingCopy()))?.admin
   };
 }
-const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, free: SID, editorial: ADMIN };
+const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, media: MEDIA, free: SID, editorial: ADMIN };
 
 beforeEach(() => {
   env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));
