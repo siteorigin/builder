@@ -22,6 +22,7 @@ import { MANIFEST_FILE } from '../project/documents';
 import { canonicalDir } from '../../runtime/policy';
 import { checkRelayUrl } from '@shared/live/relay-url';
 import { BRIEF_SCHEMA } from '@shared/editorial/briefs';
+import { PROJECT_KEY_SCHEMA } from '@shared/editorial/content';
 import { digest64, fromBase64Url, toBase64Url } from '@shared/editorial/bytes';
 import { CLAIMED_GRANT_MS, MAILBOX_CHALLENGE_MS } from '@shared/editorial/mailbox';
 import { newRecipientKey } from '@shared/editorial/envelope';
@@ -86,6 +87,10 @@ const GRANT_SCHEMA = z
     briefs: z.array(BRIEF_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT),
     /** The name the owner knows the writer by. */
     name: z.string().max(200).optional(),
+    /** The site author the writer's work may be credited to (#4344), as its invitation named it: a reissue names it again. */
+    authorId: PROJECT_KEY_SCHEMA.optional(),
+    /** The window it was issued for, in days (#4344): a reissue starts it again. */
+    days: z.number().int().min(1).max(366).optional(),
     /** The P-256 key of the device that claimed it, once one has. */
     deviceKey: P256_KEY_SCHEMA.nullable(),
     /**

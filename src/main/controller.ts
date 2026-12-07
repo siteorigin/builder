@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
@@ -196,6 +196,17 @@ import { applyPageProposal, type NewPageOverrides, type PageApplyResult } from '
 import type { SubmissionRef } from './editorial/staging';
 import { importImageBytes, importPackageImage } from './project/assets';
 import { EditorialService } from './controller/editorial';
+import { z } from 'zod';
+import { HOSTING_PROVIDER_LABELS } from '@shared/hosting';
+import {
+  GRANT_REF_SCHEMA,
+  INVITE_DRAFT_SCHEMA,
+  TRUST_INPUT_SCHEMA,
+  type ContributorsResult,
+  type ContributorsView,
+  type ContributorTargets,
+  type GrantRef
+} from '@shared/editorial/management';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -495,6 +506,13 @@ export class Controller {
       serialImport: (fn) => this.assets.serialImport(fn),
       baseline: (s, bindingId, published) => this.exports.editorialBaseline(s, bindingId, published),
       publishEditorial: (request, guard) => this.hosting.publishEditorial(request, guard),
+      relay: async () => resolveRelayUrl({ env: process.env[RELAY_URL_ENV], setting: (await loadSettings()).settings.liveRelayUrl }),
+      publishTarget: async (s) => {
+        if (this.session !== s) return null;
+        const bound = await this.hosting.hostingBinding();
+        const b = bound.ok ? bound.binding : null;
+        return b ? { bindingId: b.id, label: `${b.siteName} on ${HOSTING_PROVIDER_LABELS[b.provider]}` } : null;
+      },
       log: (message) => console.warn(message)
     });
     this.hosting.onPublished = (s, slot, attest) => this.editorial.attest(s, slot, attest);
@@ -502,6 +520,71 @@ export class Controller {
 
   /** The open project's contributor mailbox: its sync, and what it approves unattended (#4341). */
   readonly editorial: EditorialService;
+
+  /**
+   * One request of the Contributors dialog (#4344), made of the project open as `opening`: its answer, or why it was
+   * refused in the owner's words. Refused once the project closes or another opens meanwhile, and (unless `read`)
+   * while the project is read-only.
+   */
+  private async contributors<T>(
+    opening: unknown,
+    run: (s: ProjectSession) => Promise<T> | T,
+    { read = false }: { read?: boolean } = {}
+  ): Promise<ContributorsResult<T>> {
+    const s = this.session;
+    const open = () => !!s && this.session === s && !this.lifecycle.closing && opening === this.lifecycle.workspaceKey;
+    if (!s || typeof opening !== 'string' || !open()) return { ok: false, message: 'No project is open.' };
+    if (!read && s.readOnly) return { ok: false, message: s.readOnly.reason };
+    try {
+      const value = await run(s);
+      return open() ? { ok: true, value } : { ok: false, message: 'No project is open.' };
+    } catch (e) {
+      return { ok: false, message: e instanceof z.ZodError ? 'That request is not one the app can make.' : (e as Error).message };
+    }
+  }
+
+  editorialContributors(opening: unknown, refresh?: unknown): Promise<ContributorsResult<ContributorsView>> {
+    return this.contributors(opening, (s) => this.editorial.view(s, refresh === true), { read: true });
+  }
+
+  editorialTargets(opening: unknown): Promise<ContributorsResult<ContributorTargets>> {
+    return this.contributors(opening, (s) => this.editorial.targets(s));
+  }
+
+  editorialEnable(opening: unknown): Promise<ContributorsResult<null>> {
+    return this.contributors(opening, async (s) => (await this.editorial.enable(s), null));
+  }
+
+  editorialRebind(opening: unknown): Promise<ContributorsResult<null>> {
+    return this.contributors(opening, async (s) => (await this.editorial.rebind(s), null));
+  }
+
+  editorialIssue(opening: unknown, draft: unknown): Promise<ContributorsResult<GrantRef>> {
+    return this.contributors(opening, (s) => this.editorial.issue(s, INVITE_DRAFT_SCHEMA.parse(draft)));
+  }
+
+  editorialReissue(opening: unknown, ref: unknown): Promise<ContributorsResult<GrantRef>> {
+    return this.contributors(opening, (s) => this.editorial.reissue(s, GRANT_REF_SCHEMA.parse(ref)));
+  }
+
+  editorialSetTrust(opening: unknown, ref: unknown, trust: unknown): Promise<ContributorsResult<null>> {
+    return this.contributors(
+      opening,
+      async (s) => (await this.editorial.setTrust(s, GRANT_REF_SCHEMA.parse(ref), TRUST_INPUT_SCHEMA.parse(trust)), null)
+    );
+  }
+
+  editorialRevoke(opening: unknown, ref: unknown): Promise<ContributorsResult<null>> {
+    return this.contributors(opening, async (s) => (await this.editorial.revoke(s, GRANT_REF_SCHEMA.parse(ref)), null));
+  }
+
+  /** Put a link on the clipboard: the editor never sees its secret. */
+  editorialCopyLink(opening: unknown, ref: unknown): Promise<ContributorsResult<null>> {
+    return this.contributors(opening, async (s) => {
+      clipboard.writeText(await this.editorial.copyLink(s, GRANT_REF_SCHEMA.parse(ref)));
+      return null;
+    });
+  }
 
   /** What the coordinators see of this controller (controller/context.ts), read live. */
   private coordinatorContext(): ControllerContext {

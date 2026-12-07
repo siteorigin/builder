@@ -139,6 +139,7 @@ import type { Cursor, ElementTarget, Participant, Presence, Spotlight } from './
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
+import type { ContributorsResult, ContributorsView, ContributorTargets, GrantRef, InviteDraft, TrustInput } from './editorial/management';
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 
 export type Appearance = 'system' | 'light' | 'dark';
@@ -4111,6 +4112,27 @@ export interface BuilderApi {
     mediaHostRename(request: { id: string; key: string; name: string }, opening: string): Promise<MediaHostChange>;
     /** Remove the file at `key`. */
     mediaHostDelete(request: { id: string; key: string }, opening: string): Promise<MediaHostChange>;
+    /**
+     * The Contributors dialog's view of the project (#4344): whether it has contributor links, and each link it issued.
+     * `refresh` asks the relay how each link stands (claimed, expired).
+     */
+    editorialContributors(opening: string, refresh?: boolean): Promise<ContributorsResult<ContributorsView>>;
+    /** What a new link can give its writer: the collections, entries and pages the project offers, and its authors. */
+    editorialTargets(opening: string): Promise<ContributorsResult<ContributorTargets>>;
+    /** Turn on contributor links: a mailbox made for the project at the app's relay. */
+    editorialEnable(opening: string): Promise<ContributorsResult<null>>;
+    /** Receive the project's contributions in the folder it was moved to. */
+    editorialRebind(opening: string): Promise<ContributorsResult<null>>;
+    /** Make a link (InviteDraft): the grant it is issued under. Copy it with editorialCopyLink. */
+    editorialIssue(opening: string, draft: InviteDraft): Promise<ContributorsResult<GrantRef>>;
+    /** A fresh link for the same writer and assignments; the one it replaces stops working. */
+    editorialReissue(opening: string, ref: GrantRef): Promise<ContributorsResult<GrantRef>>;
+    /** Review before applying, Auto-accept, and Auto-deploy to the project's publishing host. */
+    editorialSetTrust(opening: string, ref: GrantRef, trust: TrustInput): Promise<ContributorsResult<null>>;
+    /** Revoke a link at once: nothing more is taken from it. */
+    editorialRevoke(opening: string, ref: GrantRef): Promise<ContributorsResult<null>>;
+    /** Put a link on the clipboard, while it can still be claimed. The editor never sees it. */
+    editorialCopyLink(opening: string, ref: GrantRef): Promise<ContributorsResult<null>>;
     /** Connect the site to the store `draft` names once a test of it passes; another store gets a new connection ID. */
     shopifySave(request: { draft: ShopifyDraft }, opening: string): Promise<ShopifySaved>;
     /** Disconnect the site from its store, with the endpoints installed for it while they are unchanged. */
