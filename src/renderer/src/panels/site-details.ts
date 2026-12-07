@@ -172,14 +172,75 @@ const NAMED_LANGUAGES = [
 ];
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
+/** A language's name in itself ("Español", "日本語"), or null when the system has none. */
+export function ownLanguageName(code: string): string | null {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language', languageDisplay: 'standard' }).of(code);
+    return name && name.toLowerCase() !== code.toLowerCase() ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The names a language answers to: its English name, then its own (when it differs). */
+const namesOf = (code: string): string[] => {
+  const english = languageName(code);
+  const own = ownLanguageName(code);
+  return own && fold(own) !== fold(english) ? [english, own] : [english];
+};
+
+let nameIndex: Map<string, string> | undefined;
+/** Every folded name on the list, English then own, each pointing to the first language that has it. */
+function languageNameIndex(): Map<string, string> {
+  if (!nameIndex) {
+    nameIndex = new Map();
+    for (const code of NAMED_LANGUAGES) for (const name of namesOf(code)) if (!nameIndex.has(fold(name))) nameIndex.set(fold(name), code);
+  }
+  return nameIndex;
+}
+
 /**
- * The code for a language typed by its name ("French" → "fr", "french (canada)" → "fr-CA"), or null when the text is a
- * code already or names no language on the list.
+ * The code for a language typed by its name, in English or in the language itself, whatever the case or accents
+ * ("French" → "fr", "español" → "es", "french (canada)" → "fr-CA"), or null when the text is a code already or names
+ * no language on the list.
  */
 export function languageCodeFor(text: string): string | null {
   const typed = fold(text);
   if (!typed || isLanguageCode(text.trim())) return null;
-  return NAMED_LANGUAGES.find((code) => fold(languageName(code)) === typed) ?? null;
+  return languageNameIndex().get(typed) ?? null;
+}
+
+/** A language the fields suggest: its code, with its English name and (when it differs) its own. */
+export interface LanguageSuggestion {
+  code: string;
+  name: string;
+  ownName: string | null;
+}
+
+/** Every language the fields know by name, for a suggestion list. */
+export const LANGUAGE_SUGGESTIONS: readonly LanguageSuggestion[] = NAMED_LANGUAGES.map((code) => {
+  const [name, ownName] = namesOf(code);
+  return { code, name, ownName: ownName ?? null };
+});
+
+/**
+ * The languages whose English name, own name or code contains what was typed (case and accents ignored), those that
+ * start with it first, then the rest in list order. Nothing typed suggests nothing.
+ */
+export function languageSuggestions(text: string, limit = 8): LanguageSuggestion[] {
+  const typed = fold(text);
+  if (!typed) return [];
+  const rank = (l: LanguageSuggestion): number => {
+    const keys = [l.code, l.name, l.ownName ?? ''].map(fold);
+    if (keys.some((k) => k === typed)) return 0;
+    if (keys.some((k) => k.startsWith(typed))) return 1;
+    return keys.some((k) => k.includes(typed)) ? 2 : 3;
+  };
+  return LANGUAGE_SUGGESTIONS.map((l, i) => ({ l, i, r: rank(l) }))
+    .filter((x) => x.r < 3)
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .slice(0, limit)
+    .map((x) => x.l);
 }
 
 /** A language code with its name, as the site's language is shown: "French (Canada)", or null for a code with no name. */
