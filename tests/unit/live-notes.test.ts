@@ -346,8 +346,9 @@ describe('where a note is', () => {
     expect(notePlace(state, { ...draft, collectionId: 'team' })).toBe('That entry is no longer in the site.');
     expect(notePlace(state, { ...draft, collectionId: 'work' })).toBe('That entry is no longer in the site.');
     expect(notePlace(state, { ...draft, collectionId: 'toString' })).toBe('That entry is no longer in the site.');
+    expect(notePlace(state, { ...draft, entryId: 'toString' })).toBe('That entry is no longer in the site.');
     // Exactly one place, the pair whole, and no element on an entry, whoever checks it.
-    const element = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: 'n1' } as const;
+    const element = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: 'n1' };
     expect(notePlace(state, { ...draft, target: element })).toBe('A note on a collection’s entry cannot be pinned to something on it.');
     for (const bad of [
       { text: 'x', entryId: 'en_draft' },

@@ -359,7 +359,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
     expect(await noteMenu('Tighten the intro')).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
     // A component's design kept under the writer is covered by it: the post is what shows.
-    await set({ definitionMode: { definitionId: 'd1', returnPageId: home } });
+    await set({ definitionMode: { definitionId: 'd1', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
     await pinsTo(`Pins to New kiln in ${name}`, 'the writer over Component Studio');
     await set({ definitionMode: null });
     // The post's preview pins to it; one that went on to another post pins to that one, to a page to that page, and to an
@@ -384,7 +384,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // Back on the page, the page again; but not Component Studio, nor the site's preview at an address no page has.
     await set({ workspace: null, leftTab: 'pages', post: null });
     await pinsTo(`Pins to ${state.pages[home].title}`, 'the page');
-    await set({ definitionMode: { definitionId: 'd1', returnPageId: home } });
+    await set({ definitionMode: { definitionId: 'd1', returnPageId: home, studio: { variants: {}, sample: 'defaults' } } });
     await pinsTo('No page or entry shown', 'Component Studio');
     await set({ definitionMode: null, mode: 'preview', sitePreviewAt: '/blog/' });
     await pinsTo('No page or entry shown', 'the site’s preview at an index');
