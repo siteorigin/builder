@@ -313,9 +313,12 @@ export function Modal({
   dismissOnBackdrop = true,
   actions,
   closeLabel = 'Close',
-  opener
+  opener,
+  subtitle
 }: {
   title: ReactNode;
+  /** A quiet line under the title saying what the dialog is about (a collection's entries and address); it describes the dialog. */
+  subtitle?: ReactNode;
   icon?: ReactNode;
   onClose: () => void;
   children: ReactNode;
@@ -351,14 +354,23 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            aria-describedby={describedBy}
+            aria-describedby={[subtitle ? `${titleId}-sub` : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
             onKeyDown={onKeyDown}
           >
             <div className="modal-head">
               {icon}
-              <h2 className="grow" id={titleId}>
-                {title}
-              </h2>
+              {subtitle ? (
+                <div className="grow modal-titles">
+                  <h2 id={titleId}>{title}</h2>
+                  <p className="modal-subtitle" id={`${titleId}-sub`}>
+                    {subtitle}
+                  </p>
+                </div>
+              ) : (
+                <h2 className="grow" id={titleId}>
+                  {title}
+                </h2>
+              )}
               {actions}
               <Tooltip label={busy ? undefined : closeLabel}>
                 <button className="icon-btn" onClick={close} disabled={busy} aria-label={closeLabel}>

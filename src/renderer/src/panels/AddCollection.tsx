@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { POSTS_COLLECTION_ID, entryNoun, entryNounLower } from '@shared/collections';
 import type { EditOperation } from '@shared/ops';
 import type { CollectionKind, ProjectState } from '@shared/types';
 import { commitOps, getState, toast } from '../store';
@@ -133,18 +133,23 @@ export function AddCollection({
               className="input"
               autoFocus
               maxLength={80}
-              placeholder="Events"
+              placeholder={kind === 'editorial' ? 'News' : 'Events'}
               value={name}
               readOnly={busy}
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label="One entry is called" controlId={`${uid}-one`}>
+          <Field
+            label="One entry is called"
+            controlId={`${uid}-one`}
+            hint={`Shown as “New ${entryNounLower({ settings: { singularName: singular, kind } })}”.`}
+          >
             <input
               id={`${uid}-one`}
               className="input"
               maxLength={80}
-              placeholder="Event"
+              // What an empty one is saved as, which the hint under it says too.
+              placeholder={entryNoun({ settings: { kind } })}
               value={singular}
               readOnly={busy}
               onChange={(e) => setSingular(e.target.value)}
@@ -175,7 +180,7 @@ export function AddCollection({
           <input type="checkbox" checked={withPages} disabled={kind === 'editorial' || busy} onChange={(e) => setPages(e.target.checked)} />
           <span>
             {kind === 'editorial'
-              ? 'Each article has a page of its own, and one lists them all. Articles always have these.'
+              ? 'This creates a page for each article and a page listing them all.'
               : 'Give each entry a page of its own, and one listing them all'}
           </span>
         </label>
