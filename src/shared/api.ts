@@ -1208,7 +1208,78 @@ export interface PackageRegistryDetails {
 export type RegistryResult<T> = { ok: true; value: T } | { ok: false; message: string; retry: boolean };
 
 /** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
-export type PackageChange = { add: string; remove?: never } | { remove: string; add?: never };
+export type PackageChange =
+  | { add: string; remove?: never; updateAll?: never }
+  | { remove: string; add?: never; updateAll?: never }
+  | { updateAll: true; add?: never; remove?: never };
+
+/** What reviewPackageChange worked out (#4634): why not, nothing to change (`message`), or a change to review. */
+export type PackageReviewResult =
+  | { ok: false; message: string }
+  | { ok: true; message: string; review?: never }
+  | { ok: true; review: PackageReview; message?: never };
+
+/** A change to a project's packages as npm worked it out, before anything of the project is changed (#4634). */
+export interface PackageReview {
+  /** Given to applyPackageChange to make exactly this change. */
+  token: string;
+  /** What was asked, in words: `Update “zod” to its latest version`. */
+  title: string;
+  /** Every package whose entry changes, by name. Empty when only packages they depend on change. */
+  diff: PackageDiffEntry[];
+}
+
+/** A step of package work (#4634), in the order a change takes them; `restoring` puts the files back. */
+export type PackageChangePhase = 'resolving' | 'installing' | 'verifying' | 'restoring';
+
+/** Where package work has got to (#4634), sent as `packages:progress` events. */
+export interface PackageChangeProgress {
+  opening: string;
+  /** The work's `id`, as it was asked with. */
+  id: string;
+  phase: PackageChangePhase;
+  /** Its place among the steps (1-based), of `total`. */
+  step: number;
+  total: number;
+  /** npm's output so far, cleaned of secrets, its newest PACKAGE_LOG_LIMIT bytes. */
+  log: string;
+  /** Older output was let go to keep the log within the limit. */
+  trimmed: boolean;
+  /** Whether a stop is still taken: not while the files are being put back. */
+  cancellable: boolean;
+}
+
+/** How applyPackageChange or rollbackPackageChange ended (#4634). */
+export interface PackageChangeResult {
+  ok: boolean;
+  message: string;
+  /** The change landed and was checked: give this to rollbackPackageChange to put the files back. */
+  undo?: string;
+  /** What the check after the change found wrong: each code component import the new packages don't have. */
+  problems?: string[];
+  /** The files were put back as they were before the change. */
+  rolledBack?: boolean;
+  /** Putting the files back failed: these still differ from what they were. */
+  stillDiffer?: string[];
+}
+
+/** One package whose entry a change to the project's packages changes (#4634), as npm worked it out away from the project. */
+export interface PackageDiffEntry {
+  name: string;
+  change: 'added' | 'removed' | 'changed';
+  /** Where package.json keeps it (after the change; before it, for one removed). */
+  section: 'dependencies' | 'devDependencies' | 'optionalDependencies' | 'peerDependencies';
+  /** Where package.json kept it before, when the change moves it. */
+  fromSection?: PackageDiffEntry['section'];
+  /** The version or range package.json asks for, before and after: null where it isn't declared. */
+  wantedBefore: string | null;
+  wantedAfter: string | null;
+  /** The version the lock resolves it to, before and after: null where it has none. */
+  resolvedBefore: string | null;
+  resolvedAfter: string | null;
+  /** Across a major version (a minor one below 1.0): code using it may need changes. */
+  major: boolean;
+}
 
 export interface ProgressEvent {
   /** `preview`: the project opening in the editor, its website tools then set up behind it (#3830). */
@@ -4222,11 +4293,26 @@ export interface BuilderApi {
     /** The open project's npm packages (#1480), as Project health lists them. */
     packages(): Promise<ProjectPackages>;
     /**
-     * Add or update (`{ add: 'zod@4.1.0' }`) or remove (`{ remove: 'zod' }`) one npm package of the project open as
-     * `opening` (its `workspaceKey`, #1480). Settles once the package files are changed and the preview has set the
-     * website tools up again for them, or with why nothing was changed.
+     * Work out a change to the npm packages of the project open as `opening` (its `workspaceKey`, #1480, #4634): add
+     * or update (`{ add: 'zod@4.1.0' }`), remove (`{ remove: 'zod' }`) or update every package of the project's own to
+     * its latest version (`{ updateAll: true }`). npm works it out away from the project, which nothing changes; the
+     * answer is the versions it would change, to show before applyPackageChange makes it. `id` names the work in
+     * `packages:progress` events, and cancelPackageChange(opening, id) stops it.
      */
-    changePackage(change: PackageChange, opening: string): Promise<{ ok: boolean; message?: string }>;
+    reviewPackageChange(change: PackageChange, opening: string, id: string): Promise<PackageReviewResult>;
+    /**
+     * Make the change reviewed as `token` (#4634): its package files are written as reviewed, the website tools set up
+     * for them and the code components' imports checked against them. A failed check, or a stop once the files are
+     * written, puts the files as they were back. `id` names the work, as for reviewPackageChange.
+     */
+    applyPackageChange(opening: string, token: string, id: string): Promise<PackageChangeResult>;
+    /** Put back the package files as they were before the change that answered with `undo` (#4634), and set the tools up for them. */
+    rollbackPackageChange(opening: string, undo: string, id: string): Promise<PackageChangeResult>;
+    /**
+     * Stop the package work named `id` (#4634): before its files are written nothing changes; after, they are put back
+     * as they were. With no `id`, a change waiting for review is let go.
+     */
+    cancelPackageChange(opening: string, id?: string): Promise<void>;
     /**
      * Let Packages ask the public npm registry about packages for the project open as `opening` (#4631), or stop it.
      * Kept in the app's own settings, never in the project. Settles with whether it is allowed now.
@@ -4581,6 +4667,8 @@ export interface BuilderApi {
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */
   on(channel: 'projects:opening', cb: (dir: string) => void): () => void;
   on(channel: 'runtime:status', cb: (s: RuntimeState) => void): () => void;
+  /** Package work moved on (BuilderApi.project.reviewPackageChange, applyPackageChange, rollbackPackageChange, #4634). */
+  on(channel: 'packages:progress', cb: (p: PackageChangeProgress) => void): () => void;
   /** A preview frame failed to load. `frame` is the frame's name, when the main process could tell which frame it was; a frame acts only on its own. */
   on(channel: 'preview:load-failed', cb: (failure: { url: string; frame?: string }) => void): () => void;
   /** A code workspace check moved on or ended (BuilderApi.project.runCheck). */

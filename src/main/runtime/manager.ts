@@ -1218,6 +1218,7 @@ export type ProjectPackageFiles = PackageFiles & { '.npmrc'?: string | null };
  * unless `publicRegistry`: then no npm settings are read at all (the project's, this computer's user or global ones),
  * and every package is worked out from the public npm registry, so the lock records the checksums it publishes, which
  * any later install verifies what it downloads against, from whatever mirror the author's settings name (#3820).
+ * `onLine` is given npm's lines as it writes them, but its request lines (#4634).
  */
 export async function resolvePackageFiles(
   files: ProjectPackageFiles,
@@ -1225,7 +1226,7 @@ export async function resolvePackageFiles(
   options: string[],
   spec: string | readonly string[],
   signal?: AbortSignal,
-  opts: { publicRegistry?: boolean } = {}
+  opts: { publicRegistry?: boolean; onLine?: (line: string) => void } = {}
 ): Promise<PackageFiles> {
   const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-packages-'));
   try {
@@ -1263,7 +1264,7 @@ export async function resolvePackageFiles(
         ...(typeof spec === 'string' ? [spec] : spec)
       ],
       dir,
-      () => undefined,
+      opts.onLine ?? (() => undefined),
       signal
     );
     const [pkg, lock] = await Promise.all(['package.json', 'package-lock.json'].map((f) => fs.readFile(join(dir, f), 'utf8')));

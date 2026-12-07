@@ -576,6 +576,9 @@ export async function packagesUsed(source: string, resolve?: (path: string) => s
   return [...found];
 }
 
+/** Every module a component's code and styles import (#4634), by the specifier written, as importedPackages reads them. */
+export const importSpecifiers = (source: string): Promise<string[]> => importSpecs(source);
+
 /** The packages that import specifiers name (packageOf), each once; Svelte is no package here. */
 const packagesIn = (specs: string[]): string[] => [
   ...new Set(specs.filter((s) => s !== 'svelte' && !s.startsWith('svelte/')).flatMap((s) => packageOf(s) ?? []))

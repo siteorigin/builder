@@ -42,6 +42,7 @@ const ALLOWED_EVENTS = new Set([
   'posts:readProgress',
   'hosting:progress',
   'runtime:status',
+  'packages:progress',
   'preview:load-failed',
   'project-check:update',
   'ai:event',
