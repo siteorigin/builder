@@ -221,6 +221,125 @@ export function parseChord(v: unknown, platform: NodeJS.Platform = process.platf
   return { text: v, modifiers, key };
 }
 
+/**
+ * A key as the editor window's own key handler is told of it (Electron's `before-input-event` Input), for a real press
+ * of the same chord.
+ */
+export interface WindowKey {
+  type: 'keyDown' | 'keyUp';
+  key: string;
+  code: string;
+  isAutoRepeat: false;
+  isComposing: false;
+  shift: boolean;
+  control: boolean;
+  alt: boolean;
+  meta: boolean;
+  location: number;
+  modifiers: ('shift' | 'control' | 'alt' | 'meta')[];
+}
+
+/** The US layout's shifted characters, by the unshifted character on the same key. */
+const SHIFTED: Record<string, string> = {
+  '`': '~',
+  '1': '!',
+  '2': '@',
+  '3': '#',
+  '4': '$',
+  '5': '%',
+  '6': '^',
+  '7': '&',
+  '8': '*',
+  '9': '(',
+  '0': ')',
+  '-': '_',
+  '=': '+',
+  '[': '{',
+  ']': '}',
+  '\\': '|',
+  ';': ':',
+  "'": '"',
+  ',': '<',
+  '.': '>',
+  '/': '?'
+};
+const UNSHIFTED = Object.fromEntries(Object.entries(SHIFTED).map(([k, v]) => [v, k]));
+/** The physical key (DOM `code`) of each unshifted character that is not a letter or a digit. */
+const PUNCTUATION_CODES: Record<string, string> = {
+  '`': 'Backquote',
+  '-': 'Minus',
+  '=': 'Equal',
+  '[': 'BracketLeft',
+  ']': 'BracketRight',
+  '\\': 'Backslash',
+  ';': 'Semicolon',
+  "'": 'Quote',
+  ',': 'Comma',
+  '.': 'Period',
+  '/': 'Slash'
+};
+
+/**
+ * A chord's last key as the page reads it (`key` and `code`), as Playwright's US layout gives it for the press: the
+ * character the key types, with Shift held its shifted one; a named key by its own name.
+ */
+export function keyDescription(key: string, shift: boolean): { key: string; code: string } {
+  if (key === 'Space' || key === ' ') return { key: ' ', code: 'Space' };
+  const place = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(key);
+  if (!place && key.length > 1) return { key, code: key };
+  const typed = place ? (place[1]?.toLowerCase() ?? place[2]) : key;
+  const base = UNSHIFTED[typed] ?? typed.toLowerCase();
+  const code = /^[a-z]$/.test(base) ? `Key${base.toUpperCase()}` : /^[0-9]$/.test(base) ? `Digit${base}` : PUNCTUATION_CODES[base];
+  return { key: shift ? (SHIFTED[base] ?? base.toUpperCase()) : typed, code };
+}
+
+/**
+ * What a real press of the chord tells the editor window's key handlers: its key going down, then up, with the
+ * modifiers held (ControlOrMeta as the platform's). Its modifiers' own presses are left out: nothing there reads them.
+ */
+export function windowKeys(chord: Chord, platform: NodeJS.Platform = process.platform): WindowKey[] {
+  const held = new Set(chord.modifiers.map((m) => (m === 'ControlOrMeta' ? (platform === 'darwin' ? 'Meta' : 'Control') : m)));
+  const flags = { shift: held.has('Shift'), control: held.has('Control'), alt: held.has('Alt'), meta: held.has('Meta') };
+  const { key, code } = keyDescription(chord.key, flags.shift);
+  const modifiers = (['shift', 'control', 'alt', 'meta'] as const).filter((m) => flags[m]);
+  return (['keyDown', 'keyUp'] as const).map((type) => ({
+    type,
+    key,
+    code,
+    isAutoRepeat: false,
+    isComposing: false,
+    ...flags,
+    location: 0,
+    modifiers
+  }));
+}
+
+/**
+ * Runs in the main process, on the editor's BrowserWindow: tell the window's key handlers of a press, as Electron does
+ * for real keyboard input. Whether one of them kept the key from the page (its keyDown prevented), as the editor does
+ * with F10 where a menu button stands in for the menu bar.
+ */
+export function raiseWindowKeys(w: Dom, inputs: WindowKey[]): boolean {
+  const contents = w.webContents;
+  if (!contents || contents.isDestroyed()) return false;
+  let kept = false;
+  for (const input of inputs) {
+    const state = { prevented: false };
+    const event = {
+      sender: contents,
+      preventDefault: () => {
+        state.prevented = true;
+      },
+      get defaultPrevented() {
+        return state.prevented;
+      }
+    };
+    contents.emit('before-input-event', event, input);
+    if (state.prevented && input.type === 'keyDown') kept = true;
+  }
+  return kept;
+}
+
 function modifiersArg(v: unknown, platform: NodeJS.Platform): Modifier[] {
   if (v === undefined) return [];
   if (!Array.isArray(v) || v.length > 4) throw bad('"modifiers" is a list of up to four of ' + MODIFIERS.join(', ') + '.');
@@ -1047,6 +1166,11 @@ export interface ActEnv {
   deadline: number;
   shots: ShotRegistry;
   platform?: NodeJS.Platform;
+  /**
+   * Tell the editor window's own key handlers of a key press (raiseWindowKeys, in the main process); true when they
+   * kept the key from the page. Without it, keys go to the page alone.
+   */
+  raiseKeys?: (inputs: WindowKey[]) => Promise<boolean>;
 }
 
 /** Time kept back from the deadline for sending input and cleaning up. */
@@ -1703,6 +1827,35 @@ async function dispatch(env: ActEnv, action: Action, d: DispatchCtx): Promise<Om
   }
 }
 
+/** Runs in the editor's document: whether a frame in it (the preview's, or a component shown on its own) has the focus. */
+function frameFocusedIn(): boolean {
+  return (globalThis as Dom).document.activeElement?.tagName === 'IFRAME';
+}
+
+/**
+ * Press a chord as a person's keyboard does. Real input goes to the editor window's key handlers (Electron's
+ * `before-input-event`) as well as to what has the focus, and only those handlers give the editor its shortcuts while a
+ * frame has the focus: the page never passes them on. The protocol's key events never reach them, so they are told of
+ * the press here, once. (`webContents.sendInputEvent` raises them too, but delivers the key to the editor's own
+ * document even while a page in a frame has the focus.)
+ *
+ * The order keeps either side's reaction from changing where the key goes, as a real press decides where it goes
+ * before anything reacts. While a frame has the focus the key goes to its page first: an editor shortcut the handlers
+ * pass on (F6, Command+K) moves the focus out of the frame, and a key sent after that would reach the editor as well.
+ * A key the handlers keep (F10 opening the menu) has then reached the page too, which a real press's would not.
+ * Otherwise the handlers are told first, while the editor still has the focus (it ignores what they pass on then, since
+ * its own key handler sees the key), and a key they keep goes no further.
+ */
+export async function pressChord(env: Pick<ActEnv, 'page' | 'platform' | 'raiseKeys'>, chord: Chord): Promise<void> {
+  const { page, raiseKeys } = env;
+  if (!raiseKeys) return page.keyboard.press(chord.text);
+  const inputs = windowKeys(chord, env.platform ?? process.platform);
+  if (await page.evaluate(frameFocusedIn)) {
+    await page.keyboard.press(chord.text);
+    await raiseKeys(inputs);
+  } else if (!(await raiseKeys(inputs))) await page.keyboard.press(chord.text);
+}
+
 async function keys(
   env: ActEnv,
   action: Extract<Action, { op: 'ui.fill' | 'ui.type' | 'ui.press' | 'ui.select' }>,
@@ -1728,7 +1881,7 @@ async function keys(
       await typeHeld(env, focus.frame, action.text, target);
     } else {
       d.markSent();
-      await page.keyboard.press((action as Extract<Action, { op: 'ui.press' }>).chord.text);
+      await pressChord(env, (action as Extract<Action, { op: 'ui.press' }>).chord);
     }
     return { dispatched: 'complete', target, waitedMs: 0 };
   }
@@ -1761,7 +1914,7 @@ async function keys(
   }
   await focusOn(t, aim, d);
   d.markSent();
-  if (action.op === 'ui.press') await page.keyboard.press(action.chord.text);
+  if (action.op === 'ui.press') await pressChord(env, action.chord);
   else if (action.op === 'ui.type') {
     if (aim.probe?.secret) d.secret(action.text);
     await typeHeld(env, aim.surface === 'preview' ? aim.frame : null, action.text, aim.hit);
