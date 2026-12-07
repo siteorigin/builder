@@ -39,7 +39,7 @@ function blockText(b: TextBlock): string[] {
     case 'quote':
       return b.blocks.flatMap(blockText);
     case 'table':
-      return [b.head, ...b.rows].map((row) => sentence(row.map(inline).filter(Boolean).join(', ')));
+      return [b.head, ...b.rows].map((row) => sentence(row.map((cell) => inline(cell) || 'blank').join(', ')));
     case 'hr':
       return [];
   }
@@ -47,19 +47,27 @@ function blockText(b: TextBlock): string[] {
 
 /** The reply as plain sentences, cut at a word when it is long. */
 export function spokenText(text: string): string {
-  // A mention is its name, whatever its token carries.
-  let named = '';
+  // A mention is its name, whatever its token carries. A name is put back after the parse, never into it, so one that
+  // looks like Markdown (a fence, a pipe) cannot change how the rest reads.
+  const names: string[] = [];
+  let marked = '';
   let at = 0;
   for (const s of mentionSpans(text)) {
-    named += text.slice(at, s.start) + s.mention.label;
+    marked += `${text.slice(at, s.start)}\uE000${names.length}\uE001`;
+    names.push(s.mention.label);
     at = s.end;
   }
-  named += text.slice(at);
-  const plain = textBlocks(named).flatMap(blockText).filter(Boolean).join(' ');
+  marked += text.slice(at);
+  const plain = textBlocks(marked)
+    .flatMap(blockText)
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\uE000(\d+)\uE001/g, (_, n) => names[Number(n)] ?? '');
   if (plain.length <= MAX_CHARS) return plain;
-  const cut = plain
-    .slice(0, MAX_CHARS)
-    .replace(/\s+\S*$/, '')
-    .replace(/[\s,;:]+$/, '');
-  return `${cut}…`;
+  let end = MAX_CHARS;
+  // Never inside an emoji's pair of units.
+  if (/[\uD800-\uDBFF]/.test(plain[end - 1])) end--;
+  // Back to a word's end, unless the cut already falls between words.
+  const head = /\s/.test(plain[end]) ? plain.slice(0, end) : plain.slice(0, end).replace(/\s+\S*$/, '');
+  return `${(head || plain.slice(0, end)).replace(/[\s,;:]+$/, '')}…`;
 }

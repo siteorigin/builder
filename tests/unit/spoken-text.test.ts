@@ -41,4 +41,20 @@ describe('spokenText', () => {
     expect(said.length).toBeLessThanOrEqual(285);
     expect(said.endsWith('word…')).toBe(true);
   });
+
+  it('keeps an empty table cell in its column', () => {
+    expect(spokenText('| Name | Test | Deploy |\n| --- | --- | --- |\n| Hero | | Failed |')).toBe(
+      'Name, Test, Deploy. Hero, blank, Failed.'
+    );
+  });
+
+  it('reads a mention named like Markdown as its name, leaving the prose around it', () => {
+    const mention = mentionToken({ kind: 'page', pageId: 'pg_1', label: '~~~Draft' });
+    expect(spokenText(`${mention}\n\nThe rest stays.`)).toBe('~~~Draft. The rest stays.');
+  });
+
+  it('keeps a word that ends exactly at the limit', () => {
+    const said = spokenText(`${'word '.repeat(55)}exact next`);
+    expect(said.endsWith('exact…')).toBe(true);
+  });
 });
