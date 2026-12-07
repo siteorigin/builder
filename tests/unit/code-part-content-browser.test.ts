@@ -16,6 +16,9 @@ import { applyOperations } from '@pipeline/apply';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://code-part-content.test';
+/** Where the preview serves the project's pictures: every one is a 1×1 PNG here. */
+const DEV = 'http://preview.code-part-content.test';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 const ENTRY = [
@@ -104,6 +107,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -120,12 +124,23 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(errors).toEqual([]);
   });
 
-  const show = async (selection: ElementRef, st: ProjectState = state) => {
-    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [
-      st,
-      selection
-    ] as const);
-    await page.locator('[data-section="part-style"]').waitFor();
+  const show = async (selection: ElementRef, st: ProjectState = state, section = 'part-style') => {
+    await page.evaluate(
+      ([st, sel, dev]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, {
+          selection: sel,
+          runtime: { state: 'ready', url: dev }
+        }),
+      [st, selection, DEV] as const
+    );
+    await page.locator(`[data-section="${section}"]`).waitFor();
+  };
+  /** The Split hero itself, selected as a whole: its own Inspector, with the Part menu in its Style. */
+  const section: ElementRef = { owner, instancePath: [], nodeId: hero.id };
+  /** Opens a section that starts closed. */
+  const open = async (id: string) => {
+    const head = page.locator(`[data-section="${id}"] .section-head`);
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
   };
   /** The Inspector's sections, top to bottom. */
   const sections = () =>
@@ -230,5 +245,20 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(order).toContain('part-text');
     expect(order).not.toContain('part-content');
     expect(await title('part-text')).toBe('Text');
+  });
+
+  it('shows the picture to set its focus on under the section’s Style → Part: Image (#4219)', async () => {
+    const image = hero.props.image as ImageValue;
+    const file = state.assets.assets[image.assetId!].file;
+    await show(section, state, 'style');
+    await open('style');
+    const style = page.locator('[data-section="style"]');
+    await style.getByLabel('Part', { exact: true }).selectOption('media');
+    // The same picker the part's own Inspector shows: the picture, and how far across and down the point is.
+    const picker = style.locator('.focus-editor');
+    await picker.waitFor({ state: 'attached' });
+    expect(await picker.locator('.focus-clip img').first().getAttribute('src')).toBe(`${DEV}/${file.replace(/^static\//, "")}`);
+    expect(await style.getByLabel('Image focus across, percent from the left', { exact: true }).count()).toBe(1);
+    expect(await style.getByLabel('Image focus down, percent from the top', { exact: true }).count()).toBe(1);
   });
 });

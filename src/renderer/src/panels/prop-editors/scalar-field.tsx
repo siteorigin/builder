@@ -12,7 +12,7 @@ import { ScalarEditor } from './scalar-editor';
 /**
  * One scalar field with its visible label wired to its control. Booleans sit on one line; images are their own
  * titled card. `hint` replaces the schema's description and `error` replaces both, for text and link fields; a
- * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
+ * link can also offer an `action` that fixes its problem, and an image one that goes to where its picture is framed. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
 export function ScalarField({
@@ -86,13 +86,22 @@ export function ScalarField({
           mark={mark}
           describedBy={`${id}-note`}
           copyOnly={copyOnly}
+          action={action}
         />
         <div className={error ? 'field-error' : 'field-hint'} id={`${id}-note`}>
           {error ?? hint}
         </div>
       </div>
     ) : (
-      <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={shown} mark={mark} copyOnly={copyOnly} />
+      <ImageEditor
+        value={value as ImageValue}
+        onChange={onChange}
+        state={state}
+        title={shown}
+        mark={mark}
+        copyOnly={copyOnly}
+        action={action}
+      />
     );
   // A link is two controls (kind and destination) that name themselves; the label names the pair.
   if (schema.type === 'link')

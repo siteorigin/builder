@@ -681,6 +681,11 @@ export interface State {
   styleState: StyleState | null;
   /** The part of the selected element that `styleState` styles, when not its whole self (a code component's part). */
   styleStatePart: string | null;
+  /**
+   * A part whose picture's focus is chosen while its placement is selected (the placement's Style → Part, #4219): the
+   * canvas measures where it shows (see framedRatio), since the box it outlines is the whole placement's. Never saved.
+   */
+  framedPart: ElementRef | null;
   /** The list item open in the inspector, revealed on the page while it is edited. Never saved. */
   revealedItem: RevealedItem | null;
   /** A code placement's text being typed in the Inspector, shown on the page before it is saved. Never saved. */
@@ -1022,6 +1027,7 @@ const live = create<State>((set) => ({
   styleScope: 'base',
   styleState: null,
   styleStatePart: null,
+  framedPart: null,
   revealedItem: null,
   typedText: null,
   showSelection: 0,
@@ -1112,7 +1118,7 @@ export interface OverlayState {
   /** What else the page measures with its outlines, each kept only when it changes (the page reports every frame while
    *  it scrolls): the selected element's padding, border, margin and layout, for its spacing handles; the boxes of the
    *  selected placement's empty slots, for their Add buttons (#657); each of the others' marks in a live session, by key
-   *  (#768); and where an empty page keeps room for its first step. */
+   *  (#768), and the part whose picture is framed (framedKey); and where an empty page keeps room for its first step. */
   spacing: FrameSpacing | null;
   slots: SlotBox[];
   marks: Record<string, Rect>;
@@ -1136,6 +1142,17 @@ export const setOverlay = (p: Partial<OverlayState>) => overlay.setState(p);
  *  the Inspector reads of it, which a scroll leaves as it is. */
 export const selectedRatio = (s: OverlayState): number | null => {
   const box = s.rects.selected[0];
+  return box && box.width > 0 && box.height > 0 ? box.width / box.height : null;
+};
+
+/**
+ * What the page is asked to measure for `framedPart`, among the tracked marks: a key of its own, which no live mark's
+ * is. It names the part too, which `refKey` leaves out, since two parts of a code placement can share a node.
+ */
+export const framedKey = (ref: ElementRef) => `framed:${refKey(ref)}|${ref.partId ?? ''}`;
+/** The shape of the box the page last measured under `key` (see framedKey), as `selectedRatio` is the selection's. */
+export const framedRatio = (s: OverlayState, key: string): number | null => {
+  const box = Object.hasOwn(s.marks, key) ? s.marks[key] : undefined;
   return box && box.width > 0 && box.height > 0 ? box.width / box.height : null;
 };
 

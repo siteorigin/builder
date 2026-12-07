@@ -50,7 +50,8 @@ import { DraftInput, InfoTip } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
-import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { framedKey, framedRatio, getState, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
 import {
   allSizesReach,
@@ -480,8 +481,20 @@ export function StyleControls({
   const chosenState = useStore((s) => s.styleState);
   const viewport = useStore((s) => s.viewport);
   const preview = sizeForWidth(viewport);
-  // The shape of the selected element's box on the canvas, for a crop no aspect ratio declares (a fixed height, say).
-  const boxRatio = useOverlay((s) => (image ? selectedRatio(s) : null));
+  // The shape of the selected element's box on the canvas, for a crop no aspect ratio declares (a fixed height, say):
+  // or of the part the picture shows in, measured for as long as these controls show it (see framedPart).
+  const box = image?.box;
+  const framed = box ? framedKey(box) : null;
+  const hidden = usePanelHidden();
+  useEffect(() => {
+    if (!box || hidden) return;
+    setState({ framedPart: box });
+    return () => {
+      const now = getState().framedPart;
+      if (now && framedKey(now) === framed) setState({ framedPart: null });
+    };
+  }, [framed, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  const boxRatio = useOverlay((s) => (!image ? null : framed ? framedRatio(s, framed) : selectedRatio(s)));
   // The groups opened to show every option they hold.
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const moreId = useId();

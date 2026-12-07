@@ -13,7 +13,7 @@ import { fitFor } from '../../components/AssetPicture';
 import type { PictureStandIn } from '../../lib/sharing';
 import { missingKey } from '../ImagesPicker';
 import { chosen, labels } from './asset-labels';
-import { MOVE_PENDING_MS } from './shared';
+import { MOVE_PENDING_MS, type FieldAction } from './shared';
 import { ImageBrowser } from './image-browser';
 
 /**
@@ -77,7 +77,8 @@ export function ImageEditor({
   mark,
   info,
   describedBy,
-  copyOnly
+  copyOnly,
+  action
 }: {
   value: ImageValue;
   onChange: (v: ImageValue) => void;
@@ -89,6 +90,7 @@ export function ImageEditor({
   /** The picture's explanation, behind an info button beside the title (see InfoTip). */ info?: ReactNode;
   describedBy?: string;
   /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean;
+  /** A way from the card to where its picture is framed (a section's Style on the part that shows it, #4219). */ action?: FieldAction;
 }) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
@@ -506,6 +508,11 @@ export function ImageEditor({
           label="Decorative image"
           hint={v.decorative ? 'Screen readers skip it, so it needs no description.' : undefined}
         />
+      )}
+      {action && (
+        <button type="button" className="btn btn-sm insp-inline-btn" onClick={action.run}>
+          {action.label}
+        </button>
       )}
     </div>
   );

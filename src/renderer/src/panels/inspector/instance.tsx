@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   ComponentDefinition,
+  ImageValue,
   ListItem,
   ProjectState,
   OwnerRef,
@@ -37,7 +38,8 @@ import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT } from '../../lib/open-destination';
 import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/styles';
 import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
-import type { UnlinkedButton } from '@generator/checks';
+import { codePartImage, codePartImageProps, type UnlinkedButton } from '@generator/checks';
+import { repeatedPartList } from '@shared/item-styles';
 import { catalogueComponent } from '@catalogue/index';
 import {
   formFieldsAsSent,
@@ -146,6 +148,7 @@ import {
 } from './chrome';
 import {
   changes,
+  codePartPicture,
   countStyles,
   focusImage,
   inGroupAt,
@@ -207,6 +210,9 @@ type FieldNote = { hint?: string; error?: string };
 
 /** A video, map or embed field's hint, when it has one. */
 const fieldHint = (note: FieldNote | undefined) => note?.hint;
+
+/** The Style rows that frame a picture in its box, in the order they show: a picture's card goes to the first (#4219). */
+const FRAMING_ROWS = ['aspectRatio', 'objectFit', 'objectPosition'];
 
 const COPY_HEADER_MENU = 'Copy header menu to footer links';
 
@@ -440,6 +446,28 @@ export function InstanceInspector({
           'This picture can’t be shown here.'
         )
       : undefined;
+  // A code part chosen in Style shows the picture it frames, as the part's own Style does (#4219). The canvas measures
+  // the part's box for its crop, since the one it outlines is the whole placement's; a part repeated in a list shows
+  // one item's picture, which can't be told until one is selected.
+  const styledRef =
+    def.kind === 'code' && styledPart !== 'root'
+      ? { owner, instancePath: [node.id], nodeId: def.parts[styledPart].nodeId, partId: styledPart }
+      : null;
+  const styledList = styledRef ? repeatedPartList(def, styledPart) : undefined;
+  const styledItems = styledList && !Object.hasOwn(node.listSources ?? {}, styledList) ? def.properties[styledList] : undefined;
+  const styledPicture =
+    styledRef &&
+    codePartPicture(
+      state,
+      devUrl,
+      def,
+      styledRef,
+      [],
+      styledItems?.type === 'list'
+        ? `Select one ${styledItems.itemLabel.toLowerCase()} on the page to see its picture here.`
+        : 'This picture can’t be shown here.'
+    );
+  const styledImage = styledPicture && !styledList ? { ...styledPicture, box: styledRef! } : (styledPicture ?? undefined);
   const overrides = countStyles(node.overrides?.[styledPart]);
   const selectPart = (p: string) => selectAndFocus({ owner, instancePath: [node.id], nodeId: def.parts[p].nodeId, partId: p });
   const editEverywhere = () => setState({ modal: { kind: 'edit-definition', ref: selection } });
@@ -619,6 +647,29 @@ export function InstanceInspector({
             )
         }
       : undefined;
+  // A picture property one part shows just as the placement holds it, where that part's Style frames it (aspect ratio,
+  // fit, focus): its card goes there in one step, to this placement's Style on that part (#4219). Not where Style is
+  // hidden or can't be changed, nor for a card with no picture in it. A list's rows are #4094.
+  const framingAction = (prop: string, value: unknown) => {
+    if (!codeStyled || designLocked || !(def.owner === 'theme' || def.provenance?.pack) || !(value as ImageValue | null)?.assetId)
+      return undefined;
+    const framing = Object.keys(def.parts).flatMap((p) => {
+      const pic = codePartImage(def, p);
+      const rows = FRAMING_ROWS.filter((r) => placementStyleControls(def, p, codeStyled)?.includes(r));
+      return pic && '$prop' in pic && pic.$prop === prop && pic.field === undefined && rows.length && codePartImageProps(def, p).includes(prop)
+        ? [{ part: p, row: rows[0] }]
+        : [];
+    });
+    if (framing.length !== 1) return undefined;
+    const { part, row } = framing[0];
+    return {
+      label: 'Adjust framing',
+      run: () => {
+        setCodePart(part);
+        openSection('style', { focus: `.style-row[data-prop="${row}"] .style-control :is(select, input, textarea, button:not(:disabled))` });
+      }
+    };
+  };
   const formNotes = (key: string) => (key === 'fields' && namesFormFields(def) ? formKeyNotes(def, node.props.fields) : undefined);
   // Where this placement shows the site's business details, or their samples, which Site details changes (#1368).
   const detailShown = detailPlaces(state, { owner, node });
@@ -969,7 +1020,7 @@ export function InstanceInspector({
                     sameTab={key === 'redirect' && isFormDefinition(def)}
                     linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                     error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
-                    action={hideAction(own)}
+                    action={hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)}
                     place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
                     typedAt={def.kind === 'code' ? selection : undefined}
                     pickImages={pickImagesField(def, key, schema)}
@@ -1166,6 +1217,7 @@ export function InstanceInspector({
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
+            image={styledImage}
             hoverPresets={presetsAt(
               state,
               owner,

@@ -35,6 +35,7 @@ import {
   aiActivity,
   api,
   errorText,
+  framedKey,
   getOverlay,
   getState,
   markDraft,
@@ -563,6 +564,8 @@ export function Canvas() {
   const peerMarks = useCanvasMarks();
   // What the page is asked to measure, so the page is asked again whenever any of it changes.
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
+  /** The part whose picture is framed while its placement is selected (the store's `framedPart`), measured with them. */
+  const framed = useStore((s) => (s.framedPart ? framedKey(s.framedPart) : null));
   /** Each one's box as the page last measured it, by key (the overlay's `marks`), as JSON. */
   const markBoxesSeen = useRef('{}');
   // What the page last measured is the overlay's, which outlives the canvas: a canvas that opens starts from nothing
@@ -1698,7 +1701,11 @@ export function Canvas() {
       selected: descFor(s.selection),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
-      marks: trackedMarks(st, marksNow(s).marks),
+      // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
+      marks: [
+        ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
+        ...trackedMarks(st, marksNow(s).marks)
+      ],
       ...(perfOn ? { timed: true } : {})
     });
   }
@@ -1763,7 +1770,7 @@ export function Canvas() {
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed]); // eslint-disable-line react-hooks/exhaustive-deps
   // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
   // what else follows it follows it here, once the update that changed it is done.
   const readyNow = useRef(ready);
