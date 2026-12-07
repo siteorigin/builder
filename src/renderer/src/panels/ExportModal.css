@@ -3222,6 +3222,11 @@
     font-size: 12.5px;
     color: var(--text-2);
   }
+  .host-sign-in-waiting-note {
+    flex-basis: 100%;
+    padding-inline-start: 22px;
+    font-size: 12px;
+  }
   .host-sign-in-waiting-actions {
     display: flex;
     flex-basis: 100%;

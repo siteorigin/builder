@@ -8,6 +8,9 @@
  *
  * A sign-in still waiting when the card goes (the dialog closed, another host or project shown) is called off, so no
  * listener is left waiting for a browser no card is watching.
+ *
+ * Netlify sends a declined sign-in to its own dashboard and never back to the app (#4429), so its card says so while it
+ * waits, and that Cancel is the way to start again.
  */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from 'lucide-react';
@@ -198,6 +201,10 @@ export function HostSignIn({
     void api.project.hostingSignInCancel().catch(() => undefined);
   };
 
+  const startLabel = buttonLabel ?? `Sign in with ${label}`;
+  const denyNote =
+    provider === 'netlify' ? `Choosing Deny at Netlify doesn’t come back here. Cancel takes you straight back to ${startLabel}.` : '';
+
   // Signing in leads; the token steps are shown only once asked for (#2866), and stay a way out while the browser is open.
   const tokenLink = !secondary && onUseToken && !request?.connectionId;
   // Adding another account: the note above the row has said it goes through the browser.
@@ -211,12 +218,13 @@ export function HostSignIn({
     <div className="host-sign-in" data-testid={`${provider}-sign-in`}>
       {/* Mounted from the start, so the wait is announced as it begins. */}
       <span className="sr-only" role="status">
-        {waiting ? `Waiting for you to sign in to ${label} in your browser.` : ''}
+        {waiting ? [`Waiting for you to sign in to ${label} in your browser.`, denyNote].filter(Boolean).join(' ') : ''}
       </span>
       {waiting ? (
         <div className="host-sign-in-waiting">
           <Spinner decorative />
           <span>Waiting for you to sign in to {label} in your browser…</span>
+          {denyNote && <span className="host-sign-in-waiting-note">{denyNote}</span>}
           <span className="host-sign-in-waiting-actions">
             <button type="button" className="btn" ref={cancelRef} onClick={cancel}>
               Cancel
@@ -241,7 +249,7 @@ export function HostSignIn({
             }
             onClick={() => void start()}
           >
-            {buttonLabel ?? `Sign in with ${label}`}
+            {startLabel}
           </button>
           {/* Calling off another account being added: beside the action it calls off. */}
           {adding && (

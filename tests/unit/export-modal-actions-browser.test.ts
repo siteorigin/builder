@@ -8482,6 +8482,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect
         .poll(() => vc.getByTestId('vercel-sign-in').innerText())
         .toContain('Waiting for you to sign in to Vercel in your browser');
+      expect(await vc.getByTestId('vercel-sign-in').innerText()).not.toContain('Deny');
       expect(await vc.getByLabel('Access token', { exact: true }).count()).toBe(0);
       await expect.poll(hostsPinned).toBe(true);
       // The browser could not be used: said, and the token is the way in now.
@@ -8605,6 +8606,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         .poll(() => cf.getByTestId('cloudflare-sign-in').innerText())
         .toContain('Waiting for you to sign in to Cloudflare in your browser');
       await expect.poll(hostsPinned).toBe(true);
+      expect(await cf.getByTestId('cloudflare-sign-in').innerText()).not.toContain('Deny');
       // The token steps fold away meanwhile (Paste a token instead calls the sign-in off first), so the two never race.
       expect(await cf.locator('.host-panel-form').count()).toBe(0);
       expect(await cf.getByRole('button', { name: 'Paste a token instead' }).count()).toBe(1);
@@ -8963,6 +8965,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect
         .poll(() => nf.getByTestId('netlify-sign-in').innerText())
         .toContain('Waiting for you to sign in to Netlify in your browser');
+      // Netlify never comes back from Deny (#4429): the waiting line says so, to a screen reader too, and names the way out.
+      const denied = 'Choosing Deny at Netlify doesn’t come back here. Cancel takes you straight back to Sign in with Netlify.';
+      expect(await nf.locator('.host-sign-in-waiting').innerText()).toContain(denied);
+      expect(await nf.getByTestId('netlify-sign-in').getByRole('status').textContent()).toContain(denied);
       expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
       await expect.poll(hostsPinned).toBe(true);
       const unreachable = 'Netlify’s sign-in could not be reached. Connect with a personal access token instead.';
@@ -9066,6 +9072,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await nf.getByTestId('netlify-sign-in-notice').innerText()).toBe('Reaches your whole account.');
       await nf.getByRole('button', { name: 'Sign in again' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      // The way out of a Deny is named by the button it goes back to (#4429).
+      expect(await nf.locator('.host-sign-in-waiting-note').innerText()).toContain('Cancel takes you straight back to Sign in again.');
+      await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel' }).click();
+      await nf.getByRole('button', { name: 'Sign in again' }).waitFor();
+      expect(await nf.locator('.host-sign-in-waiting-note').count()).toBe(0);
     });
 
     it('still says a token’s disconnect changed nothing at Netlify', async () => {
