@@ -28,6 +28,7 @@ import { decodeComponentPackage } from '@shared/component-package';
 import { collectionsRead } from '@engine/component-package';
 import { themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
+import { samplesWanted } from '@engine/theme-content';
 import { definitionHash } from '@shared/definition-hash';
 import { packComponent } from '../project/component-package';
 import { isShopifyOp } from '@shared/shopify-setup';
@@ -148,23 +149,37 @@ export class EditingCoordinator {
           recoverable: true
         }
       };
-    // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
-    if (this.context.session !== session || this.peers.lifecycle.closing)
-      return {
-        ok: false,
-        revision: session.revision,
-        error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
-      };
-    return written(
-      session,
-      session.apply(batch, {
-        label: opts.label ?? batchLabel(batch) ?? 'Edit',
-        coalesceKey: opts.coalesceKey,
-        ...(opts.steps ? { steps: opts.steps } : {}),
-        source: 'user',
-        codeAllowed
-      })
-    );
+    const save = async (b: EditBatch): Promise<ApplyResult> => {
+      // An edit belongs to the project it was made in: one closing, closed or switched meanwhile never receives it.
+      if (this.context.session !== session || this.peers.lifecycle.closing)
+        return {
+          ok: false,
+          revision: session.revision,
+          error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+        };
+      // Asked again for an edit that waited its turn to add sample pictures, during which the AI may have started.
+      if (this.context.aiBusy())
+        return {
+          ok: false,
+          revision: session.revision,
+          error: { code: 'BUSY', message: 'The AI is making changes. Stop it before editing.', recoverable: true }
+        };
+      return written(
+        session,
+        session.apply(b, {
+          label: opts.label ?? batchLabel(batch) ?? 'Edit',
+          coalesceKey: opts.coalesceKey,
+          ...(opts.steps ? { steps: opts.steps } : {}),
+          source: 'user',
+          codeAllowed
+        })
+      );
+    };
+    // A page layout or pattern showing sample pictures the library lacks adds them in the same change (#4055). A batch
+    // saved as steps keeps one operation to a step, and adds none.
+    return !opts.steps && samplesWanted(session.state, batch.operations).length
+      ? this.peers.library.saveWithSamples(session, batch, save)
+      : save(batch);
   }
 
   /**

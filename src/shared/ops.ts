@@ -2997,6 +2997,11 @@ export interface ApplyResult {
    * for the model to act on.
    */
   codeWarnings?: Array<{ definitionId: string; code: 'MOTION_UNGUARDED' | 'MOTION_HIDDEN'; message: string; line?: number }>;
+  /**
+   * A page layout or pattern placed without the sample pictures it shows (#4055): why they could not be added to the
+   * library. The content was placed, its pictures empty.
+   */
+  samplePicturesProblem?: string;
   error?: ToolError;
 }
 

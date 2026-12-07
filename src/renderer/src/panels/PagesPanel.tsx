@@ -77,7 +77,7 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@engine/published-state';
-import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples, afterSamples } from '../lib/theme-content';
+import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -885,20 +885,14 @@ export function PagesPanel() {
     if (!t || creating || titleOver || !canEdit) return;
     setCreating(true);
     const nav = addToNav && (toHeader || toFooter);
-    // The layout's sample pictures are in the library before it is placed, so the page shows them.
+    // The layout's sample pictures are added to the library with the page, in the same step (#4055).
     const chosen = parseOfferKey(starter);
     const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
     const layout = chosen && offer?.items.find((l) => l.id === chosen.id);
-    let base: number | undefined = snap?.revision;
-    if (offer && layout) {
-      const { problem, revision } = await prepareSamples(api.project, offer.pack, layout.tree);
-      if (problem) toast(`The page’s sample pictures couldn’t be added: ${problem}`, 'info');
-      base = afterSamples(base, revision);
-    }
     const layoutOp = offer && layout ? { layoutId: layout.id, ...(offer.own ? {} : { layoutTheme: offer.pack.id }) } : {};
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
-    const r = await applyOps(
+    const done = await commitOps(
       [
         {
           type: 'page.create',
@@ -912,9 +906,11 @@ export function PagesPanel() {
       ],
       `Add page ${t}`,
       undefined,
-      base
+      snap?.revision
     );
     setCreating(false);
+    if (done?.samplePicturesProblem) toast(`The page’s sample pictures couldn’t be added: ${done.samplePicturesProblem}`, 'info');
+    const r = done?.results;
     const id = r?.[0]?.pageId as string | undefined;
     if (!id) return addInput.current?.focus();
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not

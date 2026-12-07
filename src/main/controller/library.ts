@@ -16,10 +16,10 @@ import type {
   SavedRenameResult,
   SaveToLibraryResult
 } from '@shared/api';
-import type { EditOperation } from '@shared/ops';
+import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
-import { findTheme } from '@catalogue/index';
+import type { ThemePack } from '@catalogue/pack';
 import { ProjectSession } from '../project/session';
 import { importImageBytes } from '../project/assets';
 import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchestrator';
@@ -38,7 +38,7 @@ import { instancesOf } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
 import { packFileInfo, readPackFile, readRegularFile } from '../packs/files';
-import { sampleAssetId } from '@engine/theme-content';
+import { sampleAssetId, samplesWanted } from '@engine/theme-content';
 import {
   codeBrought,
   importedCode,
@@ -332,60 +332,66 @@ export class LibraryCoordinator {
   }
 
   /**
-   * Import a theme's sample pictures into the open project's library, under the IDs its content names them by
-   * (sampleAssetId), before one of its page layouts or patterns is placed: the content then shows them. Pictures
-   * already there are left as they are.
+   * Save `batch` with the sample pictures its page layouts and patterns show that the library doesn't have yet (#4055):
+   * their files written to the project, and their records added in the same change as the page or sections that show
+   * them, under the IDs the content names them by (sampleAssetId). One History step holds both, so one Undo takes the
+   * pictures back with the content and Undo carries on past earlier changes to the library. Planned in the import queue,
+   * on the project as it is then; a batch planned at a revision the project has left is saved as it is, to be refused.
+   * A picture that can't be added leaves them all out: the content is placed without them (its pictures empty) and
+   * `samplePicturesProblem` says why. `save` saves a batch as the author's edits are saved; the results are the batch's.
    */
-  async importThemeSamples(
-    packId: string,
-    mediaIds: string[]
-  ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
-    const s = this.context.session;
-    if (!s) return { ok: false, message: 'No project is open.' };
-    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    const pack = findTheme(packId);
-    if (!pack) return { ok: false, message: `The theme "${packId}" is not installed.` };
-    const wanted = [...new Set(mediaIds)]
-      .flatMap((id) => pack.media?.filter((m) => m.id === id) ?? [])
-      .filter((m) => !Object.hasOwn(s.state.assets.assets, sampleAssetId(pack.id, m.id)));
-    if (!wanted.length) return { ok: true, imported: 0 };
+  saveWithSamples(session: ProjectSession, batch: EditBatch, save: (batch: EditBatch) => Promise<ApplyResult>): Promise<ApplyResult> {
     return this.peers.assets.serialImport(() =>
-      s.withImport(async () => {
-        const ops: EditOperation[] = [];
-        for (const m of wanted) {
-          if (!packFileInfo(pack.id, m.file)) continue;
-          const bytes = await readPackFile(pack.id, m.file);
-          const made = await importImageBytes(
-            s.dir,
-            `${m.id}.webp`,
-            bytes,
-            Object.values(s.state.assets.assets),
-            this.peers.assets.writeFence(s)
-          );
-          if (made.restored) await this.peers.external.checkAssetFiles(s);
-          const id = sampleAssetId(pack.id, m.id);
-          const { originalName: _o, ...record } = made.record;
-          void _o;
-          ops.push({
-            type: 'asset.add',
-            asset: {
-              ...record,
-              id,
-              name: m.name,
-              altSuggestion: m.alt,
-              description: `Sample picture from the ${pack.name} theme. Replace it with your own.`
-            }
-          });
+      session.withImport(async () => {
+        const wanted = samplesWanted(session.state, batch.operations);
+        const stale = batch.expectedRevision !== undefined && batch.expectedRevision !== session.revision;
+        if (!wanted.length || stale || session.readOnly || this.context.session !== session || this.context.aiBusy()) return save(batch);
+        let added: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
+        let problem: string | undefined;
+        try {
+          for (const { pack, media } of wanted) added.push(...(await this.samplePictures(session, pack, media)));
+        } catch (e) {
+          added = [];
+          problem = (e as Error).message || 'The sample pictures could not be added.';
         }
-        if (!ops.length) return { ok: true as const, imported: 0 };
-        const from = s.revision;
-        const r = await s.apply({ operations: ops }, { label: 'Add sample pictures', source: 'user', history: false });
-        // The revision the pictures moved the project from and to: an edit the caller worked out at `from` follows on.
-        return r.ok
-          ? { ok: true as const, imported: ops.length, revision: { from, to: s.revision } }
-          : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
+        // One the library has gained meanwhile (an Undo or Redo put it back) is that one.
+        added = added.filter((op) => !Object.hasOwn(session.state.assets.assets, op.asset.id));
+        const r = await save({ ...batch, operations: [...added, ...batch.operations] });
+        return {
+          ...r,
+          ...(r.results ? { results: r.results.slice(added.length) } : {}),
+          ...(r.ok && problem ? { samplePicturesProblem: problem } : {})
+        };
       })
     );
+  }
+
+  /**
+   * Write theme `pack`'s sample pictures `media` (by ID in the theme) to the project, and the operations that add them to
+   * its library under their sample IDs, named and described as the theme's.
+   */
+  private async samplePictures(s: ProjectSession, pack: ThemePack, media: string[]): Promise<Array<Extract<EditOperation, { type: 'asset.add' }>>> {
+    const ops: Array<Extract<EditOperation, { type: 'asset.add' }>> = [];
+    for (const id of media) {
+      const m = pack.media?.find((x) => x.id === id);
+      if (!m || !packFileInfo(pack.id, m.file)) continue;
+      const bytes = await readPackFile(pack.id, m.file);
+      const made = await importImageBytes(s.dir, `${m.id}.webp`, bytes, Object.values(s.state.assets.assets), this.peers.assets.writeFence(s));
+      if (made.restored) await this.peers.external.checkAssetFiles(s);
+      const { originalName: _o, ...record } = made.record;
+      void _o;
+      ops.push({
+        type: 'asset.add',
+        asset: {
+          ...record,
+          id: sampleAssetId(pack.id, m.id),
+          name: m.name,
+          altSuggestion: m.alt,
+          description: `Sample picture from the ${pack.name} theme. Replace it with your own.`
+        }
+      });
+    }
+    return ops;
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */

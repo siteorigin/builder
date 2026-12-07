@@ -220,7 +220,6 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'whileProjectQuiet',
       'themeIdsInUse',
       'themesReloaded',
-      'importThemeSamples',
       'fontLibraryPreview',
       'fontsourceFamilies',
       'exportComponent',
