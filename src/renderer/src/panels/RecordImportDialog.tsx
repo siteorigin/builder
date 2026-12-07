@@ -62,7 +62,7 @@ function sample(table: RecordTable, column: number): string {
 }
 
 /**
- * How new entries' status is told after their count in the review, its announcements and the toast: ", as drafts",
+ * How new entries' status is told after their count in the review and its announcements: ", as drafts",
  * ", published", or for a mix ": 3 drafts and 2 published".
  */
 function newStatusText(creates: number, published: number, checked = false): string {
@@ -197,16 +197,19 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       // Refused (the project changed meanwhile, which commitOps says): the review stays, planned again as it is now.
       if (!r?.ok) return;
       onClose();
-      // ", as drafts" reads as " as drafts" in a sentence that goes on; a mix keeps its colon.
-      const status = newStatusText(plan.creates, plan.published);
+      // In a sentence that goes on, one status reads " as drafts" and a mix sits in brackets: "(1 draft, 2 published)".
+      const drafts = plan.creates - plan.published;
+      const status = !plan.published
+        ? ` as ${drafts === 1 ? 'a draft' : 'drafts'}`
+        : !drafts
+          ? ' as published'
+          : ` (${counted(drafts, 'draft', 'drafts')}, ${plan.published.toLocaleString()} published)`;
       const done = [
-        plan.creates
-          ? `Imported ${counted(plan.creates, noun, nouns)}${status === ', published' ? ' as published' : status.replace(/^, /, ' ')}`
-          : '',
+        plan.creates ? `Imported ${counted(plan.creates, noun, nouns)}${status}` : '',
         plan.updates ? `${plan.creates ? 'updated' : 'Updated'} ${counted(plan.updates, noun, nouns)}` : ''
       ]
         .filter(Boolean)
-        .join(plan.creates && plan.published && plan.published < plan.creates ? '; ' : ' and ');
+        .join(' and ');
       toast(
         `${done} in ${name}.`,
         'info',

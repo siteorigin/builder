@@ -285,7 +285,7 @@ describe.skipIf(!browserInstalled)('importing an All-in-One WP Migration backup 
     );
     const dialog = page.getByRole('dialog', { name: 'Choose a site', exact: true });
     await dialog.waitFor();
-    expect(await dialog.textContent()).toContain('network.wpress is a backup of a WordPress network of 2 sites.');
+    expect(await dialog.textContent()).toContain('“network.wpress” is a backup of a WordPress network of 2 sites.');
     // Each site by its name, with its address and whether it is the main site; the main site chosen until another is.
     const main = dialog.getByRole('radio', { name: 'Riverside Bakery', exact: true });
     const kitchen = dialog.getByRole('radio', { name: 'Kitchen Notes', exact: true });

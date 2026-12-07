@@ -547,6 +547,6 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
       terms: { categories: ['earth', 'lab-work'] }
     });
     expect(entry('botany')).toMatchObject({ draft: true, terms: { categories: ['earth'] } });
-    await expect.poll(() => so('toasts')).toContain('Imported 2 courses as 1 draft and 1 published in Courses.');
+    await expect.poll(() => so('toasts')).toContain('Imported 2 courses (1 draft, 1 published) in Courses.');
   });
 });
