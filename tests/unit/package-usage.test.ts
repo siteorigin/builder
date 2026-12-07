@@ -168,6 +168,22 @@ describe('scanPackageUsage (#4633)', () => {
     expect(usageOf(locked, 'other').complete).toBe(false);
   });
 
+  it('reads every root config and the project’s own helpers it imports, outside src/ too', async () => {
+    const dir = project({
+      'postcss.config.js': `module.exports = { plugins: [require('autoprefixer')] };\n`,
+      'vite.config.js': `import { plugins } from './build/plugins';\nimport '../outside.js';\n`,
+      'build/plugins.ts': `export { default as plugins } from './more.js';\nimport icons from 'unplugin-icons/vite';\n`,
+      'build/more.js': `import 'rollup-plugin-x';\n`
+    });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(scan.complete).toBe(true);
+    expect(scan.spots.map((s) => [s.file, s.name])).toEqual([
+      ['postcss.config.js', 'autoprefixer'],
+      ['build/plugins.ts', 'unplugin-icons'],
+      ['build/more.js', 'rollup-plugin-x']
+    ]);
+  });
+
   it('reads the build configuration’s imports, and places script spots in one pass however long the script', async () => {
     const dir = project({
       'vite.config.ts': `import { sveltekit } from '@sveltejs/kit/vite';\nimport icons from 'unplugin-icons/vite';\n`,
@@ -185,19 +201,34 @@ describe('scanPackageUsage (#4633)', () => {
 
   it('reads the files Vite builds that the workspace doesn’t open, and every TypeScript way to name a module', async () => {
     const dir = project({
-      'src/lib/Chart.tsx': `import { z } from 'zod';\nexport const C = () => <div>{String(z)}</div>;\nexport const P = () => <p>import "prose-only" from the docs</p>;\n`,
-      'src/styles/app.scss': `@use "sass-kit";\n@import"modern-normalize/modern-normalize.css";\n`,
+      'src/lib/Chart.tsx': `import React from 'react'; import { z } from 'zod';\nexport const C = () => <div>{String(z)}</div>;\nexport const P = () => <p>import "prose-only" from the docs</p>;\n`,
+      'src/styles/app.scss': `// @use "commented-out";\n@use "sass-kit";\n@import"modern-normalize/modern-normalize.css";\n`,
       'src/lib/legacy.cts': `import d3 = require('d3');\ntype T = import('three').Vector3;\nexport = d3;\n`
     });
     const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
     expect(scan.complete).toBe(true);
     expect(scan.spots.map((s) => [s.file, s.name, s.line])).toEqual([
+      ['src/lib/Chart.tsx', 'react', 1],
       ['src/lib/Chart.tsx', 'zod', 1],
       ['src/lib/legacy.cts', 'd3', 1],
       ['src/lib/legacy.cts', 'three', 2],
-      ['src/styles/app.scss', 'sass-kit', 1],
-      ['src/styles/app.scss', 'modern-normalize', 2]
+      ['src/styles/app.scss', 'sass-kit', 2],
+      ['src/styles/app.scss', 'modern-normalize', 3]
     ]);
+  });
+
+  it('reads what Node loads first as a use, and never a script’s own name as a package', async () => {
+    const dir = project({
+      'package.json': JSON.stringify({
+        scripts: { lint: 'echo ok', check: 'npm run lint && pnpm lint', seed: 'node --import tsx scripts/seed.ts' },
+        devDependencies: { lint: '1.0.0', tsx: '4.0.0' }
+      }),
+      'node_modules/lint/package.json': JSON.stringify({ bin: { lint: 'x.js' } }),
+      'node_modules/tsx/package.json': JSON.stringify({ bin: { tsx: 'x.js' } })
+    });
+    const scan = await scanPackageUsage({ dir, appWrites: none, components: {} });
+    expect(usageOf(scan, 'lint')).toMatchObject({ spots: [], complete: true });
+    expect(usageOf(scan, 'tsx').spots.map((s) => s.script)).toEqual(['seed']);
   });
 
   it('says it stopped short when a folder is deeper than it reads, or can’t be read', async () => {
@@ -284,6 +315,18 @@ describe('scriptCommands and withoutComments (#4633)', () => {
       'pnpm'
     ]);
     expect(words('echo "a \\"b\\" c" && eslint .')).toEqual(['echo', 'eslint']);
+    expect(words('echo ready\neslint .')).toEqual(['echo', 'eslint']);
+    expect(words('pnpm --silent eslint . && pnpm -s exec vitest && yarn --silent tsc')).toEqual([
+      'pnpm',
+      'eslint',
+      'pnpm',
+      'vitest',
+      'yarn',
+      'tsc'
+    ]);
+    expect(
+      words('node --import tsx scripts/a.ts && node -r dotenv/config b.js && node --loader=ts-node/esm c.ts && node -r ./local.js d.js')
+    ).toEqual(['node', 'pkg:tsx', 'node', 'pkg:dotenv/config', 'node', 'pkg:ts-node/esm', 'node']);
     expect(words('"eslint" . && ./node_modules/.bin/prettier --check . && node_modules/.bin/tsc')).toEqual(['eslint', 'prettier', 'tsc']);
     expect(words('npx -p typescript tsc && npx --package=@acme/kit kit-cli')).toEqual([
       'npx',

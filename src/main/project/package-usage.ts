@@ -6,7 +6,7 @@
  * so (`complete: false`), so a package it found no use of is never called unused.
  */
 import { constants as fsConstants, promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { PackageSpot, PackageUsage } from '@shared/api';
 import { MAX_CODE_FILE_BYTES } from '@shared/code-workspace';
 import type { ComponentDefinition } from '@shared/types';
@@ -22,8 +22,13 @@ import { editorText, listCodeFiles, type AppWrites } from './code-files';
  */
 const SCANNED_ONLY = /\.(?:jsx|tsx|scss|sass|less)$/i;
 
-/** The project's own build configuration, which runs as code when the site is built: the plugins it imports count. */
-const ROOT_CONFIGS = ['vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs', 'svelte.config.js', 'svelte.config.ts'];
+/**
+ * The project's own build configuration at its root (`vite.config.ts`, `svelte.config.js`, `postcss.config.js`, …),
+ * which runs as code when the site is built: the packages it imports count, and those of the project's files it imports.
+ */
+const ROOT_CONFIG = /^[\w.-]+\.config\.(?:[cm]?[jt]s)$/;
+/** How a module a config imports by a relative path may be spelled on disk. */
+const LOCAL_ENDINGS = ['', '.js', '.ts', '.mjs', '.mts', '.cjs', '.cts', '/index.js', '/index.ts'];
 
 /** The most bytes of the project's own files one scan reads. */
 export const MAX_SCAN_BYTES = 16 * 1024 * 1024;
@@ -130,8 +135,11 @@ function cssSpecs(css: string, base = 0): Found[] {
  * between tags that reads like one (`<p>import "zod"</p>`) is none.
  */
 const JSX_PATTERNS: Array<[RegExp, SpotKind]> = [
-  [/^[ \t]*(?:import|export)\b[^;'"`(){}]{0,200}(?:\{[^;'"`(){}]{0,4000}\}[^;'"`(){}]{0,200})?\bfrom\s*(['"])([^'"\n]+)\1/gm, 'import'],
-  [/^[ \t]*import\s*(['"])([^'"\n]+)\1/gm, 'import'],
+  [
+    /(?:^|;)[ \t]*(?:import|export)\b[^;'"`(){}]{0,200}(?:\{[^;'"`(){}]{0,4000}\}[^;'"`(){}]{0,200})?\bfrom\s*(['"])([^'"\n]+)\1/gm,
+    'import'
+  ],
+  [/(?:^|;)[ \t]*import\s*(['"])([^'"\n]+)\1/gm, 'import'],
   ...CODE_PATTERNS.filter(([, kind]) => kind !== 'import')
 ];
 
@@ -238,7 +246,9 @@ function scriptSpecs(code: string): Found[] {
 function specsOf(path: string, text: string): Found[] {
   const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
   if (ext === '.svelte') return svelteSpecs(text);
-  if (ext === '.css' || ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(text);
+  if (ext === '.css') return cssSpecs(text);
+  // Sass and Less have line comments too: blanked as code's are, strings kept.
+  if (ext === '.scss' || ext === '.sass' || ext === '.less') return cssSpecs(withoutComments(text));
   if (['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(ext)) return scriptSpecs(text);
   // JSX, which the parser doesn't read, is looked through as text.
   if (ext === '.jsx' || ext === '.tsx') return codeSpecs(text, 0, JSX_PATTERNS);
@@ -358,6 +368,12 @@ function scriptWords(script: string): Array<{ at: number; word: string; op?: tru
   let i = 0;
   while (i < script.length) {
     const c = script[i];
+    // A line break ends a command, as `;` does.
+    if (c === '\n') {
+      words.push({ at: i, word: '\n', op: true });
+      i++;
+      continue;
+    }
     if (/\s/.test(c)) {
       i++;
       continue;
@@ -396,31 +412,54 @@ function scriptWords(script: string): Array<{ at: number; word: string; op?: tru
   return words;
 }
 
+/** Node's options that load a module before the script: `node --import tsx x.ts`, `node -r dotenv/config x.js`. */
+const NODE_LOADS = new Set(['--import', '-r', '--require', '--loader', '--experimental-loader']);
+
+/** A command a script runs, or a package it names (`pkg`); `script` when a package manager runs it, which may be a script's name. */
+export type ScriptCommand = { at: number; word: string; pkg?: true; script?: true };
+
 /**
  * The commands a script runs, each with where it starts: the first word of each command (`vite` of `NODE_ENV=x vite
  * build && tsc`), a runner's command and the runner itself (`cross-env` and `vite` of `cross-env A=1 vite`), a command
- * run from the project's own `node_modules/.bin`, and a package a runner is told to use (`npx -p typescript tsc`), which
- * is marked `pkg`.
+ * run from the project's own `node_modules/.bin`, and a package a runner or Node is told to load (`npx -p typescript
+ * tsc`, `node --import tsx x.ts`), which is marked `pkg`.
  */
-export function scriptCommands(script: string): Array<{ at: number; word: string; pkg?: true }> {
-  const out: Array<{ at: number; word: string; pkg?: true }> = [];
+export function scriptCommands(script: string): ScriptCommand[] {
+  const out: ScriptCommand[] = [];
   const words = scriptWords(script);
-  // `command`: the next word runs; `runner`: options of a runner, then the word that runs; `args`: the rest.
+  // `command`: the next word runs; `runner`: options of a runner, then the word that runs; `manager`: what follows a
+  // package manager; `args`: the rest of a command.
   let mode: 'command' | 'runner' | 'manager' | 'args' = 'command';
+  let manager: string | null = null;
+  let current: string | null = null;
   for (let i = 0; i < words.length; i++) {
     const { at, op } = words[i];
     let word = words[i].word;
     if (op) {
       mode = 'command';
+      manager = current = null;
       continue;
     }
-    if (mode === 'args') continue;
+    if (mode === 'args') {
+      // What Node loads first is a package the script uses.
+      if (current === 'node') {
+        const eq = /^(--import|--require|--loader|--experimental-loader)=(.+)$/.exec(word);
+        const load = eq ? { at: at + eq[1].length + 1, word: eq[2] } : NODE_LOADS.has(word) ? words[i + 1] : undefined;
+        if (load && !load.op) {
+          if (!eq) i++;
+          if (!/^[./]/.test(load.word)) out.push({ at: load.at, word: load.word, pkg: true });
+        }
+      }
+      continue;
+    }
     if (mode === 'manager') {
-      const manager = words[i - 1]?.word;
-      if (MANAGER_RUNS.has(word)) mode = 'runner';
-      // `yarn eslint .` and `pnpm eslint .` run eslint; `npm eslint` is no command.
-      else if (manager !== 'npm' && !word.startsWith('-') && !MANAGER_OWN.has(word)) {
-        out.push({ at, word });
+      // Its own options first (`pnpm --silent eslint`).
+      if (word.startsWith('-')) continue;
+      if (MANAGER_RUNS.has(word)) mode = manager === 'npm' && (word === 'run' || word === 'run-script') ? 'args' : 'runner';
+      // `yarn eslint .` and `pnpm eslint .` run eslint, or the script of that name; `npm eslint` is no command.
+      else if (manager !== 'npm' && !MANAGER_OWN.has(word)) {
+        out.push({ at, word, script: true });
+        current = word;
         mode = 'args';
       } else mode = 'args';
       continue;
@@ -438,8 +477,14 @@ export function scriptCommands(script: string): Array<{ at: number; word: string
       mode = 'args';
       continue;
     }
-    out.push({ at: start, word });
-    mode = RUNNERS.has(word) ? 'runner' : MANAGERS.has(word) ? 'manager' : 'args';
+    // What a package manager runs may be one of the project's scripts, by its name.
+    out.push(manager ? { at: start, word, script: true } : { at: start, word });
+    current = word;
+    if (RUNNERS.has(word)) mode = 'runner';
+    else if (MANAGERS.has(word)) {
+      mode = 'manager';
+      manager = word;
+    } else mode = 'args';
   }
   return out;
 }
@@ -528,9 +573,12 @@ async function scriptSpots(dir: string, text: string, lock: string | null): Prom
     const value = key < 0 ? -1 : text.indexOf(JSON.stringify(command), key + JSON.stringify(script).length);
     if (value >= 0) from = value + 1;
     let spelled: number[] | undefined;
-    for (const { at, word, pkg: named } of scriptCommands(command)) {
+    for (const { at, word, pkg: named, script: maybeScript } of scriptCommands(command)) {
+      // `npm run lint`'s `lint` is the script of that name, read where it is written.
+      if (maybeScript && Object.hasOwn(pkg.scripts as object, word)) continue;
+      const loaded = named ? packageOf(word) : null;
       const installed = named ? undefined : byCommand.get(word);
-      const owners = installed ?? (named ? (declared.has(word) ? new Set([word]) : undefined) : byName.get(word));
+      const owners = installed ?? (named ? (loaded && declared.has(loaded) ? new Set([loaded]) : undefined) : byName.get(word));
       // Known to no installed package's commands (the lock's alone may be out of date): any package whose commands
       // are unknown may install it.
       if (!named && !SHELL_COMMANDS.has(word) && ![...(installed ?? [])].some((n) => fromInstall.get(n)?.has(word)))
@@ -596,10 +644,36 @@ export async function scanPackageUsage(input: PackageScanInput): Promise<Package
     uncertain = scripts.uncertain;
   }
 
-  for (const file of ROOT_CONFIGS) {
-    const got = await readText(join(input.dir, file), MAX_CODE_FILE_BYTES);
+  // The root's configs, then the project's own files outside src/ they import, and theirs, each read once.
+  let rootNames: string[] = [];
+  try {
+    rootNames = (await fs.readdir(input.dir)).filter((n) => ROOT_CONFIG.test(n)).sort();
+  } catch {
+    complete = false;
+  }
+  const queue = [...rootNames];
+  const seen = new Set(queue);
+  while (queue.length) {
+    const file = queue.shift()!;
+    const got = await readText(join(input.dir, ...file.split('/')), MAX_CODE_FILE_BYTES);
     if (got === 'too-large') complete = false;
-    else if (got.text !== null && take(got.bytes)) spots.push(...spotsIn(file, got.text));
+    if (got === 'too-large' || got.text === null || !take(got.bytes)) continue;
+    spots.push(...spotsIn(file, got.text));
+    for (const { spec } of specsOf(file, got.text)) {
+      if (!spec.startsWith('./') && !spec.startsWith('../')) continue;
+      const base = posix.normalize(posix.join(posix.dirname(file), spec.replace(/[?#].*$/, '')));
+      // Under src/ it is read with the rest; outside the project or in installed packages, never.
+      if (base.startsWith('../') || base === '..' || base.startsWith('src/') || base.split('/').includes('node_modules')) continue;
+      for (const ending of LOCAL_ENDINGS) {
+        const candidate = `${base}${ending}`;
+        if (seen.has(candidate) || !/\.[cm]?[jt]s$/.test(candidate)) continue;
+        const st = await fs.lstat(join(input.dir, ...candidate.split('/'))).catch(() => null);
+        if (!st?.isFile()) continue;
+        seen.add(candidate);
+        queue.push(candidate);
+        break;
+      }
+    }
   }
 
   const listed = await listCodeFiles(input.dir, input.appWrites, { extra: SCANNED_ONLY });
