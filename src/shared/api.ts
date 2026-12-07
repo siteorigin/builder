@@ -614,6 +614,15 @@ export interface VersionsInfo {
   problem?: string;
 }
 
+/**
+ * Work the saved versions don't hold (#4621): the site matches none of them. `since` is when the oldest of that work was
+ * made (ISO time), as History and this opening of the project know it, and `edits` how many History steps it takes.
+ */
+export interface UnversionedWork {
+  since: string;
+  edits: number;
+}
+
 /** What restoring a saved version would change in the project as it is now. */
 export interface VersionReview {
   /** The revision this was worked out at: a restore passes it back, and a project changed since is refused. */
@@ -845,6 +854,11 @@ export interface ProjectSnapshot {
    * Empty when none does; absent while that is still being worked out for the site as it is now.
    */
   matchingVersions?: string[];
+  /**
+   * Work no saved version holds yet (#4621), for the toolbar's reminder to save a version. Null while the site matches a
+   * saved version, and in a project open read-only or whose versions can't be read.
+   */
+  unversioned?: UnversionedWork | null;
   /** A save that failed, until a later one succeeds (or, when unfinished, until the project is reopened). */
   saveFailure?: SaveFailure | null;
   /**

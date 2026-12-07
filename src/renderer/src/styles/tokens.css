@@ -121,6 +121,8 @@
     --mark-edge-hover: var(--border-control);
     --mark-shade-hover: rgb(28 39 66 / 0.06);
     --mark-shade-press: rgb(28 39 66 / 0.12);
+    /* The reminder dot on the mark (#4621), in Addo's ink: the face is pale in both appearances. */
+    --mark-dot: rgb(28 39 66 / 0.62);
     /* The tray behind a segmented control's options. */
     --track: rgb(28 39 66 / 0.08);
     /* A segmented control (primitives.css .segmented): its tray, opaque so it reads the same on any surface, and the
@@ -229,6 +231,7 @@
     --mark-edge-hover: rgb(0 0 0 / 0.24);
     --mark-shade-hover: rgb(28 39 66 / 0.1);
     --mark-shade-press: rgb(28 39 66 / 0.18);
+    --mark-dot: rgb(28 39 66 / 0.62);
     /* Darker than the panel, so the raised selected option stands up out of it rather than sinking in. */
     --track: rgb(0 0 0 / 0.28);
     /* Sunk further than --track, and a face a step above --raised, so the chosen option stands clear of its tray. */

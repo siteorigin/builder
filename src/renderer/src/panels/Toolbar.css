@@ -316,6 +316,7 @@
      App › Project › Page crumbs, and is set a little apart from them. */
   /* The shade is a second inset layer covering the whole face (under Addo, who is content), so it eases in. */
   .toolbar-mark {
+    position: relative;
     display: grid;
     place-items: center;
     flex: none;
@@ -410,7 +411,53 @@
     transition: background 120ms;
   }
   .toolbar-project {
+    position: relative;
     padding-inline-end: 2px;
+  }
+  /* Work no saved version holds (#4621): a quiet dot in the corner of the menu that saves one, the Project menu (or the
+     App mark while the Project menu is not drawn), over its edge so it takes no room. Muted once work is made; larger
+     and in the accent once a version is due, so its size says so as well as its colour. */
+  .toolbar .version-reminder {
+    position: absolute;
+    top: 3px;
+    inset-inline-end: 1px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-3);
+    box-shadow: 0 0 0 1.5px var(--panel);
+    pointer-events: none;
+  }
+  .toolbar .version-reminder.due {
+    top: 2px;
+    inset-inline-end: 0;
+    width: 7px;
+    height: 7px;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--panel);
+  }
+  /* The mark's face is pale in both appearances: the pending dot takes its ink there. */
+  .toolbar-mark .version-reminder {
+    top: 1px;
+    inset-inline-end: 1px;
+    background: var(--mark-dot);
+    box-shadow: none;
+  }
+  .toolbar-mark .version-reminder.due {
+    top: 0;
+    inset-inline-end: 0;
+  }
+  /* High Contrast draws the dot in the system's text colour, and a due one in its highlight. */
+  @media (forced-colors: active) {
+    .toolbar .version-reminder {
+      forced-color-adjust: none;
+      background: CanvasText;
+      box-shadow: 0 0 0 1.5px Canvas;
+    }
+    .toolbar .version-reminder.due {
+      background: Highlight;
+      box-shadow: 0 0 0 1.5px Canvas;
+    }
   }
   button:is(.toolbar-project, .toolbar-page):hover {
     background: color-mix(in srgb, var(--text) 10%, transparent);

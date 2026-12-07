@@ -779,6 +779,58 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await place()).toBe(home);
   });
 
+  it('marks the Project menu with a quiet dot while work no saved version holds, accented once one is due (#4621)', async () => {
+    const dot = () => page.locator('.toolbar .version-reminder');
+    const withWork = (unversioned: { since: string; edits: number } | null, extra: Record<string, unknown> = {}) =>
+      page.evaluate(
+        ([u, x]) => {
+          const g = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
+          g.set({ snapshot: { ...g.current(), unversioned: u, ...x } });
+        },
+        [unversioned, extra] as const
+      );
+    const tip = 'Home page, project folder, versions and Close project';
+    // The toolbar's own styles, which draw the dot (the harness leaves stylesheets out), so its size can be measured.
+    await page.addStyleTag({ path: resolve('src/renderer/src/panels/Toolbar.css') });
+    expect(await dot().count()).toBe(0);
+    expect((await hoverTip(page, projectMenu())).state).toBe(tip);
+
+    await withWork({ since: new Date().toISOString(), edits: 1 });
+    expect(await projectMenu().locator('.version-reminder.pending').count()).toBe(1);
+    expect(await hoverTip(page, projectMenu())).toEqual({ name: null, keys: [], state: `Edits not in a saved version yet. ${tip}` });
+    // Its accessible name stays the project's; the reminder is its description, heard on focus too.
+    expect(await projectMenu().getAttribute('aria-label')).toBeNull();
+    expect(await projectMenu().getAttribute('aria-description')).toBe(`Edits not in a saved version yet. ${tip}`);
+    const small = (await dot().boundingBox())!;
+
+    // Enough steps make one due at once; so does the clock, without another change to the project.
+    await withWork({ since: new Date().toISOString(), edits: 40 });
+    expect(await projectMenu().locator('.version-reminder.due').count()).toBe(1);
+    expect((await hoverTip(page, projectMenu())).state).toBe(`A saved version is due. ${tip}`);
+    await withWork({ since: new Date(Date.now() - 60 * 60 * 1000 + 1500).toISOString(), edits: 2 });
+    expect(await projectMenu().locator('.version-reminder.pending').count()).toBe(1);
+    await projectMenu().locator('.version-reminder.due').waitFor({ timeout: 10_000 });
+    // Larger as well as in the accent, so it does not rest on colour alone.
+    expect((await dot().boundingBox())!.width).toBeGreaterThan(small.width);
+
+    // Saving a version (or Undo back to one) clears it at once.
+    await withWork(null);
+    expect(await dot().count()).toBe(0);
+    // A project open read-only never shows it.
+    await withWork({ since: new Date(0).toISOString(), edits: 50 }, { readOnly: { reason: 'Opened read-only.', canUnlock: true } });
+    expect(await dot().count()).toBe(0);
+    await withWork({ since: new Date(0).toISOString(), edits: 50 }, { readOnly: null });
+    expect(await dot().count()).toBe(1);
+    // A narrow window lets the Project menu go: the App mark carries the dot, as its menu carries Save version….
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await mark().locator('.version-reminder.due').waitFor();
+    expect((await hoverTip(page, mark())).state).toBe('A saved version is due. Your projects, live sessions and App settings');
+    // A guest is never reminded: the host alone versions the project.
+    await guestShell('collaborator');
+    await withWork({ since: new Date(0).toISOString(), edits: 50 });
+    expect(await dot().count()).toBe(0);
+  });
+
   it('locks the design from the Project menu, saying what that means, and shows it locked (#2897)', async () => {
     const lock = () => page.locator('[role="menu"] [role="menuitemcheckbox"]', { hasText: 'Lock design (Content mode)' });
     await openMenu(projectMenu());

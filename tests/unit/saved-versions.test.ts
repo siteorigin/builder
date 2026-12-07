@@ -2705,3 +2705,111 @@ describe('looking at a saved version (#4062)', () => {
     expect((await site(viewer, saved.id!)).state.pages[home].title).toBe(title);
   });
 });
+
+describe('the reminder to save a version (#4621)', () => {
+  /** The reminder as the snapshot works it out: from the versions the site matches now (#4216). */
+  const reminder = async (s: ProjectSession) => s.unversionedWork((await s.matchingVersions(new Map(), () => false)) ?? undefined);
+  both('says what no saved version holds, and clears when a version is saved or Undo goes back to one', async () => {
+    const { s } = await make();
+    // A new project as it was made holds nothing to keep.
+    expect(await reminder(s)).toBeNull();
+    const before = Date.now();
+    await describe1(s, 'First draft.', 'Describe site');
+    const first = await reminder(s);
+    expect(first).toMatchObject({ edits: 1 });
+    expect(Date.parse(first!.since)).toBeGreaterThanOrEqual(before - 1000);
+    // Asked again with nothing changed, it is the same answer, so the editor's feed sends nothing new.
+    expect(await reminder(s)).toBe(first);
+    await describe1(s, 'Second draft.', 'Describe site again');
+    expect(await reminder(s)).toMatchObject({ edits: 2, since: first!.since });
+
+    const revision = s.revision;
+    await ok(s.saveVersion('Drafts'));
+    expect(await reminder(s)).toBeNull();
+    expect(s.revision).toBe(revision);
+
+    await describe1(s, 'Third draft.', 'Describe site a third time');
+    expect(await reminder(s)).toMatchObject({ edits: 1 });
+    await ok(s.undo());
+    expect(await reminder(s)).toBeNull();
+    // Redone, it is work no version holds again.
+    await ok(s.redo());
+    expect(await reminder(s)).toMatchObject({ edits: 1 });
+  });
+
+  both('clears after restoring an older version, though the newest is the way back from that restore', async () => {
+    const { dir, s } = await make();
+    await describe1(s, 'Approved.', 'Describe site');
+    const saved = await ok(s.saveVersion('Approved'));
+    await describe1(s, 'Redesign.', 'Describe site again');
+    await ok(s.apply({ operations: [{ type: 'page.create', title: 'Experiments' }] }, { label: 'Add page' }));
+    expect(await reminder(s)).toMatchObject({ edits: 2 });
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    await ok(s.restoreVersion(saved.id!, review!.revision));
+    expect(s.versionsInfo().list[0].name).not.toBe('Approved');
+    expect(await reminder(s)).toBeNull();
+    // The work after the restore is counted from it, not from the version saved before it.
+    const restoredAt = Date.now();
+    await describe1(s, 'After the restore.', 'Describe site once more');
+    const after = await reminder(s);
+    expect(after).toMatchObject({ edits: 1 });
+    expect(Date.parse(after!.since)).toBeGreaterThanOrEqual(restoredAt - 1000);
+    // Reopened, nothing says where the site last matched: the restore is left out, as what it put back is a version's.
+    await s.close();
+    const again = await reopen(dir);
+    expect(await reminder(again)).toMatchObject({ edits: 1 });
+  });
+
+  it('counts every step Redo puts back after Undo went back to a saved version, from when it was first made', async () => {
+    const { s } = await make();
+    // A step before the version, so the match is at a step and only those after it count.
+    await describe1(s, 'Saved.', 'Describe site');
+    await ok(s.saveVersion('Start'));
+    for (let i = 1; i <= 3; i++) await describe1(s, `Draft ${i}.`, `Edit ${i}`);
+    const first = s.historyInfo().entries.find((e) => e.label === 'Edit 1')!.time;
+    for (let i = 0; i < 3; i++) await ok(s.undo());
+    expect(await reminder(s)).toBeNull();
+    for (let i = 0; i < 3; i++) await ok(s.redo());
+    expect(await reminder(s)).toEqual({ since: first, edits: 3 });
+  });
+
+  it('keeps its last answer while the versions the site matches are still being worked out', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    expect(await reminder(s)).toBeNull();
+    await describe1(s, 'Unsaved.', 'Describe site');
+    expect(s.unversionedWork(undefined)).toBeNull();
+    const pending = await reminder(s);
+    expect(pending).toMatchObject({ edits: 1 });
+    expect(s.unversionedWork(undefined)).toBe(pending);
+  });
+
+  it('leaves steps of only the brief out of the count, as no version holds it', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    await describe1(s, 'One.', 'Edit 1');
+    for (let i = 1; i <= 3; i++)
+      await ok(s.apply({ operations: [{ type: 'brief.update', notes: `Note ${i}` }] }, { label: `Edit brief ${i}` }));
+    expect(await reminder(s)).toMatchObject({ edits: 1 });
+  });
+
+  it('reads past a History step whose time is no text', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    await describe1(s, 'One.', 'Edit 1');
+    await describe1(s, 'Two.', 'Edit 2');
+    const history = (s as unknown as { history: { entries: Array<{ time?: unknown }> } }).history;
+    // A History file from elsewhere may hold anything there.
+    history.entries[0].time = { toString: null };
+    const work = await reminder(s);
+    expect(work).toMatchObject({ edits: 2, since: history.entries[1].time });
+  });
+
+  it('says nothing of a project whose saved versions cannot be read', async () => {
+    const { s } = await make();
+    await describe1(s, 'One.', 'Edit 1');
+    expect(await reminder(s)).not.toBeNull();
+    (s as unknown as { versions: VersionStore }).versions.problem = 'The saved versions could not be read.';
+    expect(await reminder(s)).toBeNull();
+  });
+});

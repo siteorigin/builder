@@ -104,6 +104,7 @@ import { openProjectSettings } from '../lib/site-settings';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
 import { ProjectName } from './ProjectName';
+import { useVersionReminder } from '../lib/use-version-reminder';
 
 /** Each preview width preset's glyph: Wide desktop is Desktop's monitor made wider (#4730). */
 const PRESET_GLYPHS: Record<ViewportPreset, ReactNode> = {
@@ -291,6 +292,9 @@ export function Toolbar() {
   const codeTools = useStore((s) => !!s.settings?.developerMode && s.remote.phase === 'idle');
   // Whether the Project menu is drawn: a narrow column lets it go (Toolbar.css), and the App menu then carries its rows.
   const [projectDrawn, setProjectDrawn] = useState(true);
+  // Work no saved version holds (#4621): a quiet dot on the menu that saves one. Never over a project open read-only,
+  // nor to a guest, whose host alone versions the project.
+  const reminder = useVersionReminder(remoteShell || snap?.readOnly ? null : snap?.unversioned);
   // Its own menu, open when it went, closed with it: focus then goes on to the crumbs that are drawn.
   const crumbAfterMenu = useRef(false);
   const closeIfTriggerGone = menu.closeIfTriggerGone;
@@ -949,7 +953,12 @@ export function Toolbar() {
             name the site's pages. */}
         <Tooltip
           label="App"
-          state={remoteShell ? 'Leave the live session, or App settings' : 'Your projects, live sessions and App settings'}
+          state={
+            remoteShell
+              ? 'Leave the live session, or App settings'
+              : // The App menu carries Save version… while the Project menu is not drawn, and the reminder with it.
+                `${reminder && !projectDrawn ? `${reminder.text} ` : ''}Your projects, live sessions and App settings`
+          }
         >
           <button
             className="toolbar-mark"
@@ -969,6 +978,7 @@ export function Toolbar() {
           >
             {/* Addo on the button's own face, 2px clear of its edge. */}
             <AppMark size={24} tile={false} />
+            {reminder && !projectDrawn && <span className={`version-reminder ${reminder.tier}`} aria-hidden="true" />}
           </button>
         </Tooltip>
         <div className="toolbar-group">
@@ -981,7 +991,11 @@ export function Toolbar() {
                 </span>
               </Tooltip>
             ) : (
-              <Tooltip label={named} clipped={named === projectName} state="Home page, project folder, versions and Close project">
+              <Tooltip
+                label={named}
+                clipped={named === projectName}
+                state={`${reminder ? `${reminder.text} ` : ''}Home page, project folder, versions and Close project`}
+              >
                 <button
                   className="toolbar-project"
                   {...menu.triggerProps('project')}
@@ -996,6 +1010,7 @@ export function Toolbar() {
                     </span>
                   )}
                   <ChevronDown className="chev" aria-hidden="true" />
+                  {reminder && <span className={`version-reminder ${reminder.tier}`} aria-hidden="true" />}
                 </button>
               </Tooltip>
             )}

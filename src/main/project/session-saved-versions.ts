@@ -22,7 +22,15 @@ import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
-import type { AiTurnReview, CloudCopy, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
+import type {
+  AiTurnReview,
+  CloudCopy,
+  RestoreVersionResult,
+  TurnLaterChange,
+  UnversionedWork,
+  VersionReview,
+  VersionsInfo
+} from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName } from '@engine/tree';
@@ -419,6 +427,89 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
   timing();
   session.versionsShown = { store, versions: store.versions, problem: store.problem, sizes: store.sizesChanged, info };
   return info;
+}
+
+/** One opening's record of the reminder to save a version (unversionedWork), kept beside its session. */
+interface UnversionedMemo {
+  /** What the last answer was worked out from: the versions the site matches, History's place and the versions listed. */
+  matching: readonly string[] | null;
+  history: string;
+  versions: readonly SavedVersion[] | null;
+  /** The revision the newest listed version was saved at: History's steps after it are work it doesn't hold. */
+  newest: number;
+  /** The newest revision any version listed in this opening was saved at: a version past it is a new starting point. */
+  highest: number;
+  /**
+   * Where the site last matched a saved version in this opening: the last step applied then (null: none was), and the
+   * revision. The work since is the steps applied after that one (Redo's, which keep the revisions they were made at,
+   * included) and the steps changed after that revision (that one itself, when an edit joins it).
+   */
+  clean: { marker: string | null; revision: number } | null;
+  /** When this opening first saw the work no saved version holds: the oldest it knows of where History can't say. */
+  seen: string | null;
+  result: UnversionedWork | null;
+}
+
+const unversionedMemos = new WeakMap<SavedVersionsHost, UnversionedMemo>();
+
+/**
+ * Work no saved version holds (#4621), from `matching`, the saved versions the site matches as it is now (#4216;
+ * undefined while that is still being worked out, when the last answer stands). Null while it matches one, any of them
+ * (after restoring an older one, the newest is the way back from it), and in a project open read-only or whose versions
+ * can't be read. Otherwise when the oldest of that work was made and how many History steps it takes: the applied steps
+ * since the site last matched a version in this opening, or else those made since the newest version was saved, leaving
+ * out restores (what they put back is a version's) and steps of only the brief. A coalesced step's time moves on as it
+ * is added to, so what this opening first saw is the oldest it can be.
+ */
+export function unversionedWork(session: SavedVersionsHost, matching: readonly string[] | undefined): UnversionedWork | null {
+  const store = session.versions;
+  if (session.readOnly || store.problem) return null;
+  let memo = unversionedMemos.get(session);
+  if (!memo) {
+    memo = { matching: null, history: '', versions: null, newest: -1, highest: -1, clean: null, seen: null, result: null };
+    unversionedMemos.set(session, memo);
+  }
+  if (!matching) return memo.result;
+  const h = session.history;
+  const last = h.entries[h.entries.length - 1];
+  const history = `${h.cursor}:${h.entries.length}:${last?.id ?? ''}:${last?.revision ?? ''}`;
+  if (memo.matching === matching && memo.history === history && memo.versions === store.versions) return memo.result;
+  if (memo.versions !== store.versions) {
+    memo.versions = store.versions;
+    memo.newest = store.versions.reduce((n, v) => (v.revision > n ? v.revision : n), -1);
+    // A version newer than any before (one an export or publish captured, listed once it was delivered) is where the
+    // work starts from now: what this opening saw first, and where it last matched, may be in it.
+    if (memo.newest > memo.highest) {
+      memo.highest = memo.newest;
+      memo.seen = null;
+      memo.clean = null;
+    }
+  }
+  memo.matching = matching;
+  memo.history = history;
+  const applied = h.entries.slice(0, h.cursor);
+  if (matching.length) {
+    memo.clean = { marker: applied[applied.length - 1]?.id ?? null, revision: session.revision };
+    memo.seen = null;
+    return (memo.result = null);
+  }
+  const clean = memo.clean;
+  // The place of the step last applied at the match: every step applied now came after it when none was (-1); when it
+  // is no longer applied (undone, or gone from History), only the revisions tell (Infinity).
+  const at = !clean || clean.marker === null ? -1 : applied.findIndex((e) => e.id === clean.marker);
+  const place = at < 0 && clean?.marker ? Infinity : at;
+  const newer = (e: HistoryEntry, i: number) => (clean ? i > place || e.revision > clean.revision : e.revision > memo.newest);
+  // Nor a step of only what a version keeps as the project has it (the brief): it changes nothing a version holds.
+  const steps = applied.filter((e, i) => newer(e, i) && !e.restore && Object.keys(e.docs ?? {}).some((p) => !KEPT_BY_RESTORE.has(p)));
+  // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
+  if (!store.versions.length && !steps.length) return (memo.result = null);
+  memo.seen ??= new Date().toISOString();
+  // A step's time is read only when it is one: a History file from elsewhere may hold anything there.
+  const time = (t: unknown) => (typeof t === 'string' ? Date.parse(t) : NaN);
+  const oldest = steps.reduce((o, e) => (time(e.time) < time(o) ? e.time : o), memo.seen);
+  const edits = Math.max(1, steps.length);
+  if (memo.result?.since === oldest && memo.result.edits === edits) return memo.result;
+  return (memo.result = { since: oldest, edits });
 }
 
 /** Why a version can't be saved or restored now, if so. */
