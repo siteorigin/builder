@@ -2445,14 +2445,9 @@ export function InsertPanel() {
   const groups = new Map<string, Item[]>();
   const groupKey = (it: Item) => `${it.theme?.id ?? it.pattern?.packId ?? ''}\u0000${it.group}`;
   let groupsOf: string | undefined;
-  let held: Item[] = [];
-  const release = () => {
-    for (const it of held) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
-    held = [];
-  };
+  const held: Item[] = [];
   for (const it of sections) {
     if (it.theme?.id !== groupsOf) {
-      release();
       groupsOf = it.theme?.id;
       const block = sections.find((b) => b.theme?.id === groupsOf && b.kind === 'block');
       if (block && !blocksLast) groups.set(groupKey(block), []);
@@ -2460,9 +2455,10 @@ export function InsertPanel() {
     if (blocksLast && it.kind === 'block') held.push(it);
     else groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   }
-  release();
   // The themes' patterns after the sections they are made of.
   for (const it of patternItems) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
+  // Held blocks last, after every theme's sections and patterns, so a theme that offers only blocks cannot lead.
+  for (const it of held) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   // In Variants each section's options sit together, under the section's name.
   const bandsOf = (list: Item[]) => {
     const bands: Array<{ key: string; label: string; items: Item[] }> = [];
