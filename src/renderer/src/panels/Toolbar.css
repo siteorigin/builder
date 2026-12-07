@@ -214,6 +214,13 @@
       var(--shadow-sm),
       inset 0 0 0 1px var(--border-control);
   }
+  /* An option under the pointer takes the 10% ink tile every frameless control in the bar answers with: the shared
+     --hover is too faint on these trays (on the light tray a step darker than the panel, in dark one sunk below it). */
+  .toolbar
+    .segmented
+    button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true'], [aria-selected='true'], [aria-pressed='true']) {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
   .toolbar-start,
   .toolbar-end {
     display: flex;
@@ -294,6 +301,12 @@
     background: var(--border-strong);
     margin: 0;
   }
+  /* The rule holds its 6px either side by ink, not by box: the end region's sits between icon buttons with 6px of air
+     inside each, and in the centre Zoom keeps 5px of air past its chevron (.zoom-btn), so the Mode tray, whose edge is
+     ink, stands 6px further off. Either way the rule reads as a midpoint (11 or 12px of clear space each side). */
+  .toolbar-center .toolbar-divider {
+    margin-right: 6px;
+  }
   /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
      their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),
      the separator's 10, and the Page menu (padding 10, the page's 48, a 4px gap and its 14px chevron), so a short page
@@ -341,6 +354,12 @@
     background: var(--active);
     color: var(--text);
     box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  /* Zoom and Preview colors are ghost buttons, whose edge is a 1px border kept clear: the ring is that border, so it
+     falls on the rail's edges like the width field's beside them, and not a pixel inside them. */
+  .toolbar :is(.zoom-btn, .scheme-btn)[aria-expanded='true'] {
+    border-color: var(--border-control);
+    box-shadow: none;
   }
   button:is(.toolbar-project, .toolbar-page):is(:hover, [aria-expanded='true']) .chev {
     color: var(--text-2);
@@ -526,12 +545,19 @@
   .save-state.ai .go {
     color: var(--text-3);
   }
+  /* As wide as four digits and the unit need (the border, 7px either side, the caret's 3px hair and about two
+     characters of "px"), whatever the width, so the group never moves; the value and its unit sit centred in it, so a
+     three-digit width (390, 834) is not pushed to one end. */
   .width-field {
     position: relative;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    min-width: calc(6ch + 19px);
     height: 28px;
     padding: 0 7px;
+    /* All of it is the field (a label round the input): the I-beam over its padding and unit too. */
+    cursor: text;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -549,9 +575,13 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
-  /* Four digits in whatever the system's font is, and a hair for the caret. */
+  /* As wide as its digits in whatever the system's font is, and a hair for the caret: never narrower than one digit, so
+     an emptied field still shows where to type, and never wider than four, so a longer entry scrolls inside the field
+     rather than widening it. */
   .width-input {
-    width: calc(4ch + 3px);
+    field-sizing: content;
+    min-width: calc(1ch + 3px);
+    max-width: calc(4ch + 3px);
     height: 26px;
     padding: 0 3px 0 0;
     border: 0;
@@ -581,6 +611,7 @@
   }
   /* Unavailable (a view covers the canvas): drawn off, like the presets beside it. */
   .width-field:has(:disabled) {
+    cursor: default;
     background: var(--disabled-fill);
     border-color: var(--border-strong);
   }
@@ -616,26 +647,32 @@
      chevron on no frame, so the framed width field and the two trays (the page's frame and the mode) lead the group.
      Zoom says the scale the canvas is drawn at ("55%", with Fit to window checked in its menu), at a fixed width so
      the group stays put as it changes ("50%" to "125%"). */
+  /* Their ink is a step quieter than the width's value (--text-2, as the unchosen options and Share are); hover and an
+     open menu raise it to --text. */
   .toolbar :is(.zoom-btn, .scheme-btn) {
     flex: none;
     height: 28px;
     gap: 3px;
     padding: 0 5px 0 7px;
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
+  /* Wide enough for "125%" with its insets, so the hover and open tiles hold any scale. The chevron keeps one place at
+     the button's end and the scale is set against it, as a column of figures is, so a scale changing with the window
+     (Fit) never moves the chevron, and the air the narrower scales leave falls between the width field and the
+     figures. */
   .toolbar .zoom-btn {
-    width: 58px;
-    justify-content: center;
-    padding-inline: 5px;
+    width: 61px;
+    justify-content: flex-end;
+    padding-inline: 4px 5px;
   }
-  .toolbar .scheme-btn {
-    color: var(--text-2);
-  }
-  /* While the canvas shows reduced motion (#3491), a dot at Zoom's corner says so, without moving the scale. */
-  .toolbar .zoom-btn.reduced-motion {
+  /* While the canvas is shown other than as it would be by default, a dot at Zoom's corner says so, without moving the
+     scale: reduced motion (#3491), and in the More trigger, a palette chosen in its menu, which has no glyph of its own
+     there. The tooltip and the accessible name say which. */
+  .toolbar .zoom-btn.noted {
     position: relative;
   }
-  .toolbar .zoom-btn.reduced-motion::after {
+  .toolbar .zoom-btn.noted::after {
     content: '';
     position: absolute;
     top: 3px;
@@ -677,13 +714,18 @@
     width: 16px;
     height: 16px;
   }
-  /* Device options are icon-only, so they take less side padding than the labelled Edit and Preview (30px targets). */
+  /* Device options are icon-only: 30px cells, all three alike whatever their glyph's size, so the chosen face is one
+     size wherever it moves along the tray. */
   .toolbar .segmented[aria-label='Preview width'] button {
-    padding: 0 7px;
+    width: 30px;
+    padding: 0;
   }
+  /* The phone's smaller glyph keeps the others' line: 2 units on a 24 grid drawn at 16px is 1.33px, so at 14px it
+     takes 2.29 units. */
   .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'] svg {
     width: 14px;
     height: 14px;
+    stroke-width: 2.29;
   }
   /* Edit and Preview keep their words at every width: which mode the canvas is in is the first thing the bar answers.
      Below the full tier their glyphs give way instead, and the words take a little less padding. */

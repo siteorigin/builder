@@ -646,6 +646,9 @@ export function Toolbar() {
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion.
   const motionNote = reducedMotion ? '; reduced motion' : '';
   const openSettings = () => setState({ modal: { kind: 'settings' } });
+  // The field shows four digits, and no width past four is allowed: a longer draft scrolls inside it, so it is refused
+  // as it is typed, before its hidden digits can pass for a width ("11280" showing "1280").
+  const widthRefused = widthError > 0 || widthDraft.trim().length > 4;
   const commitWidth = (fromEnter: boolean, el: HTMLInputElement) => {
     const v = validWidth(widthDraft);
     if (v !== null) {
@@ -936,7 +939,8 @@ export function Toolbar() {
             />
             <label className="width-field">
               {/* On the input itself: the label never takes the keyboard's focus, so its own would never show. */}
-              <Tooltip label={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`}>
+              {/* Quiet while the field says why a width is refused: the two would open in the same place. */}
+              <Tooltip label={`Preview width, from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px`} silent={widthRefused}>
                 <input
                   className="width-input"
                   aria-label="Preview width in pixels"
@@ -944,8 +948,8 @@ export function Toolbar() {
                   min={VIEWPORT_LIMITS.min}
                   max={VIEWPORT_LIMITS.max}
                   value={widthDraft}
-                  aria-invalid={widthError > 0 || undefined}
-                  aria-describedby={widthError > 0 ? 'width-error' : undefined}
+                  aria-invalid={widthRefused || undefined}
+                  aria-describedby={widthRefused ? 'width-error' : undefined}
                   onChange={(e) => {
                     // Typing a width ends the hint: Escape, from here, takes the draft back (it is not the tooltip's).
                     dismissTooltip();
@@ -968,10 +972,10 @@ export function Toolbar() {
               <span className="unit" aria-hidden="true">
                 px
               </span>
-              {widthError > 0 && (
-                <span key={widthError} id="width-error" className="width-error" role="alert">
+              {widthRefused && (
+                <span key={widthError || 'long'} id="width-error" className="width-error" role="alert">
                   <CircleAlert aria-hidden="true" />
-                  Enter a whole number from {VIEWPORT_LIMITS.min} to {VIEWPORT_LIMITS.max}
+                  Enter a whole number from {VIEWPORT_LIMITS.min} to {VIEWPORT_LIMITS.max} px
                 </span>
               )}
             </label>
@@ -984,7 +988,7 @@ export function Toolbar() {
                 }
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' reduced-motion' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' noted' : ''}`}
                   {...menu.triggerProps('zoom')}
                   aria-label={`Zoom: ${zoomName}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
@@ -1007,7 +1011,8 @@ export function Toolbar() {
                 </button>
               </Tooltip>
             )}
-            {/* A narrow window puts Preview colors in Zoom's menu: the trigger still says the scale, and its menu holds both. */}
+            {/* A narrow window puts Preview colors in Zoom's menu: the trigger still says the scale, and its menu holds both.
+                Its dot says reduced motion or a chosen palette is on, as Preview colors' own glyph would. */}
             {moreMenu && (
               <Tooltip
                 key="more"
@@ -1015,7 +1020,7 @@ export function Toolbar() {
                 state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${reducedMotion ? '; reduced motion' : ''}`}
               >
                 <button
-                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion ? ' reduced-motion' : ''}`}
+                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion || previewScheme !== 'system' ? ' noted' : ''}`}
                   {...menu.triggerProps('more')}
                   aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`}
                   onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}
