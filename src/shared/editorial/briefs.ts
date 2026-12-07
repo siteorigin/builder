@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { canonicalJson, digest64, fixedBytes, randomBytes, toBase64Url, transcript } from './bytes';
+import { digest64, fixedBytes, randomBytes, toBase64Url, transcript } from './bytes';
 import {
   creditKey,
   CREDIT_OPTION_SCHEMA,
@@ -9,6 +9,7 @@ import {
   fieldImages,
   fieldValueSchema,
   IMAGE_REF_SCHEMA,
+  imageRefSources,
   LABEL_MAX,
   LINE_MAX,
   MAX_BRIEF_FIELDS,
@@ -18,9 +19,7 @@ import {
   richTextImages,
   RUN_SCHEMA,
   TEXT_MAX,
-  type EditorialRichText,
   type FieldDescriptor,
-  type ImageRef,
   type ImageSource
 } from './content';
 import {
@@ -233,6 +232,9 @@ export const COPY_FIELD_SCHEMA = z
   .refine((f) => copyValueSchema(f).safeParse(f.value).success, 'The field’s current value is not of its kind.');
 export type CopyField = z.infer<typeof COPY_FIELD_SCHEMA>;
 
+/** A place's one identity: its members in name order, written so no text (a lone surrogate included) can throw. */
+const locatorKey = (l: CopyLocator) => JSON.stringify(Object.entries(l).sort(([a], [b]) => (a < b ? -1 : 1)));
+
 export const PAGE_COPY_BRIEF_SCHEMA = z
   .strictObject({
     ...briefBase,
@@ -247,7 +249,7 @@ export const PAGE_COPY_BRIEF_SCHEMA = z
   })
   .refine((b) => unique(b.sections.map((s) => s.sectionId)), 'A section is named twice.')
   .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => f.fieldId))), 'A field is named twice.')
-  .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => canonicalJson(f.locator)))), 'Two fields are the same place.');
+  .refine((b) => unique(b.sections.flatMap((s) => s.fields.map((f) => locatorKey(f.locator)))), 'Two fields are the same place.');
 export type PageCopyBrief = z.infer<typeof PAGE_COPY_BRIEF_SCHEMA>;
 
 export const PAGE_COPY_DRAFT_SCHEMA = z
@@ -429,13 +431,12 @@ function pageCopyProblem(brief: PageCopyBrief, draft: PageCopyDraft): string | n
 }
 
 const copyFields = (brief: PageCopyBrief) => new Map(brief.sections.flatMap((s) => s.fields.map((f) => [f.fieldId, f] as const)));
-const sourceOf = (image: ImageRef | null): ImageSource[] => (image?.source ? [image.source] : []);
 
 /** Every picture an entry draft places, field by field as the brief describes them. */
 function entryImages(brief: EntryBrief, draft: EntryDraft): ImageSource[] {
   const fields = new Map<string, FieldDescriptor>(brief.fields.map((f) => [f.name, f]));
   return [
-    ...sourceOf(draft.featuredImage),
+    ...imageRefSources(draft.featuredImage),
     ...richTextImages(draft.body),
     ...Object.entries(draft.values).flatMap(([name, value]) => {
       const field = fields.get(name);
@@ -445,8 +446,8 @@ function entryImages(brief: EntryBrief, draft: EntryDraft): ImageSource[] {
 }
 
 function copyImages(field: CopyField, value: unknown): ImageSource[] {
-  if (field.kind === 'image') return sourceOf(value as ImageRef);
-  return field.kind === 'richtext' ? richTextImages(value as EditorialRichText) : [];
+  if (field.kind === 'image') return imageRefSources(value);
+  return field.kind === 'richtext' ? richTextImages(value) : [];
 }
 
 /** Every picture the content a brief starts from places: the library pictures the brief shows its writer. */

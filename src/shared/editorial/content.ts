@@ -48,14 +48,21 @@ export const MAX_CHOICES = 500;
 const label = z.string().min(1).max(LABEL_MAX);
 const line = z.string().max(LINE_MAX);
 const unique = <T>(values: readonly T[]) => new Set(values).size === values.length;
+const MAX_LINK_TARGET = 2048;
 
+/**
+ * Whether a link's target is an address its kind goes to. Zod runs this even when the target's own length check has
+ * failed, so it bounds the length first, and every pattern here matches in one pass.
+ */
 function linkTargetFits(type: string, target: string): boolean {
+  if (target.length > MAX_LINK_TARGET) return false;
   switch (type) {
     case 'url':
       // A full web address, or one on this site (`/about/`, `#team`), which the engine reads as a page link.
       return /^https?:\/\/[^\s<>"]+$/i.test(target) || /^\/(?!\/)\S*$/.test(target) || /^#[A-Za-z][\w-]*$/.test(target);
     case 'email':
-      return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(target);
+      // The engine's rule, with each part of the domain a label of its own so the match never backtracks.
+      return /^[^\s@<>"]+@[^\s@<>".]+(?:\.[^\s@<>".]+)+$/.test(target);
     case 'anchor':
       return /^#?[A-Za-z][\w-]*$/.test(target);
     default:
@@ -71,7 +78,7 @@ function linkTargetFits(type: string, target: string): boolean {
 export const LINK_SCHEMA = z
   .strictObject({
     type: z.enum(['page', 'url', 'email', 'tel', 'anchor', 'document', 'entry', 'collection', 'feed', 'storefront']),
-    target: z.string().min(1).max(2048),
+    target: z.string().min(1).max(MAX_LINK_TARGET),
     anchor: z.string().max(LABEL_MAX).optional(),
     query: z.string().max(LINE_MAX).optional(),
     term: z.strictObject({ taxonomy: PROJECT_KEY_SCHEMA, id: PROJECT_KEY_SCHEMA }).optional(),
@@ -376,30 +383,47 @@ export function fieldEmpty(d: FieldDescriptor | CellDescriptor, v: unknown): boo
   }
 }
 
+/*
+ * The picture walkers below read a value by its field's kind. A brief's own refinement runs them over its starting
+ * content even where one of its values failed a check (zod runs an object's refinements after a child's check fails),
+ * so each takes whatever it is given and never throws; on a value that met its schema, it finds every picture placed.
+ */
+
+/** The picture an image value places, if any. */
+export function imageRefSources(image: unknown): ImageSource[] {
+  const source = (image as { source?: unknown } | null | undefined)?.source;
+  return source && typeof source === 'object' ? [source as ImageSource] : [];
+}
+
 /** Every picture a piece of rich text places. */
-export function richTextImages(blocks: EditorialRichText): ImageSource[] {
-  return blocks.flatMap((b) => (b.type === 'image' && b.image.source ? [b.image.source] : []));
+export function richTextImages(blocks: unknown): ImageSource[] {
+  if (!Array.isArray(blocks)) return [];
+  return blocks.flatMap((b) =>
+    (b as { type?: unknown } | null)?.type === 'image' ? imageRefSources((b as { image?: unknown }).image) : []
+  );
 }
 
 /**
- * Every picture a value of the field `d` places, read by the field's kind from a value that met fieldValueSchema(d):
- * never by a member's name, so a text field called `assetId` is text and a recording is never a picture.
+ * Every picture a value of the field `d` places, read by the field's kind: never by a member's name, so a text field
+ * called `assetId` is text and a recording is never a picture.
  */
 export function fieldImages(d: FieldDescriptor | CellDescriptor, v: unknown): ImageSource[] {
-  if (v === undefined || v === null) return [];
   switch (d.kind) {
-    case 'image': {
-      const source = (v as ImageRef).source;
-      return source ? [source] : [];
-    }
+    case 'image':
+      return imageRefSources(v);
     case 'richtext':
-      return richTextImages(v as EditorialRichText);
+      return richTextImages(v);
     case 'gallery':
-      return (v as Array<{ image: ImageRef }>).flatMap((p) => (p.image.source ? [p.image.source] : []));
+      return Array.isArray(v) ? v.flatMap((photo) => imageRefSources((photo as { image?: unknown } | null)?.image)) : [];
     case 'list':
-      return (v as Array<{ values: Record<string, unknown> }>).flatMap((row) =>
-        d.fields.flatMap((f) => (Object.hasOwn(row.values, f.name) ? fieldImages(f, row.values[f.name]) : []))
-      );
+      return Array.isArray(v)
+        ? v.flatMap((row) => {
+            const values = (row as { values?: unknown } | null)?.values;
+            if (!values || typeof values !== 'object') return [];
+            const cells = values as Record<string, unknown>;
+            return d.fields.flatMap((f) => (Object.hasOwn(cells, f.name) ? fieldImages(f, cells[f.name]) : []));
+          })
+        : [];
     default:
       return [];
   }

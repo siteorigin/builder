@@ -437,6 +437,11 @@ describe('editorial rich text', () => {
       expect(ok('url', target), target).toBe(false);
     expect(ok('email', 'not an address')).toBe(false);
     expect(ok('anchor', '#1st')).toBe(false);
+    // Far past its length limit, an address is refused at once: its pattern never runs over the whole of it.
+    const started = performance.now();
+    expect(ok('email', `a@${'a.'.repeat(32_000)}a `)).toBe(false);
+    expect(ok('email', `a@${'a.'.repeat(1000)}a `)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });
 
@@ -448,6 +453,40 @@ describe('briefs', () => {
     expect(BRIEF_SCHEMA.safeParse({ ...brief, mode: 'assigned', entryId: 'en_abcd1234' }).success).toBe(true);
     for (const key of ['__proto__', 'constructor', 'prototype', '', '-x', 'a b'])
       expect(PROJECT_KEY_SCHEMA.safeParse(key).success, key).toBe(false);
+  });
+
+  it('refuse a malformed brief, never throw on one', async () => {
+    const copy = await issueBrief({
+      v: 1,
+      assignmentId: newId(),
+      target: 'page-copy',
+      title: 'Copy',
+      instructions: '',
+      pageId: 'pg',
+      pageTitle: 'Page',
+      sections: [
+        {
+          sectionId: 's',
+          label: 'Section',
+          fields: [
+            { fieldId: 'f', kind: 'text', label: 'Text', value: '', locator: { at: 'node', nodeId: 'n' } },
+            { fieldId: 'g', kind: 'richtext', label: 'Body', value: [], locator: { at: 'node', nodeId: 'm' } }
+          ]
+        }
+      ]
+    });
+    if (copy.target !== 'page-copy') throw new Error('page-copy brief');
+    // Values that fail their own checks still reach the brief's refinements, which zod runs all the same.
+    const surrogate = structuredClone(copy);
+    surrogate.sections[0].fields[0].locator = { at: 'node', nodeId: String.fromCharCode(0xd800) };
+    const notRichText = structuredClone(copy);
+    notRichText.sections[0].fields[1].value = 'plain text, not blocks';
+    const strayPicture = structuredClone(copy);
+    strayPicture.sections[0].fields[1].value = [{ type: 'image', image: 'not a picture' }];
+    for (const brief of [surrogate, notRichText, strayPicture]) {
+      expect(() => BRIEF_SCHEMA.safeParse(brief)).not.toThrow();
+      expect(BRIEF_SCHEMA.safeParse(brief).success).toBe(false);
+    }
   });
 
   it('read a page’s suggested address in one pass, however long a wrong one is', async () => {
