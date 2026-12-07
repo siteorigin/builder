@@ -1416,6 +1416,58 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     ).toEqual({ modal: null, rightTab: 'inspect', notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'tasks' } });
   });
 
+  it('reminds of open pinned notes until they are resolved, leading to Notes (#4037)', async () => {
+    await open(1480, 920, { quiet: true });
+    const note = (id: string, resolved: boolean) => ({
+      id,
+      pageId: 'pg_home',
+      target: null,
+      text: `Note ${id}`,
+      authorName: 'Client',
+      authorRole: 'viewer',
+      createdAt: 0,
+      resolved
+    });
+    const setNotes = (notes: object[], opening = 'w1') =>
+      page.evaluate(`window.__store.setState({ notes: ${JSON.stringify({ notes, guestNotes: true, opening })} })`);
+    const line = page.getByTestId('export-notes-summary');
+    // Nothing else is listed, so without an open note there is no Before you publish at all.
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+    // Notes read for another opening of a project are not this one's.
+    await setNotes([note('a', false)], 'w0');
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+
+    await setNotes([note('a', false), note('b', false), note('c', true)]);
+    await page.getByTestId('publish-checks').waitFor();
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b2 open pinned notes\b/i);
+    await openChecks(page);
+    expect(await line.locator('span').first().innerText()).toBe('2 pinned notes are still open.');
+    await setNotes([note('a', false), note('b', true)]);
+    await expect.poll(() => line.locator('span').first().innerText()).toBe('1 pinned note is still open.');
+    await setNotes([note('a', true), note('b', true)]);
+    await expect.poll(() => line.count()).toBe(0);
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+
+    // Beside an open task the fold stays, and only the notes line goes once they are resolved.
+    await page.evaluate(
+      `window.__setProject({ ...window.__getProject(), tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Legal page', done: false }] } })`
+    );
+    await setNotes([note('a', false)]);
+    await openChecks(page);
+    await line.waitFor();
+    await setNotes([note('a', true)]);
+    await expect.poll(() => line.count()).toBe(0);
+    expect(await page.getByTestId('export-tasks-summary').count()).toBe(1);
+
+    await setNotes([note('a', false)]);
+    await line.getByRole('button', { name: 'View notes' }).click();
+    expect(
+      await page.evaluate(
+        '(() => { const s = window.__store.getState(); return { modal: s.modal, notesOpen: s.notesOpen, notesFocusRequest: s.notesFocusRequest }; })()'
+      )
+    ).toEqual({ modal: null, notesOpen: true, notesFocusRequest: { opening: 'w1', target: 'notes' } });
+  });
+
   it('says Coming soon is on above both tabs, exports the holding page past links to drafts, and leads back to Site visibility (#2616)', async () => {
     const state = applyOperations(draftLinked, [{ type: 'site.update', visibility: 'coming-soon' } as EditOperation]).state;
     await open(1480, 920, { quiet: true, state, bridge: EXPORT_BRIDGE });
