@@ -286,15 +286,26 @@ export function textPreview(el) {
 export function cssEscape(s) {
   return window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
 }
+/**
+ * On the page's own elements a move dropped on the canvas hides until the page shows it (move-preview.js): the moved
+ * element where it was, and an empty slot's placeholder where it lands.
+ */
+export const MOVE_HIDDEN = 'data-so-move-hidden';
+/** Elements the page shows: not ones a move hides meanwhile, whose copy stands where the move puts them. */
+const notMoved = (els) => (bridge.moving ? els.filter((el) => !Element.prototype.closest.call(el, `[${MOVE_HIDDEN}]`)) : els);
 export function findAll(desc) {
   if (!desc) return [];
   // A placement's empty slot: its placeholder, wherever the placement's component shows the slot.
   if (typeof desc.slot === 'string') {
     const sel = `[data-so-slot-empty="${cssEscape(desc.slot)}"][data-so-slot-ctx="${cssEscape(desc.ctx)}"][data-so-slot-node="${cssEscape(desc.node)}"]`;
-    return [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-slot-items') || '') === desc.items);
+    return notMoved(
+      [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-slot-items') || '') === desc.items)
+    );
   }
   const sel = `[data-so-ctx="${cssEscape(desc.ctx)}"][data-so-node="${cssEscape(desc.node)}"]`;
-  const els = [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-items') || '') === desc.items);
+  const els = notMoved(
+    [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-items') || '') === desc.items)
+  );
   const part = typeof desc.part === 'string' && desc.part ? desc.part : '';
   // Text a code placement's author marked: every element of its own markup carrying that marker.
   if (typeof desc.bind === 'string' && desc.bind)

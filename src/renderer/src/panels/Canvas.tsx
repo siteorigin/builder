@@ -21,7 +21,8 @@ import {
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { presetForWidth } from '@shared/styles';
-import { applyOps } from '../store';
+import { commitOps } from '../store';
+import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
@@ -2744,6 +2745,48 @@ export function Canvas() {
     };
   };
 
+  /**
+   * A move dropped on the canvas the page may still show as the bridge's copy (commitCanvasMove): `until` is the
+   * revision its save made (Infinity until the save answers), `at` when it was dropped. The grip starts no other drag
+   * until the page shows that revision, or MOVE_SHOW_MS has passed: a second move shown meanwhile takes the first
+   * one's copy off the page and would be placed among the elements where the page still has them.
+   */
+  const movePending = useRef<{ until: number; at: number } | null>(null);
+  const moveShowing = () => {
+    const p = movePending.current;
+    return !!p && shownRevision.current < p.until && Date.now() - p.at < MOVE_SHOW_MS;
+  };
+  /**
+   * Save a move dropped on the canvas (#4507), shown on the page in its new place at once: the page shows a copy of the
+   * element where it lands (src/runtime/bridge/move-preview.js) until it renders the saved change itself, and puts the
+   * element back where it was if the save is refused. `itemPath` is the copy of a repeated list the drag was in.
+   * Answers as commitOps does.
+   */
+  async function commitCanvasMove(op: NodeMove, label: string, revision: number, itemPath?: string[]) {
+    const st = getState().snapshot?.state;
+    const tree = st && treeFor(st, op.owner);
+    const lists = st && tree ? moveLists(st, tree, op) : null;
+    const desc = (nodeId: string, slot?: string) =>
+      descFor({
+        owner: op.owner,
+        instancePath: [],
+        nodeId,
+        ...(slot !== undefined ? { slot } : {}),
+        ...(itemPath?.length ? { itemPath } : {})
+      });
+    // Never shown when the save is refused before it is sent (the AI is working on the project).
+    const show = lists && !getState().snapshot?.aiBusy ? moveShow(lists, op.nodeId, desc) : null;
+    const pending = { until: Infinity, at: Date.now() };
+    movePending.current = pending;
+    let r: Awaited<ReturnType<typeof commitOps>> = null;
+    try {
+      r = await saveShown(post, show, () => commitOps([op], label, undefined, revision));
+      return r;
+    } finally {
+      if (movePending.current === pending) movePending.current = show && r?.ok ? { ...pending, until: r.revision } : null;
+    }
+  }
+
   /** See startSiblingReorder. */
   function startReorder(e: React.PointerEvent): Promise<void> {
     return startSiblingReorder(
@@ -2758,7 +2801,8 @@ export function Canvas() {
         descFor,
         shownFrame,
         currentZoom,
-        announcedMove
+        announcedMove,
+        commitMove: commitCanvasMove
       },
       e
     );
@@ -2766,6 +2810,7 @@ export function Canvas() {
 
   /** The chip's grip: the selection moves anywhere on the page a drop can take it, or else among its siblings. */
   const onGrip = (e: React.PointerEvent) => {
+    if (moveShowing()) return;
     const started = startMoveDrag(e);
     if (started === 'unsupported') void startReorder(e);
   };
@@ -2844,7 +2889,7 @@ export function Canvas() {
             // or another selection, takes none of it.
             const now = getState();
             if (now.snapshot?.workspaceKey !== snap.workspaceKey || !now.selection || refKey(now.selection) !== source) return;
-            const r = await applyOps([op], label, undefined, snap.revision);
+            const r = await commitCanvasMove(op, label, snap.revision);
             if (r && where) setAnnouncement(`${name} moved ${whereText(where)}.`);
           })(),
         refuse: (why) => toast(`${name} wasn’t moved: ${why}`, 'info'),

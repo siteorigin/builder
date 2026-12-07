@@ -1,10 +1,10 @@
 /** The selection chip's grip, where a drop can only take the selection among its siblings: a live line where it would land. */
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { findParent } from '@engine/tree';
-import { applyOps } from '../../store';
+import type { commitOps } from '../../store';
 import { treeFor } from '@shared/model';
 import { editLabel } from '../../lib/edit-label';
-import type { ElementRef } from '@shared/types';
+import { refKey, type ElementRef } from '@shared/types';
 import { getState, toast, type Rect } from '../../store';
 import { measuredRects } from '../../lib/payload';
 import { dropAt, dropReaches, moveIndex, shownOrder } from '../../lib/reorder';
@@ -13,6 +13,7 @@ import type { BridgeDesc } from '@shared/model';
 import { structuralTarget } from '../../lib/actions';
 import { structuralLockWhy } from '../../lib/locks';
 import { type DragPoint, chromeLabel } from './SelectionChrome';
+import type { NodeMove } from '../../lib/move-preview';
 
 /** What startSiblingReorder reaches in the canvas, bound for the render that calls it. */
 export interface ReorderContext {
@@ -32,6 +33,8 @@ export interface ReorderContext {
   } | null;
   currentZoom: () => number;
   announcedMove: (move: () => Promise<unknown>) => Promise<void>;
+  /** Save the move, shown on the page in its new place until the page renders it (see commitCanvasMove). */
+  commitMove: (op: NodeMove, label: string, revision: number, itemPath?: string[]) => ReturnType<typeof commitOps>;
 }
 
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
@@ -47,7 +50,8 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     descFor,
     shownFrame,
     currentZoom,
-    announcedMove
+    announcedMove,
+    commitMove
   } = ctx;
   e.preventDefault();
   const s = getState();
@@ -55,6 +59,8 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const st = s.snapshot?.state;
   if (!t || !st || pageBehind() || structuralLockWhy(st, t)) return;
   const revision = s.snapshot!.revision;
+  const workspaceKey = s.snapshot!.workspaceKey;
+  const source = refKey(s.selection!);
   const tree = treeFor(st, t.owner);
   const info = tree && findParent(tree, t.nodeId);
   if (!info || info.list.length < 2) return;
@@ -156,14 +162,18 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     if (index === null) return;
     // The siblings were measured on the page before a save that has since reached the editor (#755): where it would
     // go was read from the page before the save.
-    if (getState().snapshot?.revision !== revision || pageBehind())
+    const now = getState();
+    if (now.snapshot?.revision !== revision || pageBehind())
       return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
+    // Planned for what was selected when the drag began, in the project it began in: another selection takes none of it.
+    if (now.snapshot?.workspaceKey !== workspaceKey || !now.selection || refKey(now.selection) !== source) return;
+    // Shown in its new place at once, in every copy of a repeated list, the one dragged in included.
     void announcedMove(() =>
-      applyOps(
-        [{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }],
+      commitMove(
+        { type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index },
         editLabel(st, 'Move', t),
-        undefined,
-        revision
+        revision,
+        s.selection?.itemPath
       )
     );
   };

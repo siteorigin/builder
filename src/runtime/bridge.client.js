@@ -8,7 +8,7 @@
 import { inkBounds } from './ink-bounds.js';
 import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath } from './bridge/navigation.js';
-import { send } from './bridge/dom.js';
+import { MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
 import { scheduleRects } from './bridge/rects.js';
 import { installKeepInView } from './bridge/keep-in-view.js';
@@ -24,6 +24,7 @@ import { installForcedStates } from './bridge/forced-states.js';
 import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
 import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
+import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
@@ -57,6 +58,9 @@ if (import.meta.hot) {
     const applied = data.revision;
     const batch = data.batch;
     bridge.revision = applied;
+    // A move shown before its save gives way to the page, which has rendered the update by now (Vite applies an update
+    // before it passes on what was sent after it).
+    settleMove();
     // The change shows as designed: a replay of what was there before stops.
     stopReplay();
     // A code placement that threw is tried again with the change (#1526).
@@ -80,6 +84,8 @@ if (import.meta.hot) {
   // A build error: an update the editor waits on is not coming (the editor's picks stop waiting for it).
   import.meta.hot.on('vite:error', (data) => {
     const err = data?.err;
+    // A move shown before its save shows the page as it is: the save will not reach it.
+    endMove();
     reportError(err?.message || 'Build error', err?.stack, err?.loc?.file || err?.id, true);
   });
 }
@@ -117,6 +123,11 @@ style.textContent =
   // section too. Preview leaves the container as visitors get it: with nothing in it, often no height at all.
   ' html[data-so-editing] [data-so-empty-layout] { outline: 1px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: -1px; column-rule: 1px dashed color-mix(in srgb, currentColor 50%, transparent); column-rule-break: none; }' +
   ' html[data-so-editing] [data-so-empty-layout]::before { content: attr(data-so-empty-layout) / ""; display: block; grid-column: 1 / -1; flex: 1 1 auto; align-self: stretch; box-sizing: border-box; min-block-size: 72px; min-inline-size: 0; padding: 6px 10px; color: color-mix(in srgb, currentColor 80%, transparent); font: 600 12px/1.35 system-ui, -apple-system, sans-serif; letter-spacing: normal; text-align: start; text-transform: none; }' +
+  // A move dropped on the canvas, before its save reaches the page (move-preview.js): what it hides takes no room, and an
+  // empty container a copy is shown in has no empty frame around it.
+  ` [${MOVE_HIDDEN}]:not(#so-editor) { display: none !important; }` +
+  ` html[data-so-editing] [data-so-empty-layout][${MOVE_INTO}]:not(#so-editor) { outline: none; column-rule: none; }` +
+  ` html[data-so-editing] [data-so-empty-layout][${MOVE_INTO}]:not(#so-editor)::before { content: none; display: none; }` +
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
   ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-line] > span:not(#so-editor) { animation: none !important; }' +
   ' html[data-so-editing] [data-appear-state] [data-so-line]:not(#so-editor) { clip-path: none !important; }' +

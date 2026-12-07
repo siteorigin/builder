@@ -13,6 +13,7 @@ import { commitEdit } from './inline-text.js';
 import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
+import { reconcileMove } from './move-preview.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
@@ -64,6 +65,9 @@ export function installPageWatch() {
     scheduleRects();
   }).observe(document.documentElement);
   new MutationObserver(() => {
+    // A move shown before its save reached the page is brought up to date first, so what is measured below is where the
+    // page now shows the element, and the page never paints it twice or back where it was.
+    reconcileMove();
     // The page re-rendered the element being edited away (an update arrived): the edit is over. Text typed into it
     // is handed to the editor as it would be on leaving it, never dropped: the editor checks it against what the
     // update changed before it is saved, and keeps it for the author when it cannot be.
