@@ -378,7 +378,8 @@ export function InstanceInspector({
   // Brought in from another site (#3475): said in the Component section, which then shows even with nothing to offer.
   const imported = importedNote(def);
   // Whether the Component section has anything to offer beyond its name and use count.
-  const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
+  const componentActions =
+    copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev || detachable(state, selection);
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
   const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : themeOriginLabel(state, def);
@@ -784,6 +785,13 @@ export function InstanceInspector({
           aside={
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
+                {def.kind === 'managed' && sharedReach(state, def, owner) && (
+                  <Tooltip state="Change this component on every page that uses it">
+                    <button className="insp-mini" onClick={editEverywhere}>
+                      Edit everywhere <Pencil aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                )}
                 {partIds.length > 0 && (
                   <PartsButton title={title} parts={partIds.map((p) => ({ label: def.parts[p].label, select: () => selectPart(p) }))} />
                 )}
@@ -1310,6 +1318,13 @@ export function InstanceInspector({
               <Tooltip state="A new component; this placement keeps the original">
                 <button className="btn btn-sm" onClick={duplicateComponent}>
                   <Copy /> Duplicate component…
+                </button>
+              </Tooltip>
+            )}
+            {detachable(state, selection) && (
+              <Tooltip state="Turn this placement back into plain elements">
+                <button className="btn btn-sm" onClick={() => void detachPlacement(selection)}>
+                  <Unlink /> Detach component
                 </button>
               </Tooltip>
             )}
