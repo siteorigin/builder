@@ -1,4 +1,5 @@
 import type { ProjectSnapshot } from './api';
+import type { ProjectState } from './types';
 
 /**
  * What `project:changed` carries to this computer's editor (#967): the project as it changed since the copy the editor
@@ -114,6 +115,21 @@ function apply(prev: Record<string, unknown>, patch: ObjectPatch): Record<string
     else throw new Error(`The project's change does not fit the copy held: ${k} is missing.`);
   }
   return out;
+}
+
+/**
+ * How the project's state `next` differs from `prev`, by identity, a document at a time, or undefined when it is the
+ * same state. Any earlier state the editor held will do as `prev`, however many changes came between: a document none
+ * of them touched is still the very object it was, and one any of them changed is not. A state with nothing in common
+ * with `prev` (a whole project sent again) comes as every one of its documents.
+ */
+export function diffState(prev: ProjectState, next: ProjectState): ObjectPatch | undefined {
+  return diff(prev as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>, STATE);
+}
+
+/** `prev` with the change `diffState` made from it: every document the change does not name kept as it was. */
+export function applyState(prev: ProjectState, patch: ObjectPatch): ProjectState {
+  return apply(prev as unknown as Record<string, unknown>, patch) as unknown as ProjectState;
 }
 
 const PATCHED = new Set(['state', 'revision']);
