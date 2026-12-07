@@ -28,6 +28,7 @@ import {
   HOSTING_CANCELLED,
   HOSTING_CHANGED_SINCE_CHECKS,
   HOSTING_OUTCOME_UNKNOWN,
+  CLOUDFLARE_CONNECTED_APPS_URL,
   NETLIFY_AUTHORIZED_APPS_URL,
   type HostingLiveDeployment
 } from '@shared/hosting';
@@ -733,7 +734,7 @@ describe('connections and sign-ins (#2629)', () => {
       accounts: [],
       warning: expect.stringMatching(/could not confirm the sign-in was revoked/)
     });
-    expect(failed).not.toHaveProperty('revokeUrl');
+    expect(failed).toMatchObject({ revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL });
     expect(JSON.stringify(failed)).not.toContain('cfrt_');
     expect(revoked).toEqual([cfAuth]);
     expect(await c.hostingCredentials.list()).toEqual([]);
@@ -754,12 +755,24 @@ describe('connections and sign-ins (#2629)', () => {
     expect(aborted).toBe(true);
     expect(await c.hostingCredentials.list()).toEqual([]);
 
-    // A host that revokes it: nothing to say.
+    // Cloudflare revoking it: the access has ended, but the app may still be listed there (#4427).
     cf.revoke = async () => undefined;
     await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
     const clean = await c.hostingDisconnect('cloudflare');
-    expect(clean).toMatchObject({ ok: true, connection: { connected: false } });
-    expect(clean).not.toHaveProperty('warning');
+    expect(clean).toMatchObject({
+      ok: true,
+      connection: { connected: false },
+      warning: expect.stringMatching(/may still list SiteOrigin Builder/),
+      revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
+    });
+    expect(JSON.stringify(clean)).not.toContain('cfrt_');
+
+    // A pasted Cloudflare token is no sign-in: nothing to say of Connected Applications.
+    await c.hostingCredentials.connect('cloudflare', 'Studio', { kind: 'token', token: 'cf-token-0123456789abcdef' });
+    const cfPasted = await c.hostingDisconnect('cloudflare');
+    expect(cfPasted).toMatchObject({ ok: true, connection: { connected: false } });
+    expect(cfPasted).not.toHaveProperty('warning');
+    expect(cfPasted).not.toHaveProperty('revokeUrl');
 
     // A pasted token is forgotten here alone: the host is never asked to revoke it.
     host.adapter.revoke = async () => {

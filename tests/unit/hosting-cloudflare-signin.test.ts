@@ -13,7 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOUDFLARE_TOKEN_PERMISSIONS, CLOUDFLARE_TOKEN_TEMPLATE_URL } from '@shared/hosting';
+import { CLOUDFLARE_CONNECTED_APPS_URL, CLOUDFLARE_TOKEN_PERMISSIONS, CLOUDFLARE_TOKEN_TEMPLATE_URL } from '@shared/hosting';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -547,8 +547,13 @@ describe('signing in to Cloudflare through the browser', () => {
     const { c, oauth } = await signInController(ports);
     await c.hostingSignIn('cloudflare');
     const out = await c.hostingDisconnect('cloudflare');
-    expect(out).toMatchObject({ ok: true, connection: { connected: false } });
-    expect(out).not.toHaveProperty('warning');
+    // Revoked, but Cloudflare can go on listing the app (#4427): said, with where the author removes it.
+    expect(out).toMatchObject({
+      ok: true,
+      connection: { connected: false },
+      warning: expect.stringMatching(/access has ended\. Cloudflare may still list SiteOrigin Builder under Connected Applications/),
+      revokeUrl: 'https://dash.cloudflare.com/profile/access-management/authorization'
+    });
     expect(oauth.revoked).toEqual([
       { token: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }
     ]);
@@ -565,7 +570,8 @@ describe('signing in to Cloudflare through the browser', () => {
     expect(await c.hostingDisconnect('cloudflare')).toMatchObject({
       ok: true,
       connection: { connected: false },
-      warning: expect.stringMatching(/could not confirm the sign-in was revoked/)
+      warning: expect.stringMatching(/could not confirm the sign-in was revoked.*Connected Applications/),
+      revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
     });
     expect(oauth.revoked).toEqual([
       { token: 'cfrt_issued_3_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }

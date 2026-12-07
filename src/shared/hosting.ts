@@ -465,6 +465,11 @@ export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
  * for an app to revoke its own token (#2633).
  */
 export const NETLIFY_AUTHORIZED_APPS_URL = 'https://app.netlify.com/user/applications';
+/**
+ * Cloudflare's Connected Applications page (My Profile, Access Management): a sign-out revokes the sign-in, but the app
+ * can stay listed there, and only the author can take it off (#4427).
+ */
+export const CLOUDFLARE_CONNECTED_APPS_URL = 'https://dash.cloudflare.com/profile/access-management/authorization';
 /** What the author is told before signing in to Netlify through the browser: its OAuth tokens have no scopes (#2633). */
 export const NETLIFY_SIGNIN_NOTICE =
   'Signing in gives SiteOrigin Builder access to your whole Netlify account, not only the sites you publish, until you remove the app from your authorized applications in Netlify.';
@@ -983,8 +988,9 @@ export interface HostingFailure {
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
 /**
  * `user`: who the token belongs to, as the provider names them, where its adapter says. `warning`: signed out here, but
- * the host could not be told to revoke the sign-in. `revokeUrl`: with `warning`, the host's page where the author ends
- * the sign-in themselves (Netlify's authorized applications, #2633). `connectionId`: the connection made, or kept in
+ * something is left at the host: the sign-in could not be revoked, or the host may still list the app. `revokeUrl`: with
+ * `warning`, the host's page where the author ends it themselves (Netlify's authorized applications, #2633; Cloudflare's
+ * Connected Applications, #4427). `connectionId`: the connection made, or kept in
  * place of the one it replaces (connecting), or forgotten (disconnecting).
  */
 export type HostingConnectResult =

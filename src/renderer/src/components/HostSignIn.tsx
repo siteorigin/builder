@@ -25,7 +25,7 @@ import { Spinner } from './ui';
 
 /** How a card says its connection was made: through the browser, or with a pasted token. */
 
-/** What a sign-out the host was not told of left to say: `revokeUrl` is the host's page where the access is ended. */
+/** What a sign-out left to say of the host: `revokeUrl` is the host's page where the author ends what is left there. */
 export interface SignOutWarning {
   message: string;
   revokeUrl?: string;

@@ -137,6 +137,7 @@ import {
   type HostingRemoveEnvResult,
   type HostingTargetKind,
   CLOUDFLARE_TOKEN_TEMPLATE_URL,
+  CLOUDFLARE_CONNECTED_APPS_URL,
   NETLIFY_AUTHORIZED_APPS_URL,
   NETLIFY_SIGNIN_NOTICE,
   NETLIFY_TOKEN_URL,
@@ -1220,6 +1221,19 @@ export class HostingPublishing {
           warning:
             'Signed out of Netlify here, but the access is still live at Netlify, which doesn’t let an app end its own. To end it, remove SiteOrigin Builder from your authorized applications in Netlify.',
           revokeUrl: NETLIFY_AUTHORIZED_APPS_URL
+        };
+      // Cloudflare ends a revoked sign-in's access, but can go on listing the app among the author's Connected
+      // Applications, which an app has no way to take itself off (#4427): said, with where to remove it.
+      if (forgotten?.kind === 'cloudflare-oauth')
+        return {
+          ok: true,
+          connection,
+          ...forgottenId,
+          accounts: [],
+          warning: revoked
+            ? 'Signed out of Cloudflare, and the sign-in’s access has ended. Cloudflare may still list SiteOrigin Builder under Connected Applications: to remove it, revoke it there.'
+            : 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke SiteOrigin Builder under Connected Applications in Cloudflare.',
+          revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
         };
       return {
         ok: true,

@@ -648,9 +648,9 @@ export function CloudflarePanel({
     try {
       const r = await api.project.hostingDisconnect('cloudflare', gone);
       if (r.ok) reread = refresh();
-      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
-      // still revoke the app's access to it at Cloudflare.
-      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning });
+      // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author may
+      // still have the app to remove at Cloudflare.
+      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning, revokeUrl: r.revokeUrl });
       // Only that account: another still connected is shown next.
       if (r.ok && gone) {
         who.forget(gone);
@@ -1380,6 +1380,7 @@ export function CloudflarePanel({
         <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />
       )}
       {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning.message}</HostProblem>}
+      {warning?.revokeUrl && <HostLink url={warning.revokeUrl}>Open Connected Applications in Cloudflare</HostLink>}
     </div>
   );
 }

@@ -263,6 +263,11 @@ try {
   await eventually(async () => assert.equal(await cf.getByTestId('cloudflare-connection').innerText(), 'Not connected'));
   await eventually(async () => assert.match(await cf.getByRole('alert').innerText(), /could not confirm the sign-in was revoked/));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Cloudflare was asked to revoke it');
+  mark = await desktopCursor(app);
+  await cf.getByRole('button', { name: 'Open Connected Applications in Cloudflare' }).click();
+  await eventually(async () =>
+    assert.deepEqual(await opened(mark), ['https://dash.cloudflare.com/profile/access-management/authorization'])
+  );
   assert.equal(
     (await hosting('hostingStatus')).connections.find((c) => c.provider === 'cloudflare').connected,
     false,
