@@ -42,6 +42,7 @@ import {
 import type { CodeFileChange, CodeFileEntry, CodeFileList, CodeFileRead, EditorOpenResult, EditorTarget } from '@shared/code-workspace';
 import { codeLanguage, codePathProblem } from '@shared/code-workspace';
 import { isEndpointFile } from '@shared/endpoints';
+import { codeIntelFile, type CodeIntelQuestion } from '@shared/code-intel';
 import { api, confirmDialog, markDraft, setState, toast, useStore } from '../store';
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
@@ -1334,6 +1335,9 @@ function ProjectFileEditor({
                 ? 'Saves straight to the file, as your own code editor would.'
                 : 'No unsaved changes';
   const language = codeLanguage(path) ?? 'javascript';
+  // The project's own JavaScript and TypeScript, while it can be edited, gets TypeScript's completions, types, signature
+  // help and checks (#4628), asked about the text on screen.
+  const intel = useCallback((q: CodeIntelQuestion) => api.project.codeIntel(opening, { ...q, file: path }), [opening, path]);
   const name = titleOf(path);
   return frame({
     busy: saving || changing,
@@ -1415,6 +1419,7 @@ function ProjectFileEditor({
             saveHint={dirty && !newer ? 'saves' : null}
             language={language}
             checked={false}
+            intel={!readOnly && codeIntelFile(path) ? intel : undefined}
             handle={editor}
           />
         ) : (

@@ -132,11 +132,23 @@ describe('the code workspace in the controller', () => {
     ] as const)
       expect(await c.codeIntel(at, query)).toMatchObject({ ok: false, reason: 'refused' });
     expect(asked).toHaveLength(2);
+    // A completion's details (#4628): the entry as the completions named it goes through, and only for that question.
+    const details: CodeIntelQuery = { ...q, kind: 'completionDetails', entry: { name: 'read', source: 'ThisProperty/' } };
+    await c.codeIntel(opening, { ...details, extra: 'dropped', entry: { ...details.entry, extra: 'dropped' } } as CodeIntelQuery);
+    expect(asked[2].query).toEqual(details);
+    await c.codeIntel(opening, { ...q, entry: { name: 'read' } });
+    expect(asked[3].query).toEqual(q);
+    for (const entry of [undefined, null, 'read', { name: '' }, { name: 3 }, { name: 'x'.repeat(2000) }, { name: 'read', source: 4 }])
+      expect(await c.codeIntel(opening, { ...details, entry } as unknown as CodeIntelQuery)).toMatchObject({
+        ok: false,
+        reason: 'refused'
+      });
+    expect(asked).toHaveLength(4);
     // Stopped while the question is being looked at: refused, and the worker is ended.
     const racing = c.codeIntel(opening, q);
     await c.stopProjectChecks();
     expect(await racing).toMatchObject({ ok: false, reason: 'refused' });
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(4);
     expect(stops).toBe(1);
     // Developer mode off: refused.
     await updateSettings({ developerMode: false });

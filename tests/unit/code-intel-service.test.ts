@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import ts from 'typescript';
 import { createCodeIntelService, RESCAN_MS } from '../../src/main/code-intel/service';
+import { MAX_COMPLETIONS, type CodeIntelQuery } from '@shared/code-intel';
 
 let dir: string;
 const write = (rel: string, text: string) => {
@@ -56,6 +57,59 @@ describe('code intelligence service', () => {
     const codes = diags.kind === 'diagnostics' ? diags.diagnostics.map((d) => d.code) : [];
     // The number given for a string, from the editor's text, not the empty file on disk.
     expect(codes).toContain(2322);
+  });
+
+  it('gives a completion’s signature and documentation when asked for it by name, from the editor’s text (#4628)', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/box.ts', '');
+    const svc = createCodeIntelService(ts);
+    const text = 'class Box {\n  value = 1;\n  /** Reads it. */\n  read() { return 2; }\n  other() {\n    re';
+    const ask = (q: Partial<CodeIntelQuery>) =>
+      svc.answer({ dir }, { file: 'src/lib/box.ts', text, offset: text.length, ...q } as CodeIntelQuery);
+    const listed = ask({ kind: 'completions' });
+    const read = listed.kind === 'completions' ? listed.completions?.entries.find((e) => e.name === 'read') : undefined;
+    // A member reached through `this.`: TypeScript names where it found it, and needs that back for the details.
+    expect(read).toMatchObject({ kind: 'method', insertText: 'this.read', source: expect.any(String) });
+    expect(ask({ kind: 'completionDetails', entry: { name: 'read', source: read!.source } })).toEqual({
+      kind: 'completionDetails',
+      details: { display: '(method) Box.read(): number', documentation: 'Reads it.' }
+    });
+    // Unsaved text: the file on disk is empty.
+    expect(ask({ kind: 'completionDetails', entry: { name: 'nothingLikeThis' } })).toEqual({ kind: 'completionDetails', details: null });
+  });
+
+  it('says where each parameter is in a signature’s line, past brackets in the types before it (#4628)', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/pick.ts', '');
+    const svc = createCodeIntelService(ts);
+    const decl = 'declare function pick<T extends (a: string) => void>(fn: T, ...rest: number[]): T;\n';
+    for (const text of [`${decl}pick(`, `${decl}pick((a: string) => {}, 1, 2`, 'function f(a: number, b: string) {}\nf(1, ']) {
+      const answer = svc.answer({ dir }, { kind: 'signature', file: 'src/lib/pick.ts', text, offset: text.length });
+      const items = answer.kind === 'signature' ? answer.signature?.items : undefined;
+      expect(items?.length).toBeGreaterThan(0);
+      for (const item of items!) {
+        expect(item.parameters.length).toBeGreaterThan(0);
+        for (const p of item.parameters) expect(item.label.slice(p.labelSpan.start, p.labelSpan.start + p.labelSpan.length)).toBe(p.label);
+      }
+    }
+    const rest = svc.answer({ dir }, { kind: 'signature', file: 'src/lib/pick.ts', text: `${decl}pick(`, offset: decl.length + 5 });
+    expect(rest.kind === 'signature' && rest.signature?.items[0]).toMatchObject({
+      isVariadic: true,
+      parameters: [{ label: 'fn: (a: string) => void' }, { label: '...rest: number[]' }]
+    });
+  });
+
+  it('keeps the entries that start with what is typed when there are too many to send (#4628)', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/many.ts', '');
+    const svc = createCodeIntelService(ts);
+    // More names than an answer holds, and the one wanted sorts after all of them.
+    const text = `${Array.from({ length: MAX_COMPLETIONS + 100 }, (_, i) => `const a${i} = ${i};`).join('\n')}\nconst zzTarget = 1;\nzzT`;
+    const answer = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/many.ts', text, offset: text.length });
+    const completions = answer.kind === 'completions' ? answer.completions : null;
+    expect(completions?.truncated).toBe(true);
+    expect(completions?.entries).toHaveLength(MAX_COMPLETIONS);
+    expect(completions?.entries[0].name).toBe('zzTarget');
   });
 
   it('reads the options through `extends`, drops plugins, and answers for a file the config leaves out', () => {

@@ -543,7 +543,10 @@ export class CodeWorkspace {
         kind: q.kind,
         file: q.file,
         ...(q.text !== undefined ? { text: q.text } : {}),
-        ...(q.kind !== 'diagnostics' ? { offset: q.offset } : {})
+        ...(q.kind !== 'diagnostics' ? { offset: q.offset } : {}),
+        ...(q.kind === 'completionDetails' && q.entry
+          ? { entry: { name: q.entry.name, ...(q.entry.source !== undefined ? { source: q.entry.source } : {}) } }
+          : {})
       },
       order
     );

@@ -9,27 +9,32 @@
 import { codeLanguage } from './code-workspace';
 
 /**
- * What can be asked. Completions, hover and signature help answer a person typing, so they go first; diagnostics are
- * a check in the background and wait behind them.
+ * What can be asked. Completions (and the details of the one picked among them), hover and signature help answer a
+ * person typing, so they go first; diagnostics are a check in the background and wait behind them.
  */
-export type CodeIntelKind = 'completions' | 'hover' | 'signature' | 'diagnostics';
+export type CodeIntelKind = 'completions' | 'completionDetails' | 'hover' | 'signature' | 'diagnostics';
 
-export const CODE_INTEL_KINDS: readonly CodeIntelKind[] = ['completions', 'hover', 'signature', 'diagnostics'];
+export const CODE_INTEL_KINDS: readonly CodeIntelKind[] = ['completions', 'completionDetails', 'hover', 'signature', 'diagnostics'];
 
 /** The kinds a person waits on, answered before any check in the background. */
-export const INTERACTIVE_KINDS: ReadonlySet<CodeIntelKind> = new Set(['completions', 'hover', 'signature']);
+export const INTERACTIVE_KINDS: ReadonlySet<CodeIntelKind> = new Set(['completions', 'completionDetails', 'hover', 'signature']);
 
 /**
  * A question about one of the project's own code files (`file`, project-relative, as the workspace names it). `text`
  * is what the editor holds, saved or not; without it the file is read as it is on disk. `offset` is where the caret
- * is, for every kind but diagnostics.
+ * is, for every kind but diagnostics. `entry` is the completion whose details are asked for (`completionDetails`), as
+ * a completions answer named it.
  */
 export interface CodeIntelQuery {
   kind: CodeIntelKind;
   file: string;
   text?: string;
   offset?: number;
+  entry?: { name: string; source?: string };
 }
+
+/** A question as an editor asks it about the file it holds: the file is the editor's own. */
+export type CodeIntelQuestion = Omit<CodeIntelQuery, 'file'>;
 
 /** A span of the file: where it starts and how long it is. */
 export interface CodeIntelSpan {
@@ -49,6 +54,14 @@ export interface CodeIntelCompletion {
   replacement?: CodeIntelSpan;
   /** Comma-separated modifiers (`deprecated`, `optional`, `export`, ...), when there are any. */
   kindModifiers?: string;
+  /** Where TypeScript found the entry, when it says (a `this.` member): asked back with the entry's details. */
+  source?: string;
+}
+
+/** What one completion is, shown beside the list for the entry picked: its signature or type, and its documentation. */
+export interface CodeIntelCompletionDetails {
+  display: string;
+  documentation?: string;
 }
 
 export interface CodeIntelCompletions {
@@ -68,8 +81,16 @@ export interface CodeIntelHover {
 }
 
 export interface CodeIntelSignature {
-  /** Each overload as one line of text, with where its parameters are in that line. */
-  items: Array<{ label: string; documentation?: string; parameters: Array<{ label: string; documentation?: string }> }>;
+  /**
+   * Each overload as one line of text, with where each parameter is in that line (`labelSpan`, offsets into `label`).
+   * A variadic overload's last parameter takes every argument from its own on.
+   */
+  items: Array<{
+    label: string;
+    documentation?: string;
+    isVariadic: boolean;
+    parameters: Array<{ label: string; labelSpan: CodeIntelSpan; documentation?: string }>;
+  }>;
   selectedItem: number;
   argumentIndex: number;
   /** The arguments' span in the file. */
@@ -89,6 +110,7 @@ export interface CodeIntelDiagnostic {
 
 export type CodeIntelAnswer =
   | { kind: 'completions'; completions: CodeIntelCompletions | null }
+  | { kind: 'completionDetails'; details: CodeIntelCompletionDetails | null }
   | { kind: 'hover'; hover: CodeIntelHover | null }
   | { kind: 'signature'; signature: CodeIntelSignature | null }
   | { kind: 'diagnostics'; diagnostics: CodeIntelDiagnostic[] };
@@ -109,6 +131,9 @@ export const MAX_COMPLETIONS = 1000;
 /** The longest text a question may carry: the largest file the workspace opens, counted generously in characters. */
 export const MAX_CODE_INTEL_TEXT = 1024 * 1024;
 
+/** The longest name (or source) of a completion entry whose details may be asked for. */
+const MAX_ENTRY_NAME = 1024;
+
 /** Whether code intelligence answers for `path`: one of the project's JavaScript or TypeScript files. */
 export function codeIntelFile(path: string): boolean {
   const language = codeLanguage(path);
@@ -127,6 +152,18 @@ export function codeIntelQueryProblem(query: unknown): string | null {
   if (q.kind !== 'diagnostics') {
     if (typeof q.offset !== 'number' || !Number.isInteger(q.offset) || q.offset < 0) return 'That is not a place in the file.';
     if (typeof q.text === 'string' && q.offset > q.text.length) return 'That is not a place in the file.';
+  }
+  if (q.kind === 'completionDetails') {
+    const entry = q.entry as Record<string, unknown> | null | undefined;
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      typeof entry.name !== 'string' ||
+      !entry.name ||
+      entry.name.length > MAX_ENTRY_NAME ||
+      (entry.source !== undefined && (typeof entry.source !== 'string' || entry.source.length > MAX_ENTRY_NAME))
+    )
+      return 'That is not a completion code intelligence offered.';
   }
   return null;
 }

@@ -21,6 +21,7 @@ import type * as TS from 'typescript';
 import {
   MAX_COMPLETIONS,
   type CodeIntelAnswer,
+  type CodeIntelCompletionDetails,
   type CodeIntelCompletions,
   type CodeIntelDiagnostic,
   type CodeIntelHover,
@@ -490,6 +491,8 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       switch (query.kind) {
         case 'completions':
           return { kind: 'completions', completions: completions(ls, name, query.offset ?? 0) };
+        case 'completionDetails':
+          return { kind: 'completionDetails', details: completionDetails(ts, ls, name, query.offset ?? 0, query.entry) };
         case 'hover':
           return { kind: 'hover', hover: hover(ts, ls, name, query.offset ?? 0) };
         case 'signature':
@@ -502,21 +505,60 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
   };
 }
 
+/**
+ * Entries are only ever one edit of the text: nothing that imports a module or writes a snippet, which would need an
+ * action of its own to apply. Asked again with the same preferences for an entry's details, so the two agree.
+ */
+const COMPLETION_PREFERENCES: TS.GetCompletionsAtPositionOptions = {
+  includeCompletionsWithInsertText: true,
+  includeCompletionsForModuleExports: false,
+  includeCompletionsWithSnippetText: false,
+  includeCompletionsWithClassMemberSnippets: false,
+  includeCompletionsWithObjectLiteralMethodSnippets: false
+};
+
 function completions(ls: TS.LanguageService, name: string, offset: number): CodeIntelCompletions | null {
-  const info = ls.getCompletionsAtPosition(name, offset, { includeCompletionsWithInsertText: true });
+  const info = ls.getCompletionsAtPosition(name, offset, COMPLETION_PREFERENCES);
   if (!info) return null;
-  const sorted = [...info.entries].sort((a, b) =>
-    a.sortText < b.sortText ? -1 : a.sortText > b.sortText ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0
-  );
-  const entries = sorted.slice(0, MAX_COMPLETIONS).map((e) => ({
+  const sorted = info.entries
+    .filter((e) => !e.hasAction)
+    .sort((a, b) => (a.sortText < b.sortText ? -1 : a.sortText > b.sortText ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  // Too many to send them all (the globals of a browser project): the ones that start with what is typed go first, so
+  // narrowing down never loses one past the cut. Each group keeps TypeScript's order.
+  let kept = sorted;
+  if (sorted.length > MAX_COMPLETIONS && info.optionalReplacementSpan) {
+    const text = ls.getProgram()?.getSourceFile(name)?.text ?? '';
+    const typed = text.slice(info.optionalReplacementSpan.start, offset).toLowerCase();
+    if (typed) {
+      const starts = (e: TS.CompletionEntry) => e.name.toLowerCase().startsWith(typed);
+      kept = [...sorted.filter(starts), ...sorted.filter((e) => !starts(e))];
+    }
+  }
+  const entries = kept.slice(0, MAX_COMPLETIONS).map((e) => ({
     name: e.name,
     kind: e.kind,
     sortText: e.sortText,
     ...(e.insertText !== undefined && e.insertText !== e.name ? { insertText: e.insertText } : {}),
     ...(e.replacementSpan ? { replacement: { start: e.replacementSpan.start, length: e.replacementSpan.length } } : {}),
-    ...(e.kindModifiers ? { kindModifiers: e.kindModifiers } : {})
+    ...(e.kindModifiers ? { kindModifiers: e.kindModifiers } : {}),
+    ...(e.source ? { source: e.source } : {})
   }));
   return sorted.length > MAX_COMPLETIONS ? { entries, truncated: true } : { entries };
+}
+
+/** The signature or type of one entry a completions answer gave, and its documentation. */
+function completionDetails(
+  ts: Ts,
+  ls: TS.LanguageService,
+  name: string,
+  offset: number,
+  entry: CodeIntelQuery['entry']
+): CodeIntelCompletionDetails | null {
+  if (!entry) return null;
+  const details = ls.getCompletionEntryDetails(name, offset, entry.name, undefined, entry.source, COMPLETION_PREFERENCES, undefined);
+  if (!details) return null;
+  const documentation = docs(ts, details.documentation, details.tags);
+  return { display: ts.displayPartsToString(details.displayParts), ...(documentation ? { documentation } : {}) };
 }
 
 /** A documentation comment and its tags, as text. */
@@ -544,19 +586,21 @@ function signature(ts: Ts, ls: TS.LanguageService, name: string, offset: number)
   if (!help) return null;
   return {
     items: help.items.map((item) => {
-      const parameters = item.parameters.map((p) => {
+      // Each parameter's place in the line is counted as the line is put together, so a generic prefix with brackets
+      // of its own, or two parameters written alike, never puts the highlight on the wrong one.
+      const separator = ts.displayPartsToString(item.separatorDisplayParts);
+      let label = ts.displayPartsToString(item.prefixDisplayParts);
+      const parameters = item.parameters.map((p, i) => {
+        if (i > 0) label += separator;
+        const text = ts.displayPartsToString(p.displayParts);
+        const labelSpan = { start: label.length, length: text.length };
+        label += text;
         const documentation = docs(ts, p.documentation);
-        return { label: ts.displayPartsToString(p.displayParts), ...(documentation ? { documentation } : {}) };
+        return { label: text, labelSpan, ...(documentation ? { documentation } : {}) };
       });
+      label += ts.displayPartsToString(item.suffixDisplayParts);
       const documentation = docs(ts, item.documentation, item.tags);
-      return {
-        label:
-          ts.displayPartsToString(item.prefixDisplayParts) +
-          parameters.map((p) => p.label).join(ts.displayPartsToString(item.separatorDisplayParts)) +
-          ts.displayPartsToString(item.suffixDisplayParts),
-        ...(documentation ? { documentation } : {}),
-        parameters
-      };
+      return { label, ...(documentation ? { documentation } : {}), isVariadic: item.isVariadic, parameters };
     }),
     selectedItem: help.selectedItemIndex,
     argumentIndex: help.argumentIndex,
