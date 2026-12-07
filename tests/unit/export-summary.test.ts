@@ -520,9 +520,9 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
       })
     ).toEqual({ seo: 0, other: 0, problems: 0, warnings: 2, samples: 0, atSeo: false, atWarnings: true });
     // Two forms on one page, one of them named: the other still counts, as a warning.
-    expect(
-      healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).warnings
-    ).toBe(1);
+    expect(healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).warnings).toBe(
+      1
+    );
     // A project error that is not a conflict counts, and so does each finding that shares a code.
     expect(
       healthNotes({

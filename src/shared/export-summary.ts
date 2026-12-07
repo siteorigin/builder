@@ -321,12 +321,7 @@ export function dueText({ problems, warnings }: Pick<HealthNotes, 'problems' | '
  * "3 warnings, 2 search and sharing suggestions and 3 more notes.", or whichever of them there are; empty when there
  * are none. The project's own problems and warnings lead (#4050): they are what Project health says needs fixing.
  */
-export function healthNotesText({
-  seo,
-  other,
-  problems,
-  warnings
-}: Pick<HealthNotes, 'seo' | 'other' | 'problems' | 'warnings'>): string {
+export function healthNotesText({ seo, other, problems, warnings }: Pick<HealthNotes, 'seo' | 'other' | 'problems' | 'warnings'>): string {
   const lead = [
     problems ? count(problems, 'problem') : '',
     warnings ? count(warnings, 'warning') : '',
@@ -342,13 +337,7 @@ export function healthNotesText({
  * and warnings in Project health. Suggestions are not something to fix, so an export's result says "Nothing to fix."
  * over them, and only when this is empty.
  */
-export function dialogFixes(listed: {
-  samples: string[];
-  seo: number;
-  problems?: number;
-  warnings?: number;
-  content?: number;
-}): string[] {
+export function dialogFixes(listed: { samples: string[]; seo: number; problems?: number; warnings?: number; content?: number }): string[] {
   return dialogFixLines(listed).map((l) => l.text);
 }
 

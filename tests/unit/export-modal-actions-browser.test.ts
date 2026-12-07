@@ -1671,9 +1671,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       { severity: 'info', code: 'IMAGE_ALT', message: 'An image has no description.' },
       { severity: 'warning', code: 'SAMPLE_STARTER_COPY', message: 'Home: starter copy.', owner, nodeId: 'n_copy' }
     ];
-    await page.evaluate(
-      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`
-    );
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`);
     const checks = page.getByTestId('publish-checks');
     const lead = checks.locator('#publish-checks-line .publish-checks-lead');
     // Folded, the line leads with the warnings, and names the sample content too, with a warning's mark.
@@ -1695,9 +1693,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await health.locator('.export-health-mark').count()).toBe(0);
     expect(await checks.getAttribute('class')).not.toContain('is-advisory');
     // After an export, the result calls them warnings, as the status bar and Project health do.
-    await page.evaluate(
-      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`
-    );
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(diagnostics)} } }))`);
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
     await page.evaluate(
