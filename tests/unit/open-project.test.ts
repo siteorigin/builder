@@ -36,6 +36,8 @@ import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
 import { siteFiles, wpress } from './fixtures/wpress';
+import { linkedPage } from '../../src/main/controller/lifecycle';
+import type { ProjectState } from '../../src/shared/types';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -191,6 +193,33 @@ describe('opening a received project', () => {
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
     const r = await new Controller(() => null).open(dir);
     expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new', summary: expect.any(Object) });
+  });
+
+  it('carries a siteorigin:// link’s page through the trust prompt, for Trust and open to show (#4578)', async () => {
+    const dir = tmp('so-linked-');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
+    const r = await new Controller(() => null).open(dir, { page: '/about/' });
+    expect(r.needsTrust).toEqual({ dir, name: 'Cafe', reason: 'new', summary: expect.any(Object), page: '/about/' });
+  });
+});
+
+describe('the page a siteorigin:// link asks for (#4578)', () => {
+  const session = () => ({
+    state: { pages: { home: { route: '/' }, about: { route: '/about/' } } } as unknown as ProjectState,
+    openNotes: [] as string[]
+  });
+
+  it('is the page shown once the project opens, when the project has a page at that address', () => {
+    const s = session();
+    expect(linkedPage(s, { pageId: 'home', rightTab: 'inspect' }, '/about/')).toEqual({ pageId: 'about', rightTab: 'inspect' });
+    expect(s.openNotes).toEqual([]);
+  });
+
+  it('leaves the saved page, and says why, when the project has none at that address', () => {
+    const s = session();
+    const saved = { pageId: 'home' };
+    expect(linkedPage(s, saved, '/missing/')).toBe(saved);
+    expect(s.openNotes).toEqual([expect.stringContaining('/missing/')]);
   });
 });
 

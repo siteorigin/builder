@@ -808,7 +808,7 @@ const deepLinks = createDeepLinks<BrowserWindow>({
   openFolder: (folder) => linkFolder(folder),
   clone: (link, destination, signal) => cloneLink(link, destination, signal),
   now: () => performance.now(),
-  log: (m) => (logging ? mainLog.write('link', m) : console.info(m))
+  log: (m) => (logging ? mainLog.write('warn', m) : console.info(m))
 });
 controller.onOpeningChange = () => {
   // A picture's description belongs to the opening it was asked in: none is sent once that opening has ended.

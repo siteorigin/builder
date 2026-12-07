@@ -9,9 +9,10 @@ import { basicFtp, ssh2, svelteCompiler, tldts } from '../../src/main/lazy-packa
 import { atLaunch } from './static-imports';
 
 describe('what the main process evaluates before its window', () => {
-  it('starts from the boot entry, which loads only the compile cache’s folder name before turning it on', () => {
+  it('starts from the boot entry, which loads only the compile cache’s folder name and the early link listener before turning it on', () => {
     expect(JSON.parse(readFileSync('package.json', 'utf8')).main).toBe('./out/main/boot.mjs');
-    expect(atLaunch('src/main/boot.ts').files.sort()).toEqual(['src/main/boot.ts', 'src/main/code-cache.ts']);
+    // The listener for macOS's siteorigin:// links (#4578), which may arrive before the app's modules have loaded.
+    expect(atLaunch('src/main/boot.ts').files.sort()).toEqual(['src/main/boot.ts', 'src/main/code-cache.ts', 'src/main/early-links.ts']);
     const boot = readFileSync('src/main/boot.ts', 'utf8');
     // The cache is on before the app's modules are loaded, and the app is awaited, so Electron's ready waits for it.
     const on = boot.indexOf('enableCompileCache(');
