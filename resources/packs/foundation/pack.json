@@ -1191,7 +1191,7 @@
 		{
 			"id": "intro",
 			"name": "Page introduction",
-			"description": "The page title over a short introduction, ready for its first section.",
+			"description": "The page title on its own, ready for the sections you add.",
 			"category": "other",
 			"tags": [
 				"blank",
@@ -4216,13 +4216,55 @@
 						"name": "Journal",
 						"singularName": "Post",
 						"route": "/journal/",
-						"kind": "editorial"
+						"kind": "editorial",
+						"taxonomies": {
+							"categories": {
+								"label": "Categories",
+								"terms": {
+									"planning": {
+										"label": "Planning"
+									},
+									"colour": {
+										"label": "Colour"
+									},
+									"small-spaces": {
+										"label": "Small spaces"
+									}
+								}
+							},
+							"tags": {
+								"label": "Tags",
+								"terms": {
+									"kitchens": {
+										"label": "Kitchens"
+									},
+									"lighting": {
+										"label": "Lighting"
+									},
+									"paint": {
+										"label": "Paint"
+									},
+									"reading": {
+										"label": "Reading"
+									}
+								}
+							}
+						}
 					},
 					"entryLayout": "article",
 					"inMenu": true,
 					"entries": [
 						{
 							"title": "Three questions to ask before you plan a kitchen",
+							"terms": {
+								"categories": [
+									"planning"
+								],
+								"tags": [
+									"kitchens",
+									"lighting"
+								]
+							},
 							"publishedAt": "2026-10-14",
 							"draft": false,
 							"author": "Hannah Wells",
@@ -4232,6 +4274,15 @@
 						},
 						{
 							"title": "Choosing a white that stays white",
+							"terms": {
+								"categories": [
+									"colour"
+								],
+								"tags": [
+									"paint",
+									"lighting"
+								]
+							},
 							"publishedAt": "2026-09-02",
 							"draft": false,
 							"author": "Sofia Alvarez",
@@ -4241,6 +4292,15 @@
 						},
 						{
 							"title": "A reading corner in a square metre",
+							"terms": {
+								"categories": [
+									"small-spaces"
+								],
+								"tags": [
+									"reading",
+									"lighting"
+								]
+							},
 							"publishedAt": "2026-07-21",
 							"draft": false,
 							"author": "Hannah Wells",
