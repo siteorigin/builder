@@ -659,6 +659,9 @@ const HOSTING_BRIDGE = `
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
 
+/** A site with a Public URL set, so the note about a missing one (#4214) isn't what a test about something else sees. */
+const withPublicUrl = (s: ProjectState): ProjectState => ({ ...s, site: { ...s.site, baseUrl: 'https://studio.example' } });
+
 async function bundle(quiet = false): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
@@ -819,7 +822,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
-  const quietProject = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
+  const quietProject = JSON.stringify(withPublicUrl(createStarterState('blank', 'Test Studio', false))).replace(/</g, '\\u003c');
   const history = JSON.stringify(
     Array.from({ length: 6 }, (_, i) => ({
       kind: 'source',
@@ -1385,7 +1388,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   it('reminds of open project tasks before the export, leading to the to-do list (#2315)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const state: ProjectState = {
-      ...blank,
+      ...withPublicUrl(blank),
       tasks: {
         schemaVersion: 1,
         items: [
@@ -1647,13 +1650,29 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByTestId('export-tasks-summary').count()).toBe(0);
   });
 
+  it('says before the files are exported what a missing Public URL leaves out, leading to the field (#4214)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    await open(1480, 920, { quiet: true, state: blank });
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/no usable Public URL/i);
+    await openChecks(page);
+    const note = page.getByTestId('export-public-url-note');
+    expect(await note.innerText()).toMatch(
+      /^No public site URL is set, so the export will leave out canonical links, social image URLs and the sitemap\./
+    );
+    expect(await note.getByRole('button').count()).toBe(1);
+    // A usable address shows nothing new.
+    await open(1480, 920, { quiet: true, state: withPublicUrl(blank) });
+    expect(await page.getByTestId('export-public-url-review').count()).toBe(0);
+    expect(await page.getByTestId('publish-checks').count()).toBe(0);
+  });
+
   it('puts what keeps visitors away in one box, and the rest of Project health on one line (#1288)', async () => {
     await open(1480, 920);
     // Export is in view as the dialog opens, before anything is scrolled.
     expect(await page.evaluate<number>(`document.querySelector('.modal-body').scrollTop`)).toBe(0);
     expect(await inReach()).toEqual([true, true]);
     const box = page.getByTestId('export-visitor-review');
-    expect(await page.locator('.export-review').count()).toBe(1);
+    expect(await page.locator('.export-review:not([data-testid="export-public-url-review"])').count()).toBe(1);
     expect(await page.locator('.modal').innerText()).not.toMatch(/won’t stop the export/);
     // The sample details are one line with one action, Before you publish folded (#2736); their own choices wait
     // behind it.
