@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ProjectState, RichText } from '@shared/types';
+import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ProjectState, PropSchema, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
@@ -15,6 +15,7 @@ import { applyOperations } from '@pipeline/apply';
 import { soImageReads } from '@generator/checks';
 import { contentFields, entryTarget, findContent, planReplace, type ContentMatch } from '@shared/find-content';
 import { ProjectSession } from '../../src/main/project/session';
+import { projectDesign } from './fixtures/packs';
 
 const HERO = 'A bright living room with oak furniture and linen curtains';
 const starter = (images = true) => createStarterState('business', 'Test Studio', images);
@@ -191,6 +192,43 @@ describe('finding alt text on pages', () => {
     const ms = findContent(s, 'front window');
     expect(ms.map((m) => [m.field.where, m.blocked ?? null])).toEqual([['Home', null]]);
     expect(ms[0].field.destination).toMatchObject({ kind: 'prop', nodeId: card.id, prop: 'items', field: 'image', control: 'alt' });
+  });
+
+  it('finds a design’s card’s own words for its empty picture while its linked page gives none', () => {
+    const s0 = starter();
+    const about = pageAt(s0, '/about/');
+    const design = projectDesign(s0, {
+      componentId: 'project.cards',
+      name: 'Cards',
+      properties: {
+        cards: {
+          type: 'list',
+          label: 'Cards',
+          itemLabel: 'Card',
+          fields: { pageLink: { type: 'link', label: 'Page' }, image: { type: 'image', label: 'Picture' } },
+          pageTeaser: { link: 'pageLink', image: 'image' },
+          default: []
+        } as PropSchema
+      },
+      parts: { root: { nodeId: 'root', label: 'Cards' } },
+      build: (b) => b.el('root', 'section', { name: 'Cards' }, [])
+    });
+    // Every card shows its picture, a placeholder named by its words while it has none.
+    design.tree!.nodes.each = { id: 'each', kind: 'repeat', list: { $prop: 'cards' }, children: ['pic'] } as GraphNode;
+    design.tree!.nodes.pic = { id: 'pic', kind: 'image', image: { $item: 'image' } } as GraphNode;
+    (design.tree!.nodes.root as { children: string[] }).children.push('each');
+    const placed = applyOperations(s0, [{ type: 'node.insert', owner: { kind: 'page', id: s0.site.homePageId }, definitionId: design.id }]);
+    const s = placed.state;
+    const node = s.pages[s.site.homePageId].nodes[placed.results[0].nodeId as string] as InstanceNode;
+    node.props.cards = [{ id: 'c1', pageLink: { type: 'page', target: about.id }, image: { assetId: null, alt: 'The kiln room card' } }];
+    const ms = findContent(s, 'kiln room card');
+    expect(ms.map((m) => [m.field.where, m.blocked ?? null])).toEqual([['Home', null]]);
+    expect(ms[0].field.destination).toMatchObject({ kind: 'prop', prop: 'cards', itemId: 'c1', field: 'image', control: 'alt' });
+    // Once the page has a sharing picture the card shows it, with the library's words for it, which are not the card's.
+    const pic = imageOf(s, 0);
+    s.assets.assets[pic].altSuggestion = 'The studio front window';
+    s.pages[about.id].seo = { ...s.pages[about.id].seo, socialImage: pic };
+    expect(findContent(s, 'front window')).toEqual([]);
   });
 
   it('leaves out an empty picture its markup shows only once one is chosen, and keeps one whose placeholder reads it', () => {

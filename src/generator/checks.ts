@@ -2697,11 +2697,12 @@ export function renderedContentKnown(
     };
   };
   /**
-   * Whether a page list's card shows its linked page's picture, having none of its own: its words are the library's
-   * for that picture, which an edit of the card would only pin to the card, the picture with them.
+   * Whether a page list's card shows its linked page's picture (`image`), having none of its own: its words are the
+   * library's for that picture, which an edit of the card would only pin to the card, the picture with them. A card
+   * whose page gives no picture shows its own, chosen or not.
    */
-  const inherited = (placementId: string, f: PlacementField | undefined): boolean =>
-    !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
+  const inherited = (placementId: string, f: PlacementField | undefined, image: ImageValue): boolean =>
+    !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
@@ -2744,7 +2745,7 @@ export function renderedContentKnown(
             // A list of posts shows its entries' pictures, and a layout its entry's: each is found with its entry.
             if (!image || fromRow(n.image, scope) || (!inDef && isBinding(n.image))) return;
             const { source, ...where } = from(n.image, 'image', scope, n.id, inDef);
-            if (source?.kind === 'prop' && inherited(reportId, source)) return;
+            if (source?.kind === 'prop' && inherited(reportId, source, image)) return;
             // Only a field that holds an image is the placement's picture: anything else a binding reads stays the design's.
             const placed = source?.kind !== 'prop' || fieldSchema(state, tree, reportId, source)?.type === 'image';
             push({
@@ -2983,7 +2984,7 @@ export function renderedContentKnown(
           const siteName = typeof props.siteName === 'string' ? props.siteName.trim() : '';
           if (which === 'shell.header' && path === 'logo' && siteName && (props.showSiteName !== false || !shown(props.logo, state)))
             return;
-          if (inherited(reportId, source)) return;
+          if (inherited(reportId, source, alt)) return;
           push({
             nodeId: reportId,
             kind: 'text',
