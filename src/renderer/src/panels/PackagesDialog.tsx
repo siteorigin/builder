@@ -464,6 +464,8 @@ export function PackagesDialog() {
   const asked = useRef(0);
   // Turned off here: nothing is asked again until the author allows it again, even when saving that failed.
   const turnedOff = useRef(false);
+  // Turning it off couldn't be saved: still on for the project, so the way to turn it off stays in reach.
+  const [stopUnsaved, setStopUnsaved] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
   const close = () => setState({ modal: null });
 
@@ -527,12 +529,15 @@ export function PackagesDialog() {
       setRegistryAllowed(false);
       stopLookups(opening);
     }
+    let saved = false;
     try {
       const r = await api.project.setPackageRegistryConsent(opening, allowed);
+      saved = r.ok && r.allowed === allowed;
       if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
     }
+    setStopUnsaved(!allowed && !saved);
     await load();
     // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.
     requestAnimationFrame(() => {
@@ -696,6 +701,14 @@ export function PackagesDialog() {
             )}
           </div>
         </div>
+        {stopUnsaved && !registryAllowed && list?.registryAllowed && (
+          <p className="packages-consent-off">
+            Looking packages up on npm is still on for this project, as saved. Nothing more is looked up here until you allow it again.{' '}
+            <button type="button" className="link-btn" onClick={() => void consent(false)}>
+              Stop looking packages up on npm
+            </button>
+          </p>
+        )}
         {registryAllowed && (
           <p className="packages-consent-off">
             Looking packages up on npm is on for this project: npm receives what you search for and the names of the packages shown.{' '}

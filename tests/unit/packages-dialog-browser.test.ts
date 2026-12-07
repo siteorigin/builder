@@ -416,8 +416,13 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await page.waitForTimeout(300);
     expect((await calls()).filter((c) => c[0] === 'details' && c[2] === 'zod')).toEqual([]);
     expect(await page.locator('.packages-details').getByText('Downloads').count()).toBe(0);
-    // Allowed again: the search box comes back empty.
+    // Still on as saved, so turning it off can be tried again from here; this time it saves.
     await page.evaluate('window.__consentFails = false');
+    await page.locator('.packages-consent-off', { hasText: 'still on for this project' }).waitFor();
+    await page.getByRole('button', { name: 'Stop looking packages up on npm' }).click();
+    await page.waitForFunction('window.__allowed === false');
+    await page.locator('.packages-consent-off', { hasText: 'still on' }).waitFor({ state: 'detached' });
+    // Allowed again: the search box comes back empty.
     await page.getByRole('button', { name: 'Add package' }).click();
     await page.getByRole('button', { name: 'Allow searching npm for this project' }).click();
     expect(await page.getByRole('searchbox', { name: 'Search npm' }).inputValue()).toBe('');
