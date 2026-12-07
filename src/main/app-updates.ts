@@ -10,7 +10,8 @@
  * be driven with a fake updater and fake timers in a test.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, constants, copyFileSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { constants } from 'node:fs';
+import { chmod, copyFile, mkdtemp, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
@@ -190,23 +191,21 @@ function watchStaging(native: NativeUpdater) {
  * the move (a copy, from another disk) fails. Here the new image is copied into a private folder beside the real file
  * (through any symlink to it) and renamed over it in one step, so a failure leaves the old one as it was. It keeps the
  * old file's name, so shortcuts and the AppImage's own .home and .config folders still find it, and its permissions,
- * runnable by its owner.
+ * runnable by its owner. Every step is asynchronous: the copy (100 MiB and more) runs on libuv's thread pool, so the
+ * editor window stays responsive while it is made.
  */
-export function replaceAppImage(image: string, downloaded: string): string {
+export async function replaceAppImage(image: string, downloaded: string): Promise<string> {
   if (!isAbsolute(image)) throw new Error(`The running AppImage is not at a full path: ${image}`);
-  const target = realpathSync(image);
-  const folder = mkdtempSync(join(dirname(target), '.siteorigin-update-'));
+  const target = await realpath(image);
+  const folder = await mkdtemp(join(dirname(target), '.siteorigin-update-'));
   try {
     const staged = join(folder, basename(target));
-    copyFileSync(downloaded, staged, constants.COPYFILE_EXCL);
-    chmodSync(staged, (statSync(target).mode & 0o777) | 0o100);
-    renameSync(staged, target);
+    await copyFile(downloaded, staged, constants.COPYFILE_EXCL);
+    await chmod(staged, ((await stat(target)).mode & 0o777) | 0o100);
+    await rename(staged, target);
   } finally {
-    try {
-      rmSync(folder, { recursive: true, force: true });
-    } catch {
-      // A leftover empty folder; the replacement (or the error that stopped it) is what counts.
-    }
+    // A leftover empty folder is all a failure here leaves; the replacement (or the error that stopped it) is what counts.
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined);
   }
   return target;
 }

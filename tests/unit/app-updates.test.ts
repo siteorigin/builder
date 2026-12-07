@@ -755,7 +755,7 @@ describe('replacing an AppImage (#3870)', () => {
     return dir;
   };
 
-  it('copies the new image beside the old one and renames it in under the old name, keeping its permissions', () => {
+  it('copies the new image beside the old one and renames it in under the old name, keeping its permissions', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
@@ -763,7 +763,11 @@ describe('replacing an AppImage (#3870)', () => {
       writeFileSync(old, 'old');
       chmodSync(old, 0o700);
       writeFileSync(downloaded, 'new');
-      const at = replaceAppImage(old, downloaded);
+      const replacing = replaceAppImage(old, downloaded);
+      // Off the main thread (#4294): nothing is copied or replaced before the call returns, so the window never freezes.
+      expect(readFileSync(old, 'utf8')).toBe('old');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
+      const at = await replacing;
       // Shortcuts to it, and its .home and .config folders, still find it.
       expect(at).toBe(realpathOf(old));
       expect(readFileSync(old, 'utf8')).toBe('new');
@@ -777,7 +781,7 @@ describe('replacing an AppImage (#3870)', () => {
     }
   });
 
-  it('makes a file only its owner could read runnable by its owner', () => {
+  it('makes a file only its owner could read runnable by its owner', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
@@ -785,14 +789,14 @@ describe('replacing an AppImage (#3870)', () => {
       writeFileSync(old, 'old');
       chmodSync(old, 0o640);
       writeFileSync(downloaded, 'new');
-      replaceAppImage(old, downloaded);
+      await replaceAppImage(old, downloaded);
       expect(statSync(old).mode & 0o777).toBe(0o740);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('replaces the real file behind a symlink, leaving the symlink to it', () => {
+  it('replaces the real file behind a symlink, leaving the symlink to it', async () => {
     const dir = folder();
     try {
       const real = join(dir, 'Apps', 'SiteOrigin.AppImage');
@@ -801,22 +805,40 @@ describe('replacing an AppImage (#3870)', () => {
       writeFileSync(real, 'old');
       symlinkSync(real, link);
       writeFileSync(downloaded, 'new');
-      expect(replaceAppImage(link, downloaded)).toBe(realpathOf(real));
+      expect(await replaceAppImage(link, downloaded)).toBe(realpathOf(real));
       expect(readFileSync(link, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('leaves the running image as it was when the new one cannot be copied in, or its path is not a full one', () => {
+  it('leaves the running image as it was when the new one cannot be copied in, or its path is not a full one', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
       writeFileSync(old, 'old');
-      expect(() => replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).toThrow(/ENOENT/);
+      await expect(replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).rejects.toThrow(/ENOENT/);
       expect(readFileSync(old, 'utf8')).toBe('old');
       expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
-      expect(() => replaceAppImage('Apps/x.AppImage', old)).toThrow(/full path/);
+      await expect(replaceAppImage('Apps/x.AppImage', old)).rejects.toThrow(/full path/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('removes the staged copy when it cannot be renamed into place', async () => {
+    const dir = folder();
+    try {
+      // A folder where the image should be: the copy is staged beside it, and the rename over it is refused.
+      const occupied = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      mkdirSync(occupied);
+      writeFileSync(join(occupied, 'kept'), 'kept');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(downloaded, 'new');
+      await expect(replaceAppImage(occupied, downloaded)).rejects.toThrow(/EISDIR|ENOTEMPTY|EEXIST/);
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+      expect(readdirSync(occupied)).toEqual(['kept']);
+      expect(readFileSync(downloaded, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
