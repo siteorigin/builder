@@ -955,7 +955,9 @@ const ENTRY_FIELDS = {
     .string()
     .nullable()
     .optional()
-    .describe("A library image's asset ID to share it with; null goes back to the featured image, else the site's sharing image."),
+    .describe(
+      "A library image's asset ID to share it with; null goes back to its card picture (its featured image, else a record's first filled image field), else the site's sharing image."
+    ),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),

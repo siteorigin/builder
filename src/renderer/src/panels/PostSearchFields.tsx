@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
 import { collectionLanguage } from '@shared/languages';
+import { cardPicture } from '@shared/entry-fields';
 import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import {
   ENTRY_STRUCTURED_TYPES,
@@ -84,24 +85,35 @@ export function PostSearchFields({
   const noun = entryNounLower(collection);
   const isImage = (id: string | null | undefined): id is string =>
     !!id && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image';
-  // What a shared link shows without a picture of the post's own: its featured image, else the site's sharing image.
-  const featured = isImage(entry.featuredImage);
+  // What a shared link shows without a picture of the post's own: its card picture (its featured image, or a record's
+  // photo in a field of its own, #4124), else the site's sharing image.
+  const card = cardPicture(state, collection, entry);
+  const featured = card.picture.assetId;
+  const fieldLabel = card.field ? collection.settings.fields?.[card.field]?.label?.trim() || card.field : '';
   const siteImage = isImage(state.site.socialImage);
   const picker: PictureStandIn = {
-    inherited: featured ? entry.featuredImage! : siteImage ? state.site.socialImage! : null,
-    from: featured ? `The ${noun}’s featured image.` : 'The site’s sharing image.',
+    inherited: featured ?? (siteImage ? state.site.socialImage! : null),
+    from: !featured ? 'The site’s sharing image.' : fieldLabel ? `The ${noun}’s ${fieldLabel}.` : `The ${noun}’s featured image.`,
     none: 'No sharing image',
-    back: featured ? 'Use the featured image' : siteImage ? 'Use the site’s image' : 'Remove image'
+    back: !featured
+      ? siteImage
+        ? 'Use the site’s image'
+        : 'Remove image'
+      : fieldLabel
+        ? `Use the ${fieldLabel}`
+        : 'Use the featured image'
   };
   const shownId = seo.socialImage || picker.inherited;
   const imageName = shownId && isImage(shownId) ? state.assets.assets[shownId].name : undefined;
   const imageNote = seo.socialImage
     ? `This ${noun}’s own choice for shared links.`
-    : featured
-      ? `This ${noun} has no sharing image of its own, so a shared link shows its featured image. Choose one to use a different image.`
-      : siteImage
-        ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
-        : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
+    : featured && fieldLabel
+      ? `This ${noun} has no sharing image or featured image of its own, so a shared link shows its ${fieldLabel}. Choose one to use a different image.`
+      : featured
+        ? `This ${noun} has no sharing image of its own, so a shared link shows its featured image. Choose one to use a different image.`
+        : siteImage
+          ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
+          : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
   const crop = useCropWarning(state, shownId);
   const subject = { kind: 'entry' as const, collectionId: collection.settings.id, entryId: entry.id };
   const withAi = !!ai && !textLocked;

@@ -12,13 +12,20 @@
  * here runs in the exported site: the rows are written into it when it is generated.
  */
 import type { Collection, EntryDoc, ImageValue, LinkValue, ListConnection, PropSchema, ProjectState, RichText } from './types';
-import { hasDetailPages } from './collections';
-import { entryChoiceProblem, entryFieldSchema, entryFieldSchemas, entryFieldValue, type EntryValueForm } from './entry-fields';
+import { collectionKind, hasDetailPages } from './collections';
+import { cardPicture, entryChoiceProblem, entryFieldSchema, entryFieldSchemas, entryFieldValue, type EntryValueForm } from './entry-fields';
 import { isRichBlock, richTextToPlain } from './richtext';
 import { normalizeCollectionQuery } from './collection-query';
 
 /** The row field that links to the entry's page. */
 export const ENTRY_LINK_FIELD = 'entryLink';
+
+/**
+ * The row field of the picture an entry's card shows (#4124): its featured image, else a record's first filled picture
+ * field (see cardPicture). Offered for records, whose photo is often a field of their own; read in any collection, as
+ * its featured image in one of articles, so a binding outlives a change of kind.
+ */
+export const CARD_IMAGE_FIELD = 'cardImage';
 
 /** The fields of one entry's page that no list reads. */
 const NEIGHBOUR_FIELDS: ReadonlySet<string> = new Set([
@@ -41,6 +48,12 @@ const ROW_FIELDS: Record<string, PropSchema> = {
     type: 'link',
     label: 'Link to its page',
     default: NO_LINK
+  },
+  [CARD_IMAGE_FIELD]: {
+    type: 'image',
+    label: 'Card picture',
+    description: 'Its featured image, else the first picture field it fills.',
+    default: EMPTY_IMAGE
   }
 };
 
@@ -57,11 +70,13 @@ export function rowFieldSchema(collection: Pick<Collection, 'settings'>, field: 
 export function rowFieldSchemas(collection: Pick<Collection, 'settings'>): Record<string, PropSchema> {
   const out: Record<string, PropSchema> = {};
   for (const [name, schema] of Object.entries(entryFieldSchemas(collection))) if (!NEIGHBOUR_FIELDS.has(name)) out[name] = schema;
-  // A record without a page of its own has nothing to link to, so the link is not offered.
-  const { [ENTRY_LINK_FIELD]: link, ...rest } = ROW_FIELDS;
+  // A record without a page of its own has nothing to link to, so the link is not offered; an article's card picture
+  // is its featured image, offered already.
+  const { [ENTRY_LINK_FIELD]: link, [CARD_IMAGE_FIELD]: card, ...rest } = ROW_FIELDS;
   return {
     ...out,
     ...rest,
+    ...(collectionKind(collection.settings) === 'structured' ? { [CARD_IMAGE_FIELD]: card } : {}),
     ...(hasDetailPages(collection.settings) ? { [ENTRY_LINK_FIELD]: link } : {})
   };
 }
@@ -80,6 +95,8 @@ export function rowFieldValue(
     case ENTRY_LINK_FIELD:
       // A record without a page of its own links nowhere: the item shows its words alone.
       return hasDetailPages(collection.settings) ? { type: 'entry', target: entry.id } : NO_LINK;
+    case CARD_IMAGE_FIELD:
+      return cardPicture(state, collection, entry).picture;
   }
   if (NEIGHBOUR_FIELDS.has(field)) return undefined;
   return entryFieldValue({ state, collection, entry, neighbours: {} }, field, form);

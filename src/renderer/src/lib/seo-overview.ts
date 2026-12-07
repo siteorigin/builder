@@ -39,8 +39,11 @@ import { ownSettings } from './seo-preview';
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
 export type SeoTextStatus = 'missing' | 'short' | 'long' | 'good';
 
-/** A document's sharing image: its own, its featured image (an entry), the site's, none, or one gone from the library. */
-export type SeoImageStatus = 'own' | 'featured' | 'site' | 'none' | 'gone';
+/**
+ * A document's sharing image: its own, its featured image (an entry), a record's picture field in its place, the
+ * site's, none, or one gone from the library.
+ */
+export type SeoImageStatus = 'own' | 'featured' | 'field' | 'site' | 'none' | 'gone';
 
 /** What the overview says of a document's title or description. */
 export interface SeoOverviewText {

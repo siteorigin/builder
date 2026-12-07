@@ -48,8 +48,11 @@ export interface SeoVisibility {
   llms: boolean;
 }
 
-/** Where a document's sharing image comes from: a page's own choice, an entry's featured image, the site's, or nowhere. */
-export type SeoImageSource = 'own' | 'featured' | 'site' | 'none';
+/**
+ * Where a document's sharing image comes from: a page's own choice, an entry's featured image, a record's picture field
+ * in its place (its card picture, #4124), the site's, or nowhere.
+ */
+export type SeoImageSource = 'own' | 'featured' | 'field' | 'site' | 'none';
 
 /**
  * Where a document's description comes from: words written for it (a page's or entry's own, a collection's or term's

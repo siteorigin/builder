@@ -50,7 +50,7 @@ import type {
   ReferenceFieldSchema,
   RichText
 } from './types';
-import { collectionHasBody, hasDetailPages, isSyncedCollection } from './collections';
+import { collectionHasBody, collectionKind, hasDetailPages, isSyncedCollection } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatCalendarDate, isCalendarDate } from './dates';
 import { collectionLanguage } from './languages';
@@ -367,6 +367,28 @@ export function featuredPicture(
     alt: typeof entry.featuredImageAlt === 'string' ? entry.featuredImageAlt.trim() : '',
     ...(entry.featuredImageDecorative === true ? { decorative: true } : {})
   });
+}
+
+/**
+ * The picture an entry's card shows and a shared link to its page shows (#4124): its featured image, else, in a
+ * collection of records, the first of the collection's picture fields, in its order, that the entry itself filled with
+ * a picture the library has (a field's default is the same on every entry, so no card's own). `field` names the field
+ * it came from; none when it is the featured image, or there is none. A record's photo in a field of its own then
+ * pictures its card without being chosen a second time; an article's picture fields are its text's, never its card's.
+ */
+export function cardPicture(
+  state: Pick<ProjectState, 'assets'>,
+  collection: Pick<Collection, 'settings'>,
+  entry: Pick<EntryDoc, 'featuredImage' | 'featuredImageAlt' | 'featuredImageDecorative' | 'values'>
+): { picture: ImageValue; field?: string } {
+  const featured = featuredPicture(state, entry);
+  if (featured.assetId || collectionKind(collection.settings) !== 'structured') return { picture: featured };
+  for (const [name, f] of Object.entries(collection.settings?.fields ?? {})) {
+    if (!f || typeof f !== 'object' || f.type !== 'image') continue;
+    const picture = storedPicture(state, own(entry.values, name));
+    if (picture.assetId) return { picture, field: name };
+  }
+  return { picture: featured };
 }
 
 const entryLink = (e: EntryDoc | undefined): LinkValue => (e ? { type: 'entry', target: e.id } : { type: 'none', target: '' });

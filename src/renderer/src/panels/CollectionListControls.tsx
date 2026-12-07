@@ -126,10 +126,11 @@ export function QueryControls({
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const fields = collection ? rowFieldSchemas(collection) : {};
   // A reference's linked form is what a rich text shows: the reference itself filters and sorts.
-  // A list field's rows are no value to filter or sort by.
+  // A list field's rows are no value to filter or sort by, nor is a card's picture, worked out from several fields.
   const readable = Object.entries(fields).filter(
     ([f]) =>
       f !== 'entryLink' &&
+      f !== 'cardImage' &&
       !isLinkedForm(f) &&
       !(
         f.startsWith('field.') &&
@@ -658,11 +659,12 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
     const fits = Object.entries(fields).filter(
       ([, s]) => !fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target)))
     );
-    // A field named like the item field first ("role" from field.role), then a title or picture for a name or a portrait.
+    // A field named like the item field first ("role" from field.role), then a title or picture for a name or a portrait:
+    // a record's card picture, which falls back to its own picture field, else the featured image.
     return (
       fits.find(([f]) => f === `field.${name}` || f === name)?.[0] ??
       (target.type === 'image'
-        ? fits.find(([f]) => f === 'featuredImage')?.[0]
+        ? (fits.find(([f]) => f === 'cardImage') ?? fits.find(([f]) => f === 'featuredImage'))?.[0]
         : target.type === 'link'
           ? fits.find(([f]) => f === 'entryLink')?.[0]
           : target.required || name === schema.titleField

@@ -393,6 +393,12 @@ export function CollectionSchemaDialog({
               ? 'Each entry fills these in, in this order. A saved field keeps its kind: to change it, remove the field and add another.'
               : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}
           </p>
+          {/* The built-in picture is not among these fields, so where cards get theirs is said here (#4124). */}
+          <p className="cs-note" data-card-picture-note="">
+            {draft.kind === 'structured'
+              ? `A record’s card picture is its Featured image, chosen under Cards and lists in its form, else the first Image field filled in on that record${draft.detail ? ', and its shared links use it unless it has a sharing image of its own' : ''}. One Image field is enough for a record’s photo.`
+              : `An article’s card picture is its Featured image, chosen in its details${draft.detail ? ', and its shared links use it unless it has a sharing image of its own' : ''}: it needs no Image field.`}
+          </p>
           {draft.fields.length > 0 && (
             // One head over the rows' columns, as a choice's options have, instead of the same words on every row.
             <div className="cs-fields-head" aria-hidden="true">

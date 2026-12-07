@@ -131,6 +131,52 @@ describe('createSeoResolver', () => {
     expect(post(damaged).visibility.website).toBe(false);
   });
 
+  it('shares a record with the picture its cards show: its featured image, else its first filled picture field (#4124)', () => {
+    const { state } = seoSite();
+    const s = run(
+      state,
+      {
+        type: 'collection.create',
+        collectionId: 'spaces',
+        kind: 'structured',
+        singularName: 'Space',
+        route: '/spaces/',
+        pages: { detail: true, archive: false },
+        fields: { plan: { type: 'image', label: 'Floor plan' }, photo: { type: 'image', label: 'Photo' } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'spaces',
+        entryId: 'en_loft',
+        title: 'The Loft',
+        slug: 'loft',
+        draft: false,
+        publishedAt: '2026-03-01',
+        values: { photo: { assetId: 'img_bowls', alt: 'The loft at dusk' } }
+      }
+    );
+    const loft = post(s, 'en_loft', 'spaces');
+    expect(loft).toMatchObject({ imageId: 'img_bowls', imageSource: 'field', imageAlt: 'The loft at dusk' });
+    expect(loft.imageUrl).toContain('img_bowls');
+    expect(generateEntry(s, 'spaces', 'en_loft')).toContain(`<meta property="og:image" content={${JSON.stringify(loft.imageUrl)}} />`);
+    // Its featured image comes first, and a sharing image of its own before that.
+    const featured = run(s, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', featuredImage: 'img_texture' });
+    expect(post(featured, 'en_loft', 'spaces')).toMatchObject({ imageId: 'img_texture', imageSource: 'featured' });
+    const own = run(featured, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', socialImage: 'img_icon' });
+    expect(post(own, 'en_loft', 'spaces')).toMatchObject({ imageId: 'img_icon', imageSource: 'own' });
+    // A picture the library no longer has is passed over for the site's.
+    const gone = copy(s);
+    delete gone.assets.assets.img_bowls;
+    expect(post(gone, 'en_loft', 'spaces')).toMatchObject({ imageId: 'img_share', imageSource: 'site' });
+    // An article's picture fields are not its card's, so not what its link is shared with.
+    const article = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', fields: { logo: { type: 'image', label: 'Sponsor logo' } } },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', values: { logo: { assetId: 'img_bowls', alt: 'Logo' } } }
+    );
+    expect(post(article)).toMatchObject({ imageId: 'img_share', imageSource: 'site' });
+  });
+
   it('describes an entry as its generated page does', () => {
     const { state } = seoSite();
     const meta = post(state);
