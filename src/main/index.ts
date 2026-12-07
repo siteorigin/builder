@@ -1619,8 +1619,13 @@ function registerIpc() {
   };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
-    const o = opts as { folder?: unknown; dropped?: unknown } | null | undefined;
-    return controller.open(dir ?? undefined, { folder: o?.folder === true, replaces: replacing(opts), dropped: o?.dropped === true });
+    const o = opts as { folder?: unknown; dropped?: unknown; recent?: unknown } | null | undefined;
+    return controller.open(dir ?? undefined, {
+      folder: o?.folder === true,
+      replaces: replacing(opts),
+      dropped: o?.dropped === true,
+      recent: o?.recent === true
+    });
   });
   // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
   handle('projects:chooseWordPress', () => controller.chooseWordPress());

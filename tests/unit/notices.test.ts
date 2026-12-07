@@ -575,6 +575,7 @@ describe('Help > Third-Party Notices', () => {
           { projectOpen: open, developer: false },
           {
             command: () => undefined,
+            openRecent: () => undefined,
             history: () => () => undefined,
             view: () => () => undefined,
             pastePlain: () => undefined,

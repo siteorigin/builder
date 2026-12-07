@@ -267,7 +267,13 @@ const recentsListeners = new Set<() => void>();
 function recentsChanged() {
   if (!cache || cache.recents === notifiedRecents) return;
   notifiedRecents = cache.recents;
-  for (const listener of [...recentsListeners]) listener();
+  for (const listener of [...recentsListeners])
+    try {
+      listener();
+    } catch (e) {
+      // A listener's failure is its own: the save went ahead, and the other listeners still hear.
+      console.warn('A recent projects listener failed:', e);
+    }
 }
 
 /**
@@ -638,10 +644,15 @@ export async function recentChoices(): Promise<RecentChoice[]> {
       dir: r.dir,
       name: r.name,
       ...(r.pinned === true ? { pinned: true } : {}),
-      missing: await listedMissing(r.dir)
+      // A folder on a share that has stopped answering is offered as there: one silent share never holds up the menus.
+      // Opening it then says what it finds.
+      missing: await Promise.race([listedMissing(r.dir), new Promise<boolean>((done) => setTimeout(done, MENU_CHECK_MS, false).unref?.())])
     }))
   );
 }
+
+/** How long the menus wait to hear whether a listed folder is still there. */
+const MENU_CHECK_MS = 1500;
 
 export async function recents(): Promise<RecentProject[]> {
   const s = await loadSettings();

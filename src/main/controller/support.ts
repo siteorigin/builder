@@ -53,8 +53,8 @@ export type OpenResult = {
   damaged?: DamagedProject;
   wordpress?: WordPressStart;
   website?: WebsiteStart;
-  /** The folder asked for by name holds no project any more (projectNotFound): a recent entry's folder was moved,
-   *  renamed or deleted since it was listed. */
+  /** Asked for from Open Recent (`recent`), the listed folder holds no project any more: it was moved, renamed or
+   *  deleted since it was listed, and nothing was opened or said (#4146). */
   missing?: true;
 };
 

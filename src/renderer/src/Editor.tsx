@@ -936,16 +936,23 @@ export function Editor() {
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
-    const sayDamaged = damagedReply(askedIn, (d) => openProject(d));
+    // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any.
+    const still = opts?.replaces === undefined ? undefined : { replaces: opts.replaces };
+    const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
     let findInstead: (() => void) | null = null;
     void api.projects
-      .open(dir, opts?.folder || opts?.replaces ? { folder: opts.folder, replaces: opts.replaces } : undefined)
+      .open(
+        dir,
+        opts?.folder || opts?.replaces !== undefined || opts?.recent
+          ? { folder: opts.folder, replaces: opts.replaces, recent: opts.recent }
+          : undefined
+      )
       .then(
         (r) => {
           if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
-          else if (!r.ok && r.missing && opts?.recent && dir !== undefined) {
-            endEditingHold();
-            // Once this open has ended, and only while this project is still the one shown.
+          else if (!r.ok && r.missing && dir !== undefined) {
+            // Answered before anything was asked of this project (no save, no question), so it holds nothing to let go.
+            // Looked for once this open has ended, and only while this project is still the one shown.
             findInstead = () => {
               if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn)
                 openProject(undefined, { folder: true, replaces: dir });
@@ -961,7 +968,7 @@ export function Editor() {
               r.nearby,
               (d) => {
                 if (showsRemote()) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
-                else if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn) openProject(d);
+                else if (!getState().leaving && getState().snapshot?.workspaceKey === askedIn) openProject(d, still);
               },
               askedIn
             );

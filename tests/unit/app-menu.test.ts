@@ -264,7 +264,7 @@ describe('the application menu (#810)', () => {
   it('lists Welcome’s projects in File → Open Recent, in its order, each opening its own folder (#4146)', () => {
     // Welcome's order: the newest alone, then the pinned, then the rest; two projects named alike say where each is.
     const recents = recentMenuEntries([
-      { dir: '/Users/ana/Sites/bloom', name: 'Bloom & Co', missing: false },
+      { dir: '/Users/ana/Sites/bloom', name: 'Bloom & Co & Sons', missing: false },
       { dir: '/Users/ana/Sites/old', name: 'Old site', missing: false },
       { dir: '/Users/ana/Sites/studio', name: 'Studio', pinned: true, missing: false },
       { dir: '/Users/ana/Work/studio', name: 'Studio', missing: true }
@@ -277,16 +277,17 @@ describe('the application menu (#810)', () => {
       const parent = file.find((i) => i.id === 'open-recent')!;
       expect(parent, p).toMatchObject({ label: 'Open Recent', enabled: true });
       const items = parent.submenu as MenuItemConstructorOptions[];
-      // An "&" off macOS would mark an access key: it is doubled so it shows as it is.
+      // An "&" would mark an access key (macOS drops it): each is doubled so it shows as it is.
       expect(
         items.map((i) => i.label),
         p
-      ).toEqual([p === 'darwin' ? 'Bloom & Co' : 'Bloom && Co', 'Studio (~/Sites/studio)', 'Old site', 'Studio (~/Work/studio)']);
+      ).toEqual(['Bloom && Co && Sons', 'Studio (~/Sites/studio)', 'Old site', 'Studio (~/Work/studio)']);
       // The open project, and one whose folder has gone, are shown but not offered. No Clear Recent.
       expect(items.map((i) => i.enabled)).toEqual([true, true, false, false]);
       expect(items.some((i) => /clear/i.test(i.label ?? ''))).toBe(false);
+      click(items[0]);
       click(items[1]);
-      expect(a.openRecent).toHaveBeenCalledWith('/Users/ana/Sites/studio');
+      expect(a.openRecent.mock.calls).toEqual([['/Users/ana/Sites/bloom'], ['/Users/ana/Sites/studio']]);
       expect(a.command).not.toHaveBeenCalled();
     }
   });
@@ -303,6 +304,9 @@ describe('the application menu (#810)', () => {
       expect(menuCommandsOffered({ projectOpen: true, recentsListed: true })['open-recent']).toBe(true);
       expect(menuCommandsOffered({ projectOpen: true, recentsListed: true, remoteActive: true })['open-recent']).toBe(false);
     }
+    // With no project open, a missing project is still not offered.
+    const welcome = recentMenuItems('linux', recentMenuEntries([{ dir: '/sites/gone', name: 'Gone', missing: true }]), null, actions());
+    expect(welcome.map((i) => i.enabled)).toEqual([false]);
     // The Dock menu's items are the same, by the same ids, so the in-place update reaches both.
     const a = actions();
     const dock = recentMenuItems('darwin', recents, null, a);

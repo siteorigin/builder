@@ -3363,7 +3363,7 @@ export interface BuilderApi {
      */
     open(
       dir?: string,
-      opts?: { folder?: boolean; replaces?: string; dropped?: boolean }
+      opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
     ): Promise<{
       ok: boolean;
       message?: string;
@@ -3372,7 +3372,8 @@ export interface BuilderApi {
       damaged?: DamagedProject;
       wordpress?: WordPressStart;
       website?: WebsiteStart;
-      /** `dir` holds no project any more: moved, renamed or deleted since it was listed. */
+      /** With `recent` (Open Recent, #4146), `dir` holds no project any more: nothing was opened or said, and the screen
+       *  looks for it with Find folder… (#217). */
       missing?: true;
     }>;
     /**

@@ -1425,7 +1425,7 @@ export class ProjectLifecycle {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean } = {}): Promise<OpenResult> {
     return timed(
       'controller.open',
       () => this.openNow(dirArg, opts),
@@ -1433,7 +1433,13 @@ export class ProjectLifecycle {
     )();
   }
 
-  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
+  private async openNow(
+    dirArg: string | undefined,
+    opts: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
+  ): Promise<OpenResult> {
+    // Chosen from Open Recent (#4146): a listed folder that no longer holds a project (moved, renamed, deleted, or a file
+    // now where it was) is not opened, nor read as a ZIP file; the screen looks for it as Find folder… does (#217).
+    if (opts.recent && dirArg !== undefined && !existsSync(join(dirArg, MANIFEST_FILE))) return { ok: false, missing: true };
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1489,7 +1495,7 @@ export class ProjectLifecycle {
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
       // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
       if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
-      return { ok: false, message: projectNotFound(dir), missing: true };
+      return { ok: false, message: projectNotFound(dir) };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never
     // carried over from the linked name: that link could since have been pointed at a different folder.

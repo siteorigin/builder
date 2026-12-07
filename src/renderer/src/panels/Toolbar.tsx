@@ -203,6 +203,8 @@ export function Toolbar() {
   const appMenuRows = useRef<MenuItem[]>([]);
   // The recent projects the App menu offers (#4146), read again each time it opens, so Pin, Remove and renames show.
   const [recentChoices, setRecentChoices] = useState<RecentChoice[]>([]);
+  // Counts readings, so an older reply never takes the place of a newer one.
+  const recentReads = useRef(0);
   const projectRows = useRef<MenuItem[]>([]);
   const pageRows = useRef<MenuItem[]>([]);
   const moreRows = useRef<MenuItem[]>([]);
@@ -916,11 +918,13 @@ export function Toolbar() {
             onClick={(e) => {
               menu.openAt(e.currentTarget, () => appMenuRows.current, 'App');
               // A guest in another computer's live session is offered none of this computer's projects.
-              if (!remoteShell)
-                void api.projects.recentChoices().then(
-                  (list) => setRecentChoices(list),
+              if (!remoteShell) {
+                const read = ++recentReads.current;
+                void Promise.resolve(api.projects.recentChoices()).then(
+                  (list) => read === recentReads.current && Array.isArray(list) && setRecentChoices(list),
                   () => undefined
                 );
+              }
             }}
           >
             {/* Addo on the button's own face, 2px clear of its edge. */}

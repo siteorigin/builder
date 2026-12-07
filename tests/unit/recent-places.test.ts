@@ -129,8 +129,8 @@ describe('the recent projects File → Open Recent and the App menu offer (#4146
   it('orders them as Welcome does: the newest alone, then the pinned, then the rest', () => {
     expect(welcomeOrder(list).map((r) => r.name)).toEqual(['Newest', 'Pinned', 'Studio', 'Studio', 'Old']);
     // A pinned project that is also the newest leads once.
-    const pinnedNewest = [recent('/p', 'P', false, true), recent('/q', 'Q'), recent('/r', 'R', false, true)];
-    expect(welcomeOrder(pinnedNewest).map((r) => r.name)).toEqual(['P', 'R', 'Q']);
+    const pinnedNewest = [recent('/p', 'P', false, true), recent('/q', 'Q'), recent('/r', 'R', false, true), recent('/s', 'S', false, true)];
+    expect(welcomeOrder(pinnedNewest).map((r) => r.name)).toEqual(['P', 'R', 'S', 'Q']);
     expect(welcomeOrder([])).toEqual([]);
   });
 
@@ -149,5 +149,6 @@ describe('the recent projects File → Open Recent and the App menu offer (#4146
       'Pinned',
       'Studio (/Users/bo/Sites/a)'
     ]);
+    expect(recentMenuEntries(list, { limit: 4 })).toHaveLength(4);
   });
 });

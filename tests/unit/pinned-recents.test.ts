@@ -306,11 +306,18 @@ describe('the menus that list the recent projects (#4146)', () => {
     expect(heard).toBe(4);
   });
 
-  it('list a project whose folder has gone as missing, with nothing a card alone reads', async () => {
+  it('list a project whose folder has gone, or no longer holds it, as missing, with nothing a card alone reads', async () => {
     const a = site('alpha');
+    const b = site('beta');
     await settings.addRecent(a, 'Alpha', 'pa');
+    await settings.addRecent(b, 'Beta', 'pb');
     await settings.pinRecent(a, true);
     rmSync(a, { recursive: true, force: true });
-    expect(await settings.recentChoices()).toEqual([{ dir: a, name: 'Alpha', pinned: true, missing: true }]);
+    // The folder is still there, without its project.
+    rmSync(join(b, 'siteorigin.project.json'));
+    expect(await settings.recentChoices()).toEqual([
+      { dir: b, name: 'Beta', missing: true },
+      { dir: a, name: 'Alpha', pinned: true, missing: true }
+    ]);
   });
 });

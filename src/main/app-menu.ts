@@ -194,7 +194,8 @@ export function offersDeveloperItems({
 
 /**
  * File → Open Recent's items, one per listed project (the Dock menu offers the same on macOS). An item names its
- * project in words Electron shows as they are: an "&" off macOS would otherwise mark the next letter as its access key.
+ * project in words Electron shows as they are: an "&" would otherwise mark the next letter as an access key (and macOS
+ * would drop it).
  */
 export function recentMenuItems(
   platform: NodeJS.Platform,
@@ -204,7 +205,7 @@ export function recentMenuItems(
 ): MenuItemConstructorOptions[] {
   return recents.map((r, i) => ({
     id: `open-recent:${i}`,
-    label: platform === 'darwin' ? r.label : r.label.replace(/&/g, '&&'),
+    label: r.label.replace(/&/g, '&&'),
     enabled: !r.missing && r.dir !== currentDir,
     click: () => actions.openRecent(r.dir)
   }));

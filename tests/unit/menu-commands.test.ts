@@ -52,6 +52,9 @@ describe('File menu commands', () => {
     router.ready(w);
     expect(sent.map((c) => c.dir)).toEqual(['/sites/second', '/sites/second']);
     router.received(2);
+    // Received: a screen ready again is not offered it once more.
+    router.ready(w);
+    expect(sent).toHaveLength(2);
     router.run('open-project');
     // Any other command carries no project.
     expect(sent[2]).toEqual({ cmd: 'open-project', id: 3 });

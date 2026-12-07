@@ -442,7 +442,7 @@ export const IPC = {
   'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str)),
   'projects:cancelCreate': ch('projects.cancelCreate'),
   'projects:websiteTools': ch('projects.websiteTools'),
-  'projects:open': ch('projects.open', opt(str), opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool) }))),
+  'projects:open': ch('projects.open', opt(str), opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool) }))),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
   'projects:discardWordPressStart': ch('projects.discardWordPressStart', str),
