@@ -3,7 +3,9 @@ import { LIVE_CLOSE_CODES, type LiveCloseCode } from '../../src/shared/live/clos
 import { newNonce, verifyHostChallenge } from '../../src/shared/live/crypto';
 import { checkGuestExpiry, checkSessionExpiry, isExpired, sessionExpiresAt, type ExpiryProblem } from '../../src/shared/live/expiry';
 import {
+  CURSOR_BACKLOG_BYTES,
   LIVE_PROTOCOL_VERSION,
+  MAX_CURSOR_BYTES,
   MAX_GUESTS,
   MAX_PREVIEW_HEADERS,
   MAX_PREVIEW_REQUESTS_IN_FLIGHT,
@@ -85,6 +87,15 @@ const PRESENCE_PER_SECOND = 10;
  */
 const SPOTLIGHT_BURST = 3;
 const SPOTLIGHT_PER_SECOND = 2;
+/**
+ * How many cursor positions a guest may send in a burst, and how many a second after that (#4645). A guest sends one
+ * every CURSOR_INTERVAL_MS at most (20 a second), so a well-behaved one never runs dry; what comes faster is dropped,
+ * and the next position says it again. A pointer leaving the canvas (a null) is never counted: it is passed on unless
+ * the last one passed on from that guest was a null too (cursorCleared), so it always gets through, and no more often
+ * than positions do. What the relay keeps of it may be lost as the room sleeps: a null then gets through once more.
+ */
+const CURSOR_BURST = 10;
+const CURSOR_PER_SECOND = 25;
 const OPEN = 1;
 
 /** Why a whole session ends, and what each kind of socket is told. */
@@ -97,6 +108,13 @@ type Ending = keyof typeof ENDINGS;
 
 /** Whether a socket has too much queued to take more of a guest's traffic (MAX_QUEUED_BYTES). */
 const backedUp = (ws: WebSocket) => ws.bufferedAmount > MAX_QUEUED_BYTES;
+/**
+ * Whether a socket takes a pointer: a position only while little is queued (CURSOR_BACKLOG_BYTES), so positions never
+ * crowd out an edit's answer or a roster; a pointer leaving whenever it takes a guest's traffic at all.
+ */
+const takesCursor = (ws: WebSocket, cursor: unknown) => (cursor ? ws.bufferedAmount <= CURSOR_BACKLOG_BYTES : !backedUp(ws));
+/** Whether a pointer's position is larger than the relay passes on (MAX_CURSOR_BYTES). */
+const oversizedCursor = (cursor: unknown) => cursor !== null && utf8Length(JSON.stringify(cursor)) > MAX_CURSOR_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');
 const frameErrorCode = (error: FrameError): ProtocolErrorCode =>
   error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME';
@@ -122,6 +140,10 @@ export class SessionRoom extends DurableObject<Env> {
   private readonly presenceBudget = new Map<string, { tokens: number; at: number }>();
   /** Each guest's spotlight budget (SPOTLIGHT_BURST), kept as the presence budget is. */
   private readonly spotlightBudget = new Map<string, { tokens: number; at: number }>();
+  /** Each guest's budget for pointer positions (CURSOR_BURST), kept as the presence budget is. */
+  private readonly cursorBudget = new Map<string, { tokens: number; at: number }>();
+  /** The guests whose pointer was last passed on as leaving, so a repeat says nothing new and is dropped. */
+  private readonly cursorCleared = new Set<string>();
   /** The alarm as last set, or undefined when unknown (after waking, once it has fired, or after a failed write). */
   private alarmAt: number | null | undefined = undefined;
   /** The latest write of the alarm, so the alarm handler can wait for it and fail (to be retried) if it failed. */
@@ -589,6 +611,13 @@ export class SessionRoom extends DurableObject<Env> {
           this.send(guestWs, 'relay-to-guest', { type: 'presence:changed', participant: { kind: 'host' }, presence: frame.presence });
         return;
       }
+      case 'cursor:update': {
+        // The host's pointer, to everyone let in: like its presence, a guest following it sees where it is.
+        if (oversizedCursor(frame.cursor)) return;
+        const changed = { type: 'cursor:changed', participant: { kind: 'host' }, cursor: frame.cursor } as const;
+        for (const guestWs of this.admittedSockets()) if (takesCursor(guestWs, frame.cursor)) this.send(guestWs, 'relay-to-guest', changed);
+        return;
+      }
       case 'activity:edit': {
         // Only the other collaborators are told who is editing what: a viewer is shown none of it, and the editor knows.
         const editor = room.guests.find((g) => g.guestId === frame.guestId);
@@ -702,6 +731,25 @@ export class SessionRoom extends DurableObject<Env> {
         const host = this.hostSocket();
         if (host && !backedUp(host))
           this.send(host, 'relay-to-host', { type: 'spotlight:pointed', guestId: guest.guestId, spotlight: frame.spotlight });
+        return;
+      }
+      case 'cursor:update': {
+        // Collaborators show the others their pointer, as they show where they are (#4645). One that has just stopped
+        // being one may still have moves on their way: they are dropped quietly, never answered at the pointer's pace.
+        if (guest.status !== 'admitted' || guest.role !== 'collaborator') return;
+        if (frame.cursor) {
+          if (!this.spend(this.cursorBudget, guest.guestId, CURSOR_BURST, CURSOR_PER_SECOND)) return;
+          // Well formed but larger than any pointer needs: refused (at most at the budget's pace), the room left as it is.
+          if (oversizedCursor(frame.cursor))
+            return this.refuse(ws, 'relay-to-guest', 'INVALID_FRAME', `A pointer is at most ${MAX_CURSOR_BYTES} bytes.`, false);
+          this.cursorCleared.delete(guest.guestId);
+        } else if (this.cursorCleared.has(guest.guestId)) return;
+        else this.cursorCleared.add(guest.guestId);
+        const changed = { type: 'cursor:changed', participant: { kind: 'guest', guestId: guest.guestId }, cursor: frame.cursor } as const;
+        const host = this.hostSocket();
+        if (host && takesCursor(host, frame.cursor)) this.send(host, 'relay-to-host', changed);
+        for (const target of this.admittedSockets())
+          if (target !== ws && takesCursor(target, frame.cursor)) this.send(target, 'relay-to-guest', changed);
         return;
       }
       case 'rpc:request': {
@@ -951,6 +999,8 @@ export class SessionRoom extends DurableObject<Env> {
     this.changed();
     this.presenceBudget.delete(guest.guestId);
     this.spotlightBudget.delete(guest.guestId);
+    this.cursorBudget.delete(guest.guestId);
+    this.cursorCleared.delete(guest.guestId);
     this.tunnel.abortGuest(guest.guestId);
     const ws = guest.connectionId ? this.socket(guest.connectionId) : null;
     if (!ws) return;

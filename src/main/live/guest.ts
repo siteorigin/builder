@@ -14,12 +14,21 @@ import type {
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
-import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
+import {
+  CURSOR_BACKLOG_BYTES,
+  CURSOR_IDLE_MS,
+  CURSOR_INTERVAL_MS,
+  LIVE_PROTOCOL_VERSION,
+  MAX_CURSOR_BYTES,
+  type GuestRole
+} from '@shared/live/limits';
 import {
   encodeFrame,
   normalizeDisplayName,
   parseFrame,
   readHistoryUndone,
+  utf8Length,
+  type Cursor,
   type Frame,
   type FrameOf,
   type GuestToRelay,
@@ -85,6 +94,8 @@ export interface LiveGuestTimings {
   busyRetryMs: number;
   /** How long another collaborator's edit shows it as editing (#768). */
   activityMs: number;
+  /** How long the host's or another collaborator's pointer stays shown once it stops moving (#4645). */
+  cursorMs: number;
   /**
    * How long a change sent in parts (#3888) may take to arrive whole, from its first part: one that does not is given
    * up, and the project asked for again. A request answered in parts has its call's deadline instead.
@@ -101,6 +112,7 @@ export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
   presenceMs: 150,
   busyRetryMs: 1_000,
   activityMs: 3_000,
+  cursorMs: CURSOR_IDLE_MS,
   partsMs: 30_000
 };
 
@@ -131,6 +143,8 @@ const ENDING_CLOSE_WAIT_MS = 1_000;
 const BEHIND_RETRY_MAX_MS = 30_000;
 /** Numbers each edit shown, so the editor tells a new one from one it already shows. */
 let activitySeq = 0;
+/** The host's pointer among the others' (Join.cursors): never a guest ID, which has no colon. */
+const HOST_CURSOR = ':host';
 /** The code the guest closes a connection it gives up on with (one of the codes a client may send). */
 const ABANDONED = 4000;
 
@@ -206,7 +220,18 @@ interface Join {
   presentedTo: Set<string>;
   /** Each other collaborator's latest edit (#768), until it is no longer shown, and the one timer that takes them off. */
   activity: Map<string, LiveActivity & { until: number }>;
+  /**
+   * Where the host's pointer is and each other collaborator's (#4645, the host's keyed HOST_CURSOR), until it has stood
+   * still for `cursorMs`: taken off by the activity timer too.
+   */
+  cursors: Map<string, { cursor: Cursor; until: number }>;
   activityTimer: ReturnType<typeof setTimeout> | null;
+  /**
+   * When the editor was last told where everyone is (performance.now()), and the telling a pointer's move waits for:
+   * the moves of every pointer together reach it at most every CURSOR_INTERVAL_MS, however many there are.
+   */
+  presenceAt: number;
+  cursorsTimer: ReturnType<typeof setTimeout> | null;
   /** The host's project as last received, and the snapshot being asked for. */
   latest: LiveProjectSnapshot | null;
   /**
@@ -443,6 +468,9 @@ export class LiveGuestManager {
       presenceTimer: null,
       presentedTo: new Set(),
       activity: new Map(),
+      cursors: new Map(),
+      presenceAt: -Infinity,
+      cursorsTimer: null,
       activityTimer: null,
       latest: null,
       opened: false,
@@ -600,6 +628,12 @@ export class LiveGuestManager {
         join.hostConnected = frame.connected;
         // The host answers nothing asked of the connection it lost: what was waiting is answered now, not at its deadline.
         if (gone || replaced) this.failCalls(join, 'The host’s connection to the live session dropped.');
+        // Its pointer goes with it (a connection that replaced its old one too), and shows again only once it moves on
+        // the connection it is on now.
+        if ((!frame.connected || replaced) && join.cursors.delete(HOST_CURSOR)) {
+          this.publishPresence(join);
+          this.armActivity(join);
+        }
         // Whatever the host changed while it was away reaches the editor now.
         if ((back || replaced) && join.phase === 'admitted') {
           void this.fetchSnapshot(join);
@@ -629,9 +663,12 @@ export class LiveGuestManager {
         // longer shown anywhere.
         const shown = (id: string) => join.participants.some((p) => p.guestId === id && p.role === 'collaborator' && p.connected);
         let dropped = false;
-        for (const marks of [join.guestPresence, join.activity])
-          for (const id of [...marks.keys()]) if (!shown(id)) dropped = marks.delete(id) || dropped;
-        if (dropped) this.publishPresence(join);
+        for (const marks of [join.guestPresence, join.activity, join.cursors])
+          for (const id of [...marks.keys()]) if (id !== HOST_CURSOR && !shown(id)) dropped = marks.delete(id) || dropped;
+        if (dropped) {
+          this.publishPresence(join);
+          this.armActivity(join);
+        }
         // Someone who has just arrived, or come back, has heard nothing of where this app is: told once, as it is now.
         const others = join.participants.filter((p) => p.guestId !== join.guestId && p.connected).map((p) => p.guestId);
         if (others.some((id) => !join.presentedTo.has(id))) {
@@ -685,6 +722,21 @@ export class LiveGuestManager {
         if (frame.participant.kind === 'host') join.hostPresence = frame.presence;
         else if (frame.participant.guestId !== join.guestId) join.guestPresence.set(frame.participant.guestId, frame.presence);
         return this.publishPresence(join);
+      }
+      case 'cursor:changed': {
+        // The host's pointer while it is connected, and each other collaborator's while the roster lists it connected.
+        const key = frame.participant.kind === 'host' ? HOST_CURSOR : frame.participant.guestId;
+        const from = frame.participant.kind === 'guest' ? join.participants.find((p) => p.guestId === key) : null;
+        if (
+          frame.participant.kind === 'host' ? !join.hostConnected : key === join.guestId || from?.role !== 'collaborator' || !from.connected
+        )
+          return;
+        if (frame.cursor) join.cursors.set(key, { cursor: frame.cursor, until: performance.now() + this.timings.cursorMs });
+        else if (!join.cursors.delete(key)) return;
+        // A pointer leaving is shown at once; a move, with every other made meanwhile, once its turn comes.
+        if (frame.cursor) this.publishCursors(join);
+        else this.publishPresence(join);
+        return this.armActivity(join);
       }
       case 'activity:edited': {
         // Another collaborator's edit, shown for a moment while the roster lists them connected.
@@ -1361,6 +1413,22 @@ export class LiveGuestManager {
     }, this.timings.presenceMs);
   }
 
+  /**
+   * Where this app's pointer is on its canvas (#4645), or null when it left it, for the others: sent at once while a
+   * collaborator whose socket is open, and never kept or sent again, since the next move says where it is. False when it
+   * was not sent.
+   */
+  cursor(joinId: unknown, cursor: unknown): boolean {
+    const join = this.current;
+    if (!join || join.joinId !== joinId || join.ended || join.phase !== 'admitted' || join.role !== 'collaborator') return false;
+    // A position is not queued behind a backlog (CURSOR_BACKLOG_BYTES); a pointer leaving always is.
+    if (cursor !== null && (join.socket?.bufferedAmount ?? 0) > CURSOR_BACKLOG_BYTES) return false;
+    // Nor one larger than the relay passes on (anything not a pointer at all is refused as the frame is checked).
+    if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
+    // Checked as the relay will read it: nothing it would refuse is sent.
+    return this.sendFrame(join, { type: 'cursor:update', cursor } as GuestToRelay);
+  }
+
   /** A viewer shares nothing: what it last said stops being sent. */
   private clearOwnPresence(join: Join): void {
     if (join.presenceTimer) clearTimeout(join.presenceTimer);
@@ -1368,22 +1436,40 @@ export class LiveGuestManager {
     join.presenceSent = null;
   }
 
+  /** Tell the editor where the pointers are now, or once CURSOR_INTERVAL_MS has passed since it was last told. */
+  private publishCursors(join: Join): void {
+    if (join.cursorsTimer) return;
+    const wait = join.presenceAt + CURSOR_INTERVAL_MS - performance.now();
+    if (wait <= 0) return this.publishPresence(join);
+    join.cursorsTimer = setTimeout(() => {
+      join.cursorsTimer = null;
+      if (!join.ended) this.publishPresence(join);
+    }, wait);
+  }
+
   private publishPresence(join: Join): void {
     if (this.current !== join) return;
+    // Everything as it is now, every pointer's last move included.
+    if (join.cursorsTimer) clearTimeout(join.cursorsTimer);
+    join.cursorsTimer = null;
+    join.presenceAt = performance.now();
     const activity = Object.fromEntries([...join.activity].map(([guestId, { until: _until, ...shown }]) => [guestId, shown]));
+    const cursors = [...join.cursors].filter(([key]) => key !== HOST_CURSOR).map(([guestId, { cursor }]) => [guestId, cursor] as const);
     this.ctx.emit('remote:presence', {
       joinId: join.joinId,
       host: join.hostPresence,
       guests: Object.fromEntries(join.guestPresence),
-      activity
+      activity,
+      hostCursor: join.cursors.get(HOST_CURSOR)?.cursor ?? null,
+      cursors: Object.fromEntries(cursors)
     });
   }
 
-  /** Take edits off once their time is up: one timer, for the soonest. */
+  /** Take edits and pointers off once their time is up: one timer, for the soonest. */
   private armActivity(join: Join): void {
     if (join.activityTimer) clearTimeout(join.activityTimer);
     join.activityTimer = null;
-    const due = Math.min(...[...join.activity.values()].map((a) => a.until));
+    const due = Math.min(...[...join.activity.values(), ...join.cursors.values()].map((a) => a.until));
     if (!Number.isFinite(due)) return;
     join.activityTimer = setTimeout(
       () => {
@@ -1391,7 +1477,8 @@ export class LiveGuestManager {
         if (join.ended) return;
         const now = performance.now();
         let changed = false;
-        for (const [id, a] of join.activity) if (a.until <= now) changed = join.activity.delete(id) || changed;
+        for (const marks of [join.activity, join.cursors] as Array<Map<string, { until: number }>>)
+          for (const [id, a] of marks) if (a.until <= now) changed = marks.delete(id) || changed;
         if (changed) this.publishPresence(join);
         this.armActivity(join);
       },
@@ -1505,6 +1592,12 @@ export class LiveGuestManager {
       join.reconnecting = true;
       join.lostSince = now;
       this.failCalls(join, 'The connection to the live session dropped.');
+      // Away from the relay, no pointer is heard moving or leaving: none shows again until it moves once this app is back.
+      if (join.cursors.size) {
+        join.cursors.clear();
+        this.publishPresence(join);
+        this.armActivity(join);
+      }
     }
     if (now - (join.lostSince ?? now) > this.timings.reconnectForMs) return this.end(join, 'lost');
     if (this.endIfExpired(join)) return;
@@ -1535,9 +1628,24 @@ export class LiveGuestManager {
     if (join.ended) return;
     join.ended = true;
     this.closeSocket(join);
-    for (const timer of [join.retryTimer, join.presenceTimer, join.busyTimer, join.endingTimer, join.activityTimer, join.notesTimer])
+    for (const timer of [
+      join.retryTimer,
+      join.presenceTimer,
+      join.busyTimer,
+      join.endingTimer,
+      join.activityTimer,
+      join.notesTimer,
+      join.cursorsTimer
+    ])
       if (timer) clearTimeout(timer);
-    join.retryTimer = join.presenceTimer = join.busyTimer = join.endingTimer = join.activityTimer = join.notesTimer = null;
+    join.retryTimer =
+      join.presenceTimer =
+      join.busyTimer =
+      join.endingTimer =
+      join.activityTimer =
+      join.notesTimer =
+      join.cursorsTimer =
+        null;
     this.failCalls(join, reason === 'left' ? 'You left the live session.' : message);
     join.preview.abort?.abort();
     join.preview.queued = null;
@@ -1584,5 +1692,14 @@ export class LiveGuestManager {
 
   private publish(): void {
     this.ctx.emit('remote:state', this.state);
+  }
+}
+
+/** The UTF-8 bytes of a pointer's JSON, as the relay measures it; 0 for what JSON cannot carry (checked as a frame). */
+function cursorBytes(cursor: unknown): number {
+  try {
+    return utf8Length(JSON.stringify(cursor) ?? '');
+  } catch {
+    return 0;
   }
 }

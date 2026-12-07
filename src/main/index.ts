@@ -1342,7 +1342,7 @@ function handle(channel: string, fn: (...args: never[]) => unknown, { anytime = 
 }
 
 /** The requests made so often that tracing each would crowd out the steps around them. */
-const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'menu:popup']);
+const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup']);
 let ipcAsked = 0;
 
 /** The window's pages and frames in the trace: their loads, failures, console output and crashes. */
@@ -1646,6 +1646,7 @@ function registerIpc() {
   handle('live:setGuestNotes', (run: unknown, allowed: unknown) => controller.live.setGuestNotes(run, allowed));
   handle('live:extend', (run: unknown, expiresAt: unknown) => controller.live.extend(run, expiresAt));
   handle('live:presence', (run: unknown, presence: unknown) => controller.live.setPresence(run, presence));
+  handle('live:cursor', (run: unknown, cursor: unknown) => controller.live.setCursor(run, cursor));
   handle('live:setAi', (run: unknown, guestId: unknown, grant: unknown) => controller.live.setAi(run, guestId, grant));
   handle('live:state', () => controller.live.state);
   // This app as a guest in another computer's live session (#766). Joining needs no project open here; each call
@@ -1663,6 +1664,7 @@ function registerIpc() {
   handle('remote:snapshot', (joinId: unknown, fresh?: unknown) => controller.remote.snapshot(joinId, fresh === true));
   handle('remote:apply', (joinId: unknown, batch: unknown) => controller.remote.apply(joinId, batch));
   handle('remote:presence', (joinId: unknown, presence: unknown) => controller.remote.presence(joinId, presence));
+  handle('remote:cursor', (joinId: unknown, cursor: unknown) => controller.remote.cursor(joinId, cursor));
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
   // A guest's own AI features off (#3385) send nothing to the host's AI either.
   // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).

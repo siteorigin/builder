@@ -35,7 +35,7 @@ function pointBox(point) {
   const height = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
   return { x: point.x * width - scrollX, y: point.y * height - scrollY, width: 0, height: 0 };
 }
-/** The marks a `track` names, as far as they are well formed: at most 32, each keyed, an element or a point. */
+/** The marks a `track` names, as far as they are well formed: at most 40 (the others' outlines and pointers), each keyed, an element or a point. */
 export function marksOf(list) {
   if (!Array.isArray(list)) return [];
   const share = (n) => typeof n === 'number' && n >= 0 && n <= 1;
@@ -46,7 +46,7 @@ export function marksOf(list) {
       const point = m.point && share(m.point.x) && share(m.point.y) ? { x: m.point.x, y: m.point.y } : null;
       return desc || point ? [{ key: m.key, desc, point }] : [];
     })
-    .slice(0, 32);
+    .slice(0, 40);
 }
 export const sameMarks = (a, b) =>
   a.length === b.length &&

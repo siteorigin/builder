@@ -46,6 +46,8 @@ export const bridge = {
    * the selection, and reported with it as `marks`: one box each, for those that show.
    */
   trackedMarks: [],
+  /** Whether the editor wants the pointer reported for the others in a live session (#4645, cursor.js). */
+  cursorOn: false,
   /** The innermost element under the pointer, as last reported to the editor. */
   pointerAt: null,
   /** The element `pointerAt` describes. */

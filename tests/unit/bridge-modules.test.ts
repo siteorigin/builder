@@ -30,6 +30,7 @@ const STARTUP = [
   'installKeepInView',
   'installScrollTo',
   'installEditMode',
+  'installCursor',
   'installForms',
   'installTextFocus',
   'installToolbar',

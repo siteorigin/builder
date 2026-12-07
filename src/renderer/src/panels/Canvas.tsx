@@ -62,7 +62,7 @@ import { layerLists } from '../lib/layer-rows';
 import { selectionToolbarStop } from '../lib/selection-focus';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '@shared/bridge';
-import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
+import { descOrNull, selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
@@ -98,8 +98,20 @@ import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
-import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
+import {
+  cursorsNow,
+  marksAnnouncement,
+  marksNow,
+  LivePeerCursors,
+  PeerMarks,
+  SpotlightPrompts,
+  trackedCursors,
+  trackedMarks,
+  useCanvasMarks
+} from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
+import { sharedSelection } from '../lib/live-session';
+import { cursorLeft, cursorPlace, followCursorPlace, shareCursor, sharesCursor } from '../lib/live-cursor';
 import {
   definitionPick,
   descOf,
@@ -108,6 +120,7 @@ import {
   itemStep,
   needsStudio,
   placementsOn,
+  refFromDesc,
   refLabel,
   resolveRef,
   selectionFromChain,
@@ -1721,8 +1734,71 @@ export function Canvas() {
     syncTypedText,
     viewNow,
     visit,
-    visitorAt
+    visitorAt,
+    shareCursorAt
   });
+
+  /**
+   * The page reported where the pointer is (#4645): told to the others in the live session as a place on the page the
+   * canvas shows, and on the element there the editor names under it, when the others can be shown it; or, when the
+   * pointer left the page, or the frame shows another place than the editor's, taken off their canvases.
+   */
+  function shareCursorAt(p: Record<string, unknown>) {
+    const s = getState();
+    const st = s.snapshot?.state;
+    const place = cursorPlace(s);
+    // Only from a page the editor knows the frame is on, with no other on its way: a move still reported from the page
+    // being left is never shown on the next.
+    const onPlace = frameAt.current !== null && !nav.current.request && marksOnFrame();
+    if (!st || p.gone === true || place === null || !onPlace) return shareCursor(null);
+    const share = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null);
+    const page = p.page as { x?: unknown; y?: unknown } | null;
+    const px = share(page?.x);
+    const py = share(page?.y);
+    // A report the page could not have made (no point on it, or no time it was made) is not passed on.
+    if (px === null || py === null || typeof p.at !== 'number' || !Number.isFinite(p.at)) return;
+    const t = p.target as { desc?: unknown; x?: unknown; y?: unknown } | null;
+    const desc = t ? descOrNull(t.desc) : null;
+    let ref: ElementRef | null = null;
+    try {
+      ref = desc ? sharedSelection(refFromDesc(st, desc), presenceOf(s).pageId) : null;
+    } catch {
+      ref = null;
+    }
+    const tx = share(t?.x);
+    const ty = share(t?.y);
+    shareCursor(
+      { previewPath: place, page: { x: px, y: py }, target: ref && tx !== null && ty !== null ? { ref, x: tx, y: ty } : null },
+      p.at
+    );
+  }
+
+  // A move of the pointer this window sees outside the frame is off the page, whose moves it never sees (#4645): the
+  // others stop being shown this app's pointer, even when the page cannot tell it has gone (a frame of another process
+  // may not hear it). Over the frame (the editor's own controls drawn on it, a drag) it is still on the page.
+  // Taken off the others' canvases when the canvas leaves its place, and when it goes altogether.
+  useEffect(() => {
+    const unfollow = followCursorPlace();
+    return () => {
+      shareCursor(null);
+      unfollow();
+    };
+  }, []);
+
+  useEffect(() => {
+    const off = (e: PointerEvent) => {
+      // Over the canvas (not a panel), within the part of the frame's box its scroller shows.
+      const f = frameRef.current?.getBoundingClientRect();
+      const v = scrollRef.current?.getBoundingClientRect();
+      const overCanvas = e.target instanceof Element && e.target.closest('.canvas') !== null;
+      const inside = (r: DOMRect | undefined) =>
+        !r || (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom);
+      if (f && overCanvas && inside(f) && inside(v)) return;
+      cursorLeft(performance.timeOrigin + e.timeStamp);
+    };
+    window.addEventListener('pointermove', off, true);
+    return () => window.removeEventListener('pointermove', off, true);
+  }, []);
 
   /**
    * While a post is previewed, the address the frame is now on, for the toolbar and the Inspector to name (lib/posts
@@ -1870,8 +1946,11 @@ export function Canvas() {
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
       marks: [
         ...(s.framedPart ? [{ key: framedKey(s.framedPart), desc: descFor(s.framedPart), point: null }] : []),
-        ...trackedMarks(st, marksNow(s).marks)
+        ...trackedMarks(st, marksNow(s).marks),
+        ...trackedCursors(st, cursorsNow(s))
       ],
+      // Whether the page reports the pointer, for the others in a live session to see (#4645).
+      cursor: sharesCursor(s),
       ...(perfOn ? { timed: true } : {})
     });
   }
@@ -1954,6 +2033,33 @@ export function Canvas() {
         // Its name went away under the pointer, which fires no pointer leave.
         overTag.current = false;
       }
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        if (live && readyNow.current) syncTrackNow.current();
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, []);
+
+  // The others' pointers move many times a second (#4645): the page is asked to measure them again whenever one moves,
+  // and told whether to report this app's own pointer, without the canvas being drawn again (PeerCursors draws them).
+  useEffect(() => {
+    const keyOf = (s: ReturnType<typeof getState>) => {
+      const cursors = cursorsNow(s);
+      return `${sharesCursor(s)}|${cursors.length ? JSON.stringify(cursors.map((c) => [c.key, c.page])) : ''}`;
+    };
+    let was = keyOf(getState());
+    let live = true;
+    let queued = false;
+    const off = useStore.subscribe((s) => {
+      const now = keyOf(s);
+      if (now === was) return;
+      was = now;
       if (queued) return;
       queued = true;
       queueMicrotask(() => {
@@ -4445,6 +4551,7 @@ export function Canvas() {
               {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
+              {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has

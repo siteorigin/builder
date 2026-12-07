@@ -102,6 +102,25 @@ export const MAX_SELECTION_DEPTH = 16;
 /** The viewport widths a presence update may report, in CSS pixels. */
 export const MIN_VIEWPORT_WIDTH = 200;
 export const MAX_VIEWPORT_WIDTH = 8192;
+/**
+ * Collaborator cursors (#4645): the least time between two positions a participant sends (the latest move waits for
+ * the next turn, never dropped), how long a reader keeps showing a pointer that has stopped moving, and how many
+ * pointers a canvas shows at once.
+ */
+export const CURSOR_INTERVAL_MS = 50;
+export const CURSOR_IDLE_MS = 15_000;
+export const MAX_CURSORS_SHOWN = 8;
+/**
+ * A socket with more than this queued is sent no pointer position, by its sender or by the relay: a position is
+ * worth nothing late, the next says it again, and what is queued (edits, a pointer leaving) is not held up behind
+ * them. A pointer leaving is always sent.
+ */
+export const CURSOR_BACKLOG_BYTES = 64 * 1024;
+/**
+ * The most a pointer's position may take as the relay passes it on (UTF-8 bytes of its JSON): a well-formed one takes
+ * far less (live-messages.test.ts), so one this large is refused, without ending the sender's connection.
+ */
+export const MAX_CURSOR_BYTES = 8 * 1024;
 /** A human-readable message carried by an error or a status, shown to a person. */
 export const MAX_MESSAGE_LENGTH = 500;
 

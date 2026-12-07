@@ -1,5 +1,6 @@
 import type { LiveActivity, LivePresence, LiveSpotlight, RemotePresence } from '@shared/api';
-import type { Presence } from '@shared/live/messages';
+import type { Cursor, Presence } from '@shared/live/messages';
+import { MAX_CURSORS_SHOWN } from '@shared/live/limits';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { State } from '../store';
 import { liveFor, liveRun, previewPathOf, sameRun } from './live-session';
@@ -31,6 +32,8 @@ export interface Peer {
   activity: LiveActivity | null;
   /** Where it last pointed while it is shown; only the host is shown guests' spotlights. */
   spotlight: LiveSpotlight | null;
+  /** Where its pointer is on its canvas while it moves (#4645); the host and collaborators only. */
+  cursor: Cursor | null;
 }
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | null => (map && Object.hasOwn(map, key) ? map[key] : null);
@@ -55,7 +58,17 @@ export function livePeers(s: Pick<State, 'live' | 'livePresence' | 'remote' | 'r
     const others = remote.participants.filter((p) => p.guestId !== remote.guestId && p.connected && p.role === 'collaborator');
     return [
       ...(remote.hostConnected
-        ? [{ key: 'host', who: 'Host', color: 'host' as const, presence: at?.host ?? null, activity: null, spotlight: null }]
+        ? [
+            {
+              key: 'host',
+              who: 'Host',
+              color: 'host' as const,
+              presence: at?.host ?? null,
+              activity: null,
+              spotlight: null,
+              cursor: at?.hostCursor ?? null
+            }
+          ]
         : []),
       ...others.map((p): Peer => ({
         key: p.guestId,
@@ -63,7 +76,8 @@ export function livePeers(s: Pick<State, 'live' | 'livePresence' | 'remote' | 'r
         color: p.colorSlot,
         presence: own(at?.guests, p.guestId),
         activity: own(at?.activity, p.guestId),
-        spotlight: null
+        spotlight: null,
+        cursor: own(at?.cursors, p.guestId)
       }))
     ];
   }
@@ -80,7 +94,8 @@ export function livePeers(s: Pick<State, 'live' | 'livePresence' | 'remote' | 'r
         color: p.colorSlot,
         presence: collaborator ? own(at.guests, p.guestId) : null,
         activity: collaborator ? own(at.activity, p.guestId) : null,
-        spotlight: own(at.spotlights, p.guestId)
+        spotlight: own(at.spotlights, p.guestId),
+        cursor: collaborator ? own(at.cursors, p.guestId) : null
       }
     ];
   });
@@ -232,6 +247,59 @@ export function canvasMarks(state: ProjectState, here: Here, peers: Peer[]): { m
     }
   }
   return { marks, away };
+}
+
+/**
+ * Someone else's pointer on the canvas (#4645): placed on what it is anchored to, as the page this canvas shows lays
+ * that out at its own width, so it lands on the same spot of it whatever width either side shows the page at.
+ */
+export interface CursorMark {
+  /** What the page measures for it: new whenever it is anchored to another element, so no box of the last is used. */
+  key: string;
+  peer: string;
+  who: string;
+  color: PeerColor;
+  /** The element it is on, when this project has it on the page shown; null to place it by `page` alone. */
+  ref: ElementRef | null;
+  /** Where on that element, as shares of its box. */
+  at: { x: number; y: number } | null;
+  /** Where on the page, as shares of its whole width and height: where it goes when the element shows nowhere here. */
+  page: { x: number; y: number };
+}
+
+/**
+ * The others' pointers on the place the canvas shows, at most MAX_CURSORS_SHOWN: each one moving on the same page (its
+ * query aside), anchored to its element where this project has that element on the page or its header or footer.
+ * One on another page is not shown at all: it says nothing about this one.
+ */
+export function canvasCursors(state: ProjectState, here: Here, peers: Peer[]): CursorMark[] {
+  if (here.previewPath === null) return [];
+  const marks: CursorMark[] = [];
+  for (const peer of peers) {
+    const cursor = peer.cursor;
+    if (!cursor || pathOf(cursor.previewPath) !== pathOf(here.previewPath)) continue;
+    const target = cursor.target && outlinable(state, cursor.target.ref, here.pageId) ? cursor.target : null;
+    marks.push({
+      key: `cur:${peer.key}:${target ? refKey(target.ref) : ''}`,
+      peer: peer.key,
+      who: peer.who,
+      color: peer.color,
+      ref: target?.ref ?? null,
+      at: target ? { x: target.x, y: target.y } : null,
+      page: cursor.page
+    });
+    if (marks.length >= MAX_CURSORS_SHOWN) break;
+  }
+  return marks;
+}
+
+/**
+ * Where a pointer goes, in the page's own pixels, from the box the page measured for it: a point within an element's
+ * box, or (a box of no size, the page's point measured where the element shows nowhere) that point itself.
+ */
+export function cursorPoint(mark: Pick<CursorMark, 'at'>, box: { x: number; y: number; width: number; height: number }) {
+  if (!mark.at || (!box.width && !box.height)) return { x: box.x, y: box.y };
+  return { x: box.x + mark.at.x * box.width, y: box.y + mark.at.y * box.height };
 }
 
 /** The CSS color a participant is shown in. */

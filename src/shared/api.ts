@@ -123,7 +123,7 @@ import type { ServiceCheck } from './siteorigin-ai';
 import type { EarlierSummary } from './earlier-summary';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
-import type { ElementTarget, Participant, Presence, Spotlight } from './live/messages';
+import type { Cursor, ElementTarget, Participant, Presence, Spotlight } from './live/messages';
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
@@ -2917,6 +2917,8 @@ export interface LivePresence extends LiveRun {
   guests: Record<string, Presence>;
   spotlights: Record<string, LiveSpotlight>;
   activity: Record<string, LiveActivity>;
+  /** Where each collaborator's pointer is on its canvas (#4645), while it is moving or has stopped for under CURSOR_IDLE_MS. */
+  cursors: Record<string, Cursor>;
 }
 
 /** A guest asking to join, sent once when it starts waiting (`live:request`). */
@@ -3011,6 +3013,9 @@ export interface RemotePresence {
   host: Presence | null;
   guests: Record<string, Presence>;
   activity: Record<string, LiveActivity>;
+  /** Where the host's pointer is on its canvas (#4645), and each other collaborator's, as LivePresence's `cursors`. */
+  hostCursor: Cursor | null;
+  cursors: Record<string, Cursor>;
 }
 
 export type RemoteJoinResult = { ok: true; state: RemoteState } | { ok: false; message: string };
@@ -4386,6 +4391,11 @@ export interface BuilderApi {
     /** Where the host is in the editor (its page and preview width), for guests following it. The latest is kept and resent. */
     presence(run: LiveRun, presence: Presence): Promise<LiveCommandResult>;
     /**
+     * Where the host's pointer is on its canvas (#4645), or null when it left it, for guests to see: sent at once while
+     * the room is held, and never kept or sent again. False when it was not sent.
+     */
+    cursor(run: LiveRun, cursor: Cursor | null): Promise<boolean>;
+    /**
      * Let a collaborator ask this computer's AI to edit (#769), or stop letting it, with a limit on its requests (null:
      * none). Its requests run here, with this computer's provider; turning it off stops the one it has running.
      */
@@ -4412,6 +4422,8 @@ export interface BuilderApi {
     apply(joinId: string, batch: LiveEditBatch): Promise<LiveApplyResult>;
     /** Where this app is in the editor, for the others: shared while a collaborator. False when it could not be. */
     presence(joinId: string, presence: Presence): Promise<boolean>;
+    /** Where this app's pointer is on its canvas (#4645), or null: sent at once while a collaborator, never kept. */
+    cursor(joinId: string, cursor: Cursor | null): Promise<boolean>;
     /** This app's requests to the host's AI in the join named (#769); null when not admitted. */
     ai(joinId: string): Promise<RemoteAi | null>;
     /** Ask the host's AI to edit the page or selection named, when the host allows it. Runs on the host's computer. */

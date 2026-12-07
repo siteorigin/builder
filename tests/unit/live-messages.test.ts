@@ -16,6 +16,7 @@ import { toBase64Url } from '@shared/live/crypto';
 import { canCall } from '@shared/live/roles';
 import {
   GUEST_FRAME_HEADROOM_BYTES,
+  MAX_CURSOR_BYTES,
   MAX_FRAME_BYTES,
   MAX_HOST_GRACE_MS,
   PREVIEW_CHUNK_BYTES,
@@ -41,6 +42,7 @@ const rpcError = { code: 'PERMISSION_DENIED', message: 'A viewer cannot edit.', 
 /** One valid frame of every type, in every direction it travels. */
 const target = { owner: { kind: 'page' as const, id: 'pg_home' }, instancePath: ['n_card'], nodeId: 'n_title', itemPath: ['it_1'] };
 const spotlight = { previewPath: '/about/?ref=nav', target, x: 0.25, y: 1 };
+const cursor = { previewPath: '/about/?ref=nav', page: { x: 0.5, y: 0.125 }, target: { ref: target, x: 0, y: 1 } };
 const VALID: { [D in Direction]: FrameOf<D>[] } = {
   'host-to-relay': [
     { type: 'room:create', version: 3, publicKey, duration: '2h', projectName: 'Acme Bakery' },
@@ -78,7 +80,10 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'presence:update', presence },
     { type: 'presence:update', presence: { pageId: null, viewportWidth: 390, selection: null, previewPath: null } },
     { type: 'activity:edit', guestId, target },
-    { type: 'activity:edit', guestId, target: null }
+    { type: 'activity:edit', guestId, target: null },
+    { type: 'cursor:update', cursor },
+    { type: 'cursor:update', cursor: { previewPath: '/', page: { x: 1, y: 0 }, target: null } },
+    { type: 'cursor:update', cursor: null }
   ],
   'relay-to-host': [
     { type: 'room:ready', version: 3, roomId, startedAt: T, expiresAt: T + 2 * HOUR, locked: false, hostGraceMs: 120_000, now: T },
@@ -118,6 +123,8 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'presence:changed', participant: { kind: 'guest', guestId }, presence },
     { type: 'spotlight:pointed', guestId, spotlight },
     { type: 'spotlight:pointed', guestId, spotlight: { previewPath: '/', target: null, x: 0, y: 0 } },
+    { type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor },
+    { type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor: null },
     { type: 'protocol:error', code: 'ROOM_FULL', message: 'The room is full.' },
     { type: 'protocol:error', code: 'INVALID_FRAME', message: 'Bad frame.', requestId }
   ],
@@ -127,7 +134,9 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'guest:leave' },
     { type: 'rpc:request', requestId, method: 'project.snapshot', args: [] },
     { type: 'presence:update', presence },
-    { type: 'spotlight:point', spotlight }
+    { type: 'spotlight:point', spotlight },
+    { type: 'cursor:update', cursor },
+    { type: 'cursor:update', cursor: null }
   ],
   'relay-to-guest': [
     { type: 'guest:status', status: 'pending', guestId, resumeToken: 'rsm_0123456789abcdefghijk' },
@@ -184,6 +193,8 @@ const VALID: { [D in Direction]: FrameOf<D>[] } = {
     { type: 'rpc:event', event: 'project:changed', payload: { revision: 5 } },
     { type: 'presence:changed', participant: { kind: 'host' }, presence },
     { type: 'activity:edited', guestId, target },
+    { type: 'cursor:changed', participant: { kind: 'host' }, cursor },
+    { type: 'cursor:changed', participant: { kind: 'guest', guestId }, cursor: null },
     { type: 'protocol:error', code: 'TOO_LARGE', message: 'Frames are at most 786432 bytes.' }
   ]
 };
@@ -427,6 +438,63 @@ describe('refused frames', () => {
     expect(refused('relay-to-guest', { type: 'spotlight:pointed', guestId, spotlight })).toMatchObject({ code: 'UNKNOWN_TYPE' });
     expect(refused('guest-to-relay', { type: 'activity:edit', guestId, target })).toMatchObject({ code: 'UNKNOWN_TYPE' });
     expect(refused('relay-to-host', { type: 'activity:edited', guestId, target })).toMatchObject({ code: 'UNKNOWN_TYPE' });
+  });
+
+  it('carry a cursor only as finite shares of 0 to 1, within bounds, and never in the sender’s own name (#4645)', () => {
+    const move = (over: Record<string, unknown>) => ({ type: 'cursor:update', cursor: { ...cursor, ...over } });
+    const on = (over: Record<string, unknown>) => move({ target: { ...cursor.target, ...over } });
+    for (const x of [-0.01, 1.01, '0.5', null, 1e309, -1e309])
+      expect(refused('guest-to-relay', move({ page: { x, y: 0 } })), String(x)).toMatchObject({ code: 'INVALID', path: 'cursor.page.x' });
+    expect(refused('host-to-relay', move({ page: { x: 0, y: 2 } }))).toMatchObject({ code: 'INVALID', path: 'cursor.page.y' });
+    expect(refused('guest-to-relay', on({ x: 1.5 }))).toMatchObject({ code: 'INVALID', path: 'cursor.target.x' });
+    expect(refused('guest-to-relay', on({ y: -0.5 }))).toMatchObject({ code: 'INVALID', path: 'cursor.target.y' });
+    // JSON has no Infinity or NaN: a number too large for a double reads as Infinity, and is refused, not clamped.
+    expect(parseFrame('guest-to-relay', json(move({})).replace('"x":0.5', '"x":1e309'))).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID', path: 'cursor.page.x' }
+    });
+    for (const previewPath of ['', 'about/', '//other.test/', '/a b/', null])
+      expect(refused('guest-to-relay', move({ previewPath })), String(previewPath)).toMatchObject({
+        code: 'INVALID',
+        path: 'cursor.previewPath'
+      });
+    // Oversized: an ID longer than any the editor makes, or a path deeper, is refused as malformed (never as too large,
+    // which would close the sender's socket).
+    expect(refused('guest-to-relay', on({ ref: { ...target, nodeId: 'n'.repeat(129) } }))).toMatchObject({
+      code: 'INVALID',
+      path: 'cursor.target.ref.nodeId'
+    });
+    expect(refused('guest-to-relay', on({ ref: { ...target, itemPath: Array(17).fill('i') } }))).toMatchObject({
+      code: 'INVALID',
+      path: 'cursor.target.ref.itemPath'
+    });
+    expect(refused('guest-to-relay', move({ trail: [] }))).toMatchObject({ code: 'INVALID' });
+    expect(refused('guest-to-relay', on({ desc: { ctx: 'p' } }))).toMatchObject({ code: 'INVALID' });
+    expect(refused('guest-to-relay', { type: 'cursor:update' })).toMatchObject({ code: 'INVALID', path: 'cursor' });
+    // The largest cursor the contract takes with IDs and a path as the editor makes them (plain ASCII) is a few KiB,
+    // under what the relay passes on (MAX_CURSOR_BYTES): only IDs made of characters JSON escapes go past it.
+    const id = 'n'.repeat(128);
+    const ids = Array(16).fill(id);
+    const largest = {
+      type: 'cursor:update',
+      cursor: {
+        previewPath: '/' + 'a'.repeat(2047),
+        page: { x: 0.123456789, y: 0.987654321 },
+        target: {
+          ref: { owner: { kind: 'page', id }, instancePath: ids, nodeId: id, partId: id, itemPath: ids, slot: id },
+          x: 0.123456789,
+          y: 0.987654321
+        }
+      }
+    };
+    expect(parseFrame('guest-to-relay', json(largest))).toMatchObject({ ok: true });
+    expect(utf8Length(JSON.stringify(largest.cursor))).toBeLessThan(MAX_CURSOR_BYTES);
+    // A guest never names whose pointer it is; the relay does.
+    expect(refused('guest-to-relay', { type: 'cursor:update', guestId, cursor })).toMatchObject({ code: 'INVALID' });
+    expect(refused('guest-to-relay', { type: 'cursor:changed', participant: { kind: 'host' }, cursor })).toMatchObject({
+      code: 'UNKNOWN_TYPE'
+    });
+    expect(refused('relay-to-host', { type: 'cursor:update', cursor })).toMatchObject({ code: 'UNKNOWN_TYPE' });
   });
 
   it('never show a guest anyone still waiting', () => {
