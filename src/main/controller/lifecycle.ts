@@ -673,7 +673,9 @@ export async function readManifestSummary(
       damaged
     };
   }
-  const name = (parsed as { name?: unknown }).name;
+  // What the author calls it: its own name (#4144) when it has one, as Recent projects shows it.
+  const { name, workingCopyName: own } = parsed as { name?: unknown; workingCopyName?: unknown };
+  if (typeof own === 'string' && own.trim()) return { ok: true, name: own.trim() };
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
 }
 

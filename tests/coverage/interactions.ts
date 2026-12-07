@@ -672,6 +672,24 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script hands a project with a note from one app profile to another', owner: 'projects' }]
   },
   {
+    id: 'projects.rename',
+    area: 'projects',
+    intent: 'Give a project a name of its own, change it or clear it, without renaming the site its visitors see',
+    start: 'A project open',
+    routes: ['item:Toolbar:Rename project…', 'command:project-name', 'panel:Site settings › Project › Project name'],
+    outcome:
+      'Recent projects, the toolbar and the window title show the new name at once, and the site’s name in a cleared one, through later renames of the site; the site’s name is untouched; the name never reaches a live session’s guests, an export or a publication',
+    scenario: 'Blank starter · none',
+    proof: [
+      { test: 'tests/unit/project-rename.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/site-settings-destinations-browser.test.ts',
+        kind: 'unit',
+        step: 'gives the project a name of its own, and clears it, without touching the site’s name (#4144)'
+      }
+    ]
+  },
+  {
     id: 'projects.content-mode',
     area: 'projects',
     intent: 'Lock a project’s design before handing it to a client, so only its words, pictures, SEO and posts can change',
