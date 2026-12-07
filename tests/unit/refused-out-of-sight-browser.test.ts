@@ -228,10 +228,10 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     expect(await tip.textContent()).not.toMatch(/click away/i);
     await status.click();
     await expectBackOnBrand(saved);
-    // Corrected and saved: nothing is left unsaved, and the status goes quiet again.
-    await brand().fill('#1d4ed8');
-    await brand().press('Tab');
+    // Escape puts back what is saved: nothing is left unsaved, and the status no longer leads anywhere.
+    await brand().press('Escape');
     await poll(drafting).toBe(0);
+    await poll(() => brand().inputValue()).not.toBe(TYPED);
     await poll(() => page!.locator('.toolbar button.save-state').count()).toBe(0);
   });
 
@@ -240,6 +240,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     const saved = await refuseBrand();
     await closeStylesForContact();
     await page!.evaluate(`window.__set({ modal: { kind: 'export' } })`);
+    await page!.locator('.modal').getByRole('tab', { name: 'Export files' }).click();
     await page!.locator('.export-card:not(.secondary)').click();
     const go = page!.getByRole('button', { name: 'Go to the field' });
     await go.waitFor();

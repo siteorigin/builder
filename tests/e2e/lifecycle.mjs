@@ -134,7 +134,7 @@ await eventually(async () =>
   assert.equal(await titleField().evaluate((el) => el === document.activeElement), true, 'focus is back in the title field')
 );
 assert.equal(await titleField().inputValue(), '', 'what was typed is still there');
-assert.equal(await status().innerText(), 'Unsaved change', 'the toolbar says the returned text is not saved');
+assert.equal(await status().innerText(), 'Not saved', 'the toolbar says the returned text is not saved');
 assert.equal(await win.locator('.editor').count(), 1, 'the project stayed open');
 assert.equal(homeDoc(dirB).title, homeTitle, 'nothing invalid was saved');
 
