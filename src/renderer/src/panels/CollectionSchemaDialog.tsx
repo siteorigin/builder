@@ -559,12 +559,7 @@ export function CollectionSchemaDialog({
                           {isOpen && !f.added ? (
                             <span className="cs-field-sum">Kind is fixed</span>
                           ) : (
-                            summary &&
-                            !isOpen && (
-                              <span className="cs-field-sum" title={summary}>
-                                {summary}
-                              </span>
-                            )
+                            summary && !isOpen && <span className="cs-field-sum">{summary}</span>
                           )}
                           {flags.length > 0 && <span className="cs-field-flags">{flags.join(' · ')}</span>}
                           {problem && !isOpen && <span className="field-error cs-field-problem">{problem}</span>}
