@@ -270,7 +270,9 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
       { owner, instancePath: [], nodeId: second }
     ] as const);
     await expect.poll(() => page.locator('.style-group').count()).toBeGreaterThan(0);
-    for (const toggle of await page.locator('.style-group-toggle[aria-expanded="false"]').all()) await toggle.click();
+    // Opening a group takes it out of the closed ones, so the first still closed is asked for each time.
+    const closed = page.locator('.style-group-toggle[aria-expanded="false"]');
+    while (await closed.count()) await closed.first().click();
     expect(await row('order').count()).toBe(0);
   });
 });
