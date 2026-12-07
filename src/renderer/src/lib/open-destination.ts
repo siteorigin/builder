@@ -8,7 +8,7 @@ import {
   SITE_TYPE_CONTROL,
   siteSectionShown
 } from './site-settings';
-import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
+import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
@@ -411,15 +411,16 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
 
 /**
  * Select one item's part of a placement on its own (the picture of one Gallery row), with that part's Style set to
- * this item alone and at rest, and land on one of its Style rows once its Inspector shows it: a row's picture going
- * to its own Image focus (#4094). Only the Inspector moves; nothing happens once the selection or project has changed.
+ * this item alone and at rest (at `scope`, when given), and land on one of its Style rows once its Inspector shows
+ * it: a row's picture going to its own Image focus (#4094). Only the Inspector moves; nothing happens once the
+ * selection or project has changed.
  */
-export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [string] }, prop: string) {
+export function showItemStyle(ref: ElementRef & { partId: string; itemPath: [string] }, prop: string, scope?: StyleScope) {
   const workspace = getState().snapshot?.workspaceKey;
   const placement = ref.instancePath[ref.instancePath.length - 1];
   // The part's Inspector opens on this item alone ("This image"), as if it had been chosen there.
   reachByItem.set(itemReachKey(ref.owner, placement, ref.itemPath[0]), 'item');
-  setState({ selection: ref, styleState: null, styleStatePart: null });
+  setState({ selection: ref, styleState: null, styleStatePart: null, ...(scope ? { styleScope: scope } : {}) });
   const still = () => {
     const now = getState();
     return (

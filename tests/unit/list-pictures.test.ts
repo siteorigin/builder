@@ -8,7 +8,8 @@ import type { ComponentDefinition, InstanceNode } from '@shared/types';
 import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { itemHasOwnFocus, listPictureParts } from '../../src/renderer/src/lib/list-pictures';
+import { placementStyleControls } from '@shared/styles';
+import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../src/renderer/src/lib/list-pictures';
 
 const foundation = (componentId: string) => catalogueComponent('foundation', componentId)!;
 
@@ -24,6 +25,17 @@ describe('listPictureParts', () => {
     ];
     for (const [componentId, list, field, part] of cases)
       expect([...listPictureParts(foundation(componentId), list, true)], componentId).toEqual([[field, part]]);
+    // Only the rows of the list asked about.
+    expect(listPictureParts(foundation('media.gallery'), 'people', true).size).toBe(0);
+  });
+
+  it('leads only where the part’s Style offers Image focus', () => {
+    const gallery = foundation('media.gallery');
+    // A Make unique copy keeps its pack, and its picture part other controls, but its Style has no Image focus.
+    const copy: ComponentDefinition = { ...gallery, owner: 'project', provenance: { ...gallery.provenance!, pack: 'foundation' } };
+    expect(placementStyleControls(copy, 'image', true)).toContain('radius');
+    expect(placementStyleControls(copy, 'image', true)).not.toContain('objectPosition');
+    expect(listPictureParts(copy, 'images', true).size).toBe(0);
   });
 
   it('finds none for a list with no cropped picture, code that takes no styles, or code that isn’t a release’s', () => {
@@ -51,47 +63,58 @@ describe('listPictureParts', () => {
   });
 });
 
+/** A Gallery on a blank Home with rows a and b: a point for every picture, b's own on phones, and a's own corners. */
+function galleryWithFocus() {
+  let state = createStarterState('blank', 'Own Focus', false);
+  const owner = { kind: 'page' as const, id: state.site.homePageId };
+  state = applyOperations(state, [{ type: 'node.insert', owner, componentId: 'media.gallery', newNodeId: 'n_gallery4094' }]).state;
+  const picture = { assetId: null, alt: '' };
+  state = applyOperations(state, [
+    {
+      type: 'instance.setProp',
+      owner,
+      nodeId: 'n_gallery4094',
+      prop: 'images',
+      value: [
+        { id: 'a', image: picture, caption: 'A', action: 'image', link: { type: 'none', target: '' } },
+        { id: 'b', image: picture, caption: 'B', action: 'image', link: { type: 'none', target: '' } }
+      ]
+    },
+    { type: 'node.setStyle', owner, nodeId: 'n_gallery4094', partId: 'image', scope: 'base', property: 'objectPosition', value: '50% 80%' },
+    {
+      type: 'node.setStyle',
+      owner,
+      nodeId: 'n_gallery4094',
+      partId: 'image',
+      itemId: 'b',
+      scope: 'phone',
+      property: 'objectPosition',
+      value: '50% 20%'
+    },
+    { type: 'node.setStyle', owner, nodeId: 'n_gallery4094', partId: 'image', itemId: 'a', scope: 'base', property: 'radius', value: '0' }
+  ]).state;
+  const gallery = state.pages[owner.id].nodes.n_gallery4094 as InstanceNode;
+  return { gallery, def: state.components[gallery.definitionId] };
+}
+
 describe('itemHasOwnFocus', () => {
   it('is true for an item with a focus point of its own at any size, and not for one that follows the shared style', () => {
-    let state = createStarterState('blank', 'Own Focus', false);
-    const owner = { kind: 'page' as const, id: state.site.homePageId };
-    state = applyOperations(state, [{ type: 'node.insert', owner, componentId: 'media.gallery' }]).state;
-    const find = () =>
-      Object.values(state.pages[owner.id].nodes).find(
-        (n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'media.gallery'
-      )!;
-    const gallery = find();
-    const def = state.components[gallery.definitionId];
-    const picture = { assetId: null, alt: '' };
-    state = applyOperations(state, [
-      {
-        type: 'instance.setProp',
-        owner,
-        nodeId: gallery.id,
-        prop: 'images',
-        value: [
-          { id: 'a', image: picture, caption: 'A', action: 'image', link: { type: 'none', target: '' } },
-          { id: 'b', image: picture, caption: 'B', action: 'image', link: { type: 'none', target: '' } }
-        ]
-      },
-      // Every picture's focus, then b's own on phones only.
-      { type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', scope: 'base', property: 'objectPosition', value: '50% 80%' },
-      {
-        type: 'node.setStyle',
-        owner,
-        nodeId: gallery.id,
-        partId: 'image',
-        itemId: 'b',
-        scope: 'phone',
-        property: 'objectPosition',
-        value: '50% 20%'
-      },
-      // a has a style of its own, but not a focus point.
-      { type: 'node.setStyle', owner, nodeId: gallery.id, partId: 'image', itemId: 'a', scope: 'base', property: 'radius', value: '0' }
-    ]).state;
-    const placed = find();
-    expect(itemHasOwnFocus(def, placed, 'image', 'a')).toBe(false);
-    expect(itemHasOwnFocus(def, placed, 'image', 'b')).toBe(true);
-    expect(itemHasOwnFocus(def, placed, 'image', 'missing')).toBe(false);
+    const { gallery, def } = galleryWithFocus();
+    // a has a style of its own, but no focus point; b has one on phones only.
+    expect(itemHasOwnFocus(def, gallery, 'image', 'a')).toBe(false);
+    expect(itemHasOwnFocus(def, gallery, 'image', 'b')).toBe(true);
+    expect(itemHasOwnFocus(def, gallery, 'image', 'missing')).toBe(false);
+  });
+});
+
+describe('itemFocusScope', () => {
+  it('opens at the previewed size only when Style is on All sizes and the item keeps its own point there', () => {
+    const { gallery, def } = galleryWithFocus();
+    expect(itemFocusScope(def, gallery, 'image', 'b', 'base', 'phone')).toBe('phone');
+    // Its phone point doesn't show on a desktop preview, and a's point is every picture's.
+    expect(itemFocusScope(def, gallery, 'image', 'b', 'base', 'desktop')).toBe('base');
+    expect(itemFocusScope(def, gallery, 'image', 'a', 'base', 'phone')).toBe('base');
+    // A size the author chose stays chosen.
+    expect(itemFocusScope(def, gallery, 'image', 'b', 'tablet', 'phone')).toBe('tablet');
   });
 });

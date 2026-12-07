@@ -1034,7 +1034,10 @@ export function Section({
       if (!el || !scroller) return;
       const control = (landing.focus && el.querySelector<HTMLElement>(landing.focus)) || null;
       const head = scroller.querySelector<HTMLElement>('.insp-head')?.offsetHeight ?? 0;
-      const top = (control ?? el).getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head;
+      // A Style section's sizes and states band sticks under the header too: a row after it lands below both.
+      const band = control ? el.querySelector<HTMLElement>('.style-scope') : null;
+      const under = band && band.compareDocumentPosition(control!) & Node.DOCUMENT_POSITION_FOLLOWING ? band.offsetHeight : 0;
+      const top = (control ?? el).getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head - under;
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       scroller.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
       (control ?? el.querySelector<HTMLElement>('.section-head'))?.focus({ preventScroll: true });

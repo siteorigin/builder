@@ -2,7 +2,7 @@
  * The pictures a list's rows show that a release section crops one row at a time (a Gallery's images, a Team's
  * portraits), so each row can lead to its own picture's Image focus and say when it has one of its own (#4094).
  */
-import type { ComponentDefinition, InstanceNode } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ResponsiveScope, StyleScope } from '@shared/types';
 import { codePartImage } from '@generator/checks';
 import { itemStylesOf, repeatedPartList } from '@shared/item-styles';
 import { placementStyleControls } from '@shared/styles';
@@ -24,8 +24,26 @@ export function listPictureParts(def: ComponentDefinition, list: string, codeSty
   return new Map([...found].flatMap(([field, parts]) => (parts.length === 1 ? [[field, parts[0]] as const] : [])));
 }
 
+const isSet = (v: unknown) => v !== undefined && v !== null;
+
 /** Whether one item keeps a focus point of its own for a part, at any size or container width. */
 export function itemHasOwnFocus(def: ComponentDefinition, inst: InstanceNode, partId: string, itemId: string): boolean {
   const own = itemStylesOf(def, inst, partId, itemId);
-  return !!own && Object.values(own).some((props) => props?.objectPosition !== undefined && props.objectPosition !== null);
+  return !!own && Object.values(own).some((props) => isSet(props?.objectPosition));
+}
+
+/**
+ * The size a row's way to its picture's focus opens Style at: the previewed screen size when Style is on All sizes
+ * and the item keeps a focus of its own there, since the all-sizes point doesn't show in the preview and its crop
+ * can't be chosen on the picture; otherwise the size being edited, as the author left it.
+ */
+export function itemFocusScope(
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string,
+  itemId: string,
+  scope: StyleScope,
+  preview: ResponsiveScope
+): StyleScope {
+  return scope === 'base' && isSet(itemStylesOf(def, inst, partId, itemId)?.[preview]?.objectPosition) ? preview : scope;
 }

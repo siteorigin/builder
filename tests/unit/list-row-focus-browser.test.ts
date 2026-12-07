@@ -1,12 +1,13 @@
 /**
  * A Gallery's rows lead to each picture's focus point (#4094): the Image card of an open row under Images goes, in one
  * step, to that one picture's Image focus in the Gallery's Image part (This image, with its picture in the focus
- * picker), and a row whose picture has a focus point of its own says so. Team portraits do the same. The real
- * Inspector and store run in a real browser, over the Business starter with a Gallery and a Team grid added; the
+ * picker, brought in below Style's sticky size band), and a row whose picture has a focus point of its own says so.
+ * Team portraits and page cards do the same. The real Inspector, store and stylesheets run in a real browser, in a
+ * panel short enough to scroll, over the Business starter with a Gallery, a Team grid and page cards added; the
  * bridge records the edits the Inspector sends.
  */
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -29,13 +30,17 @@ const ENTRY = [
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  // The app's stylesheets, which the bundle adds to the page itself: the Inspector's sticky header and size band.
+  `import ${JSON.stringify(resolve('src/renderer/src/styles/index.css'))};`,
   'window.packs = (list) => registerPacks(list);',
   'window.store = (patch) => flushSync(() => useStore.setState(patch));',
   'window.selection = () => useStore.getState().selection;',
+  'window.styleScope = () => useStore.getState().styleScope;',
   "const root = createRoot(document.getElementById('root'));",
   'window.show = (state, patch, snap) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', dir: '/project', revision: 1, state, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], ...snap }, pageId: state.site.homePageId, selection: null, leftTab: null, mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
-  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  // A docked Inspector short enough that a part's Style scrolls under its sticky header and size band.
+  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect', className: 'dock-panel', style: { height: '640px', width: '340px' } }, h(Inspector))));",
   '};'
 ].join('\n');
 
@@ -66,9 +71,8 @@ async function bundle(): Promise<string> {
       {
         name: 'list-row-focus',
         enforce: 'pre',
-        resolveId: (id, importer) =>
-          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
-        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
       }
     ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
@@ -80,21 +84,22 @@ async function bundle(): Promise<string> {
 
 /**
  * The Business starter with its sample pictures and a Gallery, a Team grid and a list of page cards added to Home. The
- * Gallery shows two pictures and a row still waiting for one, with a focus point for every picture and the second
- * picture's own on phones; the team two portraits; the one page card the picture its page shares.
+ * Gallery shows two pictures and a row still waiting for one, with a focus point for every picture, the second
+ * picture's own on phones and one kept for the waiting row; the team two portraits; the one page card the picture its
+ * page shares.
  */
 function project() {
   let state: ProjectState = createStarterState('business', 'Row Focus', true);
   const owner = { kind: 'page' as const, id: state.site.homePageId };
   state = applyOperations(state, [
-    { type: 'node.insert', owner, componentId: 'media.gallery' },
-    { type: 'node.insert', owner, componentId: 'team.grid' },
-    { type: 'node.insert', owner, componentId: 'content.pages' }
+    { type: 'node.insert', owner, componentId: 'media.gallery', newNodeId: 'n_gallery4094' },
+    { type: 'node.insert', owner, componentId: 'team.grid', newNodeId: 'n_team4094' },
+    { type: 'node.insert', owner, componentId: 'content.pages', newNodeId: 'n_cards4094' }
   ]).state;
   const placed = (componentId: string) =>
-    Object.values(state.pages[owner.id].nodes).find(
-      (n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.componentId === componentId
-    )!;
+    state.pages[owner.id].nodes[
+      { 'media.gallery': 'n_gallery4094', 'team.grid': 'n_team4094', 'content.pages': 'n_cards4094' }[componentId]!
+    ] as InstanceNode;
   const assets = Object.values(state.assets.assets).filter((a) => a.kind === 'image');
   const picture = (i: number, alt: string) => ({ assetId: assets[i].id, alt });
   const gallery = placed('media.gallery');
@@ -136,6 +141,16 @@ function project() {
       scope: 'phone',
       property: 'objectPosition',
       value: '50% 20%'
+    },
+    {
+      type: 'node.setStyle',
+      owner,
+      nodeId: gallery.id,
+      partId: 'image',
+      itemId: 'g3',
+      scope: 'base',
+      property: 'objectPosition',
+      value: '10% 10%'
     }
   ]).state;
   return { state, owner, gallery: placed('media.gallery'), team: placed('team.grid'), cards: placed('content.pages'), assets };
@@ -160,7 +175,8 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
   }, 60_000);
 
   beforeEach(async () => {
-    context = await browser.newContext({ viewport: { width: 800, height: 1400 } });
+    // Reduced motion, so the Inspector's scroll to a row lands at once.
+    context = await browser.newContext({ viewport: { width: 400, height: 700 }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
@@ -182,15 +198,20 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     expect(errors).toEqual([]);
   });
 
-  const show = async (selection: ElementRef, st: ProjectState = state, snap: Record<string, unknown> = {}) => {
+  const show = async (
+    selection: ElementRef,
+    st: ProjectState = state,
+    snap: Record<string, unknown> = {},
+    patch: Record<string, unknown> = {}
+  ) => {
     await page.evaluate(
-      ([st, sel, dev, snap]) =>
+      ([st, sel, dev, snap, patch]) =>
         (globalThis as unknown as { show: (a: unknown, b: unknown, c: unknown) => void }).show(
           st,
-          { selection: sel, runtime: { state: 'ready', url: dev } },
+          { selection: sel, runtime: { state: 'ready', url: dev }, ...patch },
           snap
         ),
-      [st, selection, DEV, snap] as const
+      [st, selection, DEV, snap, patch] as const
     );
     await page.locator('[data-section="content"]').waitFor();
   };
@@ -209,6 +230,16 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     await body.waitFor();
     return body;
   };
+  const styleScope = () => page.evaluate(() => (globalThis as unknown as { styleScope: () => string }).styleScope());
+  /** Where an element's box starts and ends on screen. */
+  const box = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        const r = (el as unknown as { getBoundingClientRect: () => { top: number; bottom: number } }).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      });
   const sentNothing = async () => expect(await page.evaluate(() => (globalThis as unknown as { sent: unknown[] }).sent)).toEqual([]);
 
   it('goes from a Gallery row’s picture to that one picture’s Image focus in one step', async () => {
@@ -229,6 +260,41 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     expect(await picker.locator('.focus-clip img').first().getAttribute('src')).toBe(`${DEV}/${file.replace(/^static\//, '')}`);
     await page.waitForFunction(focusedIn, 'objectPosition');
     // Only the Inspector moved: nothing was sent to the project.
+    await sentNothing();
+  });
+
+  it('brings the Image focus row in below Style’s sticky size band, picture and all', async () => {
+    await show(placement(gallery));
+    const row = await openRow('images', 'g1');
+    await row.locator('[data-field="image"]').getByRole('button', { name: ACTION, exact: true }).click();
+    await page.waitForFunction(focusedIn, 'objectPosition');
+    // The panel scrolled to the row, which the sizes and states band, stuck under the header, doesn't cover.
+    expect(
+      await page.locator('#dock-panel-inspect .panel-body').evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop)
+    ).toBeGreaterThan(0);
+    const band = await box('[data-section="part-style"] .style-scope');
+    const focused = await page.evaluate(() => {
+      const el = (globalThis as unknown as { document: { activeElement: { getBoundingClientRect: () => { top: number } } } }).document
+        .activeElement;
+      return el.getBoundingClientRect().top;
+    });
+    expect(focused).toBeGreaterThanOrEqual(band.bottom - 1);
+    expect((await box('[data-section="part-style"] .focus-pad')).top).toBeGreaterThanOrEqual(band.bottom - 1);
+  });
+
+  it('opens at the previewed size when the picture keeps its own focus there and Style was on All sizes', async () => {
+    // Previewing phones, editing All sizes: Ana's own phone point is the one the preview shows.
+    await show(placement(gallery), state, {}, { viewport: 390, styleScope: 'base' });
+    const ana = await openRow('images', 'g2');
+    await ana.locator('[data-field="image"]').getByRole('button', { name: ACTION, exact: true }).click();
+    await page.waitForFunction(focusedIn, 'objectPosition');
+    expect(await styleScope()).toBe('phone');
+    // A picture with no point of its own at that size keeps the size being edited.
+    await show(placement(gallery), state, {}, { viewport: 390, styleScope: 'base' });
+    const studio = await openRow('images', 'g1');
+    await studio.locator('[data-field="image"]').getByRole('button', { name: ACTION, exact: true }).click();
+    await page.waitForFunction(focusedIn, 'objectPosition');
+    expect(await styleScope()).toBe('base');
     await sentNothing();
   });
 
@@ -253,7 +319,9 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
         partId: 'image',
         itemId: 'g1',
         scope: 'base',
-        property: 'objectPosition'
+        property: 'objectPosition',
+        // Across typed, down kept from the point every picture shares.
+        value: '30% 80%'
       })
     ]);
   });
@@ -264,7 +332,10 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     const plain = page.locator('[data-list="images"] #list-head-g1');
     // Seen while the row is closed, and heard as part of the row.
     expect(await own.innerText()).toContain('Own focus point');
+    expect(await own.getAttribute('aria-expanded')).toBe('false');
+    // The point every picture shares is no point of Studio's own, and a row with no picture claims none.
     expect(await plain.innerText()).not.toContain('Own focus point');
+    expect(await page.locator('[data-list="images"] #list-head-g3').innerText()).not.toContain('Own focus point');
     const row = await openRow('images', 'g2');
     expect(await row.locator('[data-field="image"]').innerText()).toContain('has its own focus point');
     const other = await openRow('images', 'g1');
@@ -286,6 +357,12 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     await row.locator('[data-field="portrait"]').getByRole('button', { name: ACTION, exact: true }).click();
     await expect.poll(selection).toEqual({ owner, instancePath: [team.id], nodeId: 'portrait', partId: 'portrait', itemPath: ['t2'] });
     await page.waitForFunction(focusedIn, 'objectPosition');
+    expect(
+      await page
+        .locator('[data-section="part-style"]')
+        .getByRole('radio', { name: 'This portrait', exact: true })
+        .getAttribute('aria-checked')
+    ).toBe('true');
     await sentNothing();
   });
 
@@ -293,8 +370,23 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     await show(placement(gallery));
     const empty = await openRow('images', 'g3');
     expect(await empty.getByRole('button', { name: ACTION }).count()).toBe(0);
+    expect(await empty.locator('[data-field="image"]').innerText()).not.toContain('has its own focus point');
     await show(placement(gallery), state, { readOnly: true });
     const locked = await openRow('images', 'g1');
     expect(await locked.getByRole('button', { name: ACTION }).count()).toBe(0);
+  });
+
+  it('offers no way to the focus for a row with no ID of its own to style it by', async () => {
+    const images = gallery.props.images as Array<Record<string, unknown>>;
+    const unnamed = applyOperations(state, [
+      { type: 'instance.setProp', owner, nodeId: gallery.id, prop: 'images', value: [{ ...images[0], id: '' }] }
+    ]).state;
+    expect((unnamed.pages[owner.id].nodes[gallery.id] as InstanceNode).props.images).toEqual([expect.objectContaining({ id: '' })]);
+    await show(placement(gallery), unnamed);
+    const head = page.locator('[data-list="images"] .list-editor-head .title').first();
+    await head.click();
+    const body = page.locator('[data-list="images"] .list-editor-body').first();
+    await body.locator('[data-field="image"]').waitFor();
+    expect(await body.getByRole('button', { name: ACTION }).count()).toBe(0);
   });
 });
