@@ -171,8 +171,14 @@ export const connectedAs = (host: HostAccount): string => {
   return `Connected as ${accountLabels(host.accounts).get(a.id) ?? a.name}`;
 };
 
-/** What Disconnect says before it forgets a connection (#3080): its projects keep their site, and ask for an account. */
-export const DISCONNECT_QUESTION = 'Projects that publish with this account will ask for another account the next time you publish them.';
+/**
+ * What Disconnect says before it forgets a connection (#3080): its projects keep their site, and ask for an account
+ * unless the same one is connected again (#4428). `several`: the connection reaches more than one account, all named.
+ */
+export const disconnectQuestion = (several = false): string =>
+  several
+    ? 'Projects that publish with these accounts will ask for another account the next time you publish them, unless you connect them again.'
+    : 'Projects that publish with this account will ask for another account the next time you publish them, unless you connect it again.';
 
 /** How long Disconnect waits to learn which recent projects publish with the connection before it asks without them. */
 const USERS_WAIT_MS = 1500;
@@ -181,14 +187,15 @@ let asking = false;
 
 /**
  * Ask before forgetting the connection `connectionId` names at `provider` (#3080), naming the recent projects that
- * publish with it where the app knows them. Whether the author said to go ahead: Cancel, Escape, or a question already
- * open (a second click) all say no.
+ * publish with it where the app knows them. `name` names every account it reaches, `several` when that is more than one
+ * (#4428). Whether the author said to go ahead: Cancel, Escape, or a question already open (a second click) all say no.
  */
 export async function confirmDisconnect(
   provider: HostingProviderId,
   connectionId: string | undefined,
   name: string | undefined,
-  method: HostingConnectionMethod | null | undefined
+  method: HostingConnectionMethod | null | undefined,
+  several = false
 ): Promise<boolean> {
   if (asking) return false;
   asking = true;
@@ -206,7 +213,7 @@ export async function confirmDisconnect(
     const what = name ?? HOSTING_PROVIDER_LABELS[provider];
     const answer = await confirmDialog({
       title: method === 'oauth' ? `Sign out of ${what}?` : `Disconnect ${what}?`,
-      body: DISCONNECT_QUESTION,
+      body: disconnectQuestion(several),
       confirmLabel: label,
       cancelLabel: 'Cancel',
       tone: 'caution',

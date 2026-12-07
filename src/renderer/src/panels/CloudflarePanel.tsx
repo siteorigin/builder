@@ -623,15 +623,15 @@ export function CloudflarePanel({
     const gone = connectionNow.current;
     // Every account the token reaches goes with it: all of them are named.
     const goneReach = gone ? reachOf(gone) : undefined;
-    const goneName =
-      Array.isArray(goneReach) && goneReach.length > 1
-        ? namesInWords(goneReach.map((a) => a.name))
-        : who.account
-          ? accountLabels(who.accounts).get(who.account.id)
-          : undefined;
+    const several = Array.isArray(goneReach) && goneReach.length > 1;
+    const goneName = several
+      ? namesInWords(goneReach.map((a) => a.name))
+      : who.account
+        ? accountLabels(who.accounts).get(who.account.id)
+        : undefined;
     // Anything done meanwhile (a sign-in landing, the panel going) is newer than the question: it is not acted on.
     const asked = acts.current;
-    if (!(await confirmDisconnect('cloudflare', gone, goneName, method)) || acts.current !== asked) return;
+    if (!(await confirmDisconnect('cloudflare', gone, goneName, method, several)) || acts.current !== asked) return;
     // Nor once another token is shown, or a publish or another change began, while the question was open.
     if (connectionNow.current !== gone || !canDisconnectNow.current) return;
     // Nothing read with the token being forgotten lands after this.

@@ -7085,6 +7085,25 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
       });
 
+      it('names every account a token reaches when asking before disconnecting it, as these accounts (#4428)', async () => {
+        await open({ setup: `${TWO_TOKENS} window.__binding = null;` });
+        await showCloudflare();
+        // Studio is reached only by the token that reaches Agency too.
+        await picker().selectOption('acc-a');
+        await expect.poll(tokenUsed).toContain('Uses the token for Studio.');
+        await host().getByRole('button', { name: 'Disconnect' }).click();
+        const question = page.getByRole('dialog', { name: 'Disconnect Studio and Agency?' });
+        await question.waitFor();
+        const said = await question.innerText();
+        expect(said).toContain(
+          'Projects that publish with these accounts will ask for another account the next time you publish them, unless you connect them again.'
+        );
+        expect(said).not.toContain('this account');
+        await question.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await question.waitFor({ state: 'detached' });
+        expect((await calls()).filter((c) => c[0] === 'disconnect')).toEqual([]);
+      });
+
       it('asks before disconnecting, naming the recent projects that publish with it, and leaves the other token’s accounts', async () => {
         await open({ setup: `${TWO_TOKENS} window.__binding = null; window.__users = { '${B}': ['Harbour Lane', 'Client site'] };` });
         await showCloudflare();
@@ -7093,7 +7112,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         const question = page.getByRole('dialog', { name: 'Disconnect Agency?' });
         await question.waitFor();
         expect(await question.innerText()).toContain(
-          'Projects that publish with this account will ask for another account the next time you publish them.'
+          'Projects that publish with this account will ask for another account the next time you publish them, unless you connect it again.'
         );
         expect(await question.innerText()).toContain('Recent projects publish with it: Harbour Lane, Client site.');
         expect((await calls()).filter((c) => c[0] === 'users')).toEqual([['users', 'cloudflare', B]]);

@@ -826,6 +826,34 @@ describe('connections and sign-ins (#2629)', () => {
     expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toMatch(/nfp_/);
   });
 
+  it('publishes to the site it was bound to once the same account is disconnected and connected again, without being asked (#4428)', async () => {
+    const { c, host, binding } = await bound();
+    const [own] = await c.hostingCredentials.list();
+    expect(binding.connectionId).toBe(own!.id);
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    // Disconnected: the target is kept, and publishing asks for an account.
+    expect(await c.hostingDisconnect('netlify', own!.id)).toMatchObject({ ok: true });
+    expect(await c.hostingCredentials.list()).toEqual([]);
+    expect(await publish(c, 'p2')).toMatchObject({ ok: false, code: 'not-connected' });
+    // The same token connected again: the connection the target names is back, and it publishes to the same site.
+    const again = await c.hostingConnect('netlify', TOKEN);
+    expect(again).toMatchObject({ ok: true, connectionId: own!.id });
+    expect(await c.hostingBinding()).toEqual({ ok: true, binding });
+    expect(await publish(c, 'p3')).toMatchObject({ ok: true });
+    expect(host.deploys.map((d) => [d.token, d.siteId])).toEqual([
+      [TOKEN, binding.siteId],
+      [TOKEN, binding.siteId]
+    ]);
+    // Another account's token at the same host is never taken for it.
+    expect(await c.hostingDisconnect('netlify', own!.id)).toMatchObject({ ok: true });
+    host.adapter.verifyToken = async () => ({ accounts: [{ id: 'team_other', name: 'Other team' }], user: 'Sam Example' });
+    const other = await c.hostingConnect('netlify', OTHER);
+    expect(other).toMatchObject({ ok: true });
+    expect((other as { connectionId: string }).connectionId).not.toBe(own!.id);
+    expect(await publish(c, 'p4')).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(host.deploys).toHaveLength(2);
+  });
+
   it('renews a sign-in that would expire during the upload once the website is built, and uploads with the renewed token only once it is kept', async () => {
     const { c, dir } = await site();
     const cf = fakeHost({ provider: 'cloudflare' });
