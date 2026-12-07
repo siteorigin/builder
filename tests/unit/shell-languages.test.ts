@@ -750,7 +750,26 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
     const two = apply(made.state, { type: 'page.update', pageId: mx, language: 'es-MX', linkTranslationTo: about });
     expect(target(two)).toBe(about);
     // With a header of its own for Mexico, Spain's pages are the only others the Spanish copy shows on.
-    expect(target(apply(two, { type: 'shell.localize', part: 'header', language: 'es-mx' }))).toBe(es);
+    const own = apply(two, { type: 'shell.localize', part: 'header', language: 'es-mx' });
+    expect(target(own)).toBe(es);
+    // A link to Spain's page, which shows the copy, is not moved to another region's.
+    const third = applyOperations(own, [{ type: 'page.duplicate', pageId: es, title: 'Quiénes somos' }]);
+    const ar = (third.results[0] as { pageId: string }).pageId;
+    const argentina = apply(
+      third.state,
+      { type: 'page.update', pageId: ar, language: 'es-AR', linkTranslationTo: about },
+      {
+        type: 'instance.setProp',
+        owner: header,
+        nodeId: headerOf(third.state).id,
+        prop: 'links',
+        value: [
+          { label: 'Home', link: link(third.state.site.homePageId) },
+          { label: 'About', link: link(es) }
+        ]
+      }
+    );
+    expect(target(argentina)).toBe(es);
   });
 
   it('keeps the words where the version’s title is longer than the field allows', () => {
@@ -796,11 +815,12 @@ describe("what a language's copy leads on, and what it leaves (#4162)", () => {
       tree: {
         rootIds: ['r'],
         nodes: {
-          r: { id: 'r', kind: 'repeat', list: { $prop: 'rows' }, children: ['b', 'c', 'd'] },
+          r: { id: 'r', kind: 'repeat', list: { $prop: 'rows' }, children: ['b', 'c', 'd', 'e'] },
           b: { id: 'b', kind: 'link', link: { $item: 'destination' }, label: { $item: 'copy' }, appearance: 'primary' },
           // Two more buttons show one field, going to two places.
           c: { id: 'c', kind: 'link', link: { $item: 'other' }, label: { $item: 'shared' }, appearance: 'primary' },
-          d: { id: 'd', kind: 'link', link: { $item: 'elsewhere' }, label: { $item: 'shared' }, appearance: 'primary' }
+          d: { id: 'd', kind: 'link', link: { $item: 'elsewhere' }, label: { $item: 'shared' }, appearance: 'primary' },
+          e: { id: 'e', kind: 'link', link: { $item: 'elsewhere' }, label: { $item: 'label' }, appearance: 'primary' }
         }
       }
     } as never;

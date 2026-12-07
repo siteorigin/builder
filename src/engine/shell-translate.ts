@@ -55,7 +55,10 @@ function versionIn(state: ProjectState, page: PageDoc, language: string, marks: 
   const peers = translationPeers(state, page).filter((p) => !isDraftPage(state, p) || isDraftPage(state, page));
   const exact = peers.find((p) => languageKey(codeOf(p)) === key);
   if (exact) return exact;
-  const served = peers.filter((p) => shellMarkFor(marks, codeOf(p), siteLanguage(state.site)) === language);
+  const shows = (p: PageDoc) => shellMarkFor(marks, codeOf(p), siteLanguage(state.site)) === language;
+  // A link to a page that shows the copy already stays: another region's version is no better.
+  if (shows(page)) return undefined;
+  const served = peers.filter(shows);
   return served.length === 1 ? served[0] : undefined;
 }
 
@@ -180,11 +183,10 @@ export function translateShellLinks(tree: NodeTree, owner: OwnerRef, ids: Iterab
       const teaser = schema.pageTeaser;
       // The words the design itself shows on an item's link and the field named for it, else the item's title. Words
       // the design shows on another link too are that one's as well, and stay.
-      const pairs = itemLinkPairs(def, key);
+      const pairs = itemLinkPairs(def, key, true);
       const titled = (f: string) => {
-        const named = [pairs.find((p) => p.link === f)?.text, labelKeyFor(f)].filter(
-          (l): l is string => !!l && Object.hasOwn(schema.fields, l)
-        );
+        const shown = pairs.filter((p) => p.link === f).map((p) => p.text);
+        const named = [...shown, labelKeyFor(f)].filter((l) => Object.hasOwn(schema.fields, l));
         const title = teaser?.link === f ? teaser.title : (schema.titleField ?? 'label');
         return (named.length ? named : [title]).filter((l) => !pairs.some((p) => p.text === l && p.link !== f));
       };

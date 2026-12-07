@@ -162,9 +162,9 @@ export function enclosingRepeatProp(def: ComponentDefinition, nodeId: string): s
  * The links a list repeats whose visible text and destination are two fields of the same item (a contact method's
  * value and link): `{ text, link }` field names. Read from the definition's own tree, so a project's copy with
  * renamed fields pairs the same way, or from a code component's markup (codeItemLinks). A destination shared by two
- * different texts belongs to neither, so it is left out.
+ * different texts belongs to neither, so it is left out, unless `every` pair is asked for.
  */
-export function itemLinkPairs(def: ComponentDefinition, listProp: string): Array<{ text: string; link: string }> {
+export function itemLinkPairs(def: ComponentDefinition, listProp: string, every = false): Array<{ text: string; link: string }> {
   const schema = Object.hasOwn(def.properties, listProp) ? def.properties[listProp] : undefined;
   if (schema?.type !== 'list') return [];
   const shown: Array<{ text: string; link: string }> = [];
@@ -181,7 +181,7 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string): Array
     found.set(`${text}\u0000${link}`, { text, link });
   }
   const pairs = [...found.values()];
-  return pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
+  return every ? pairs : pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
 }
 
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
