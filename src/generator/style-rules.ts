@@ -402,11 +402,16 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
   if (opts.zoom) {
     // The box takes everything but the scale; the picture inside it scales, eased as the box is (#4096).
     const wrap = opts.wrap ?? ((sel: string) => sel);
-    addRules(rules, raw, pickStyles(input, (k, key) => !(k === 'scale' && key.includes(':'))), {
-      ...opts,
-      zoom: false,
-      frame: opts.frame ?? 'image'
-    });
+    addRules(
+      rules,
+      raw,
+      pickStyles(input, (k, key) => !(k === 'scale' && key.includes(':'))),
+      {
+        ...opts,
+        zoom: false,
+        frame: opts.frame ?? 'image'
+      }
+    );
     addRules(rules, raw, pickStyles(input, zoomsPicture), {
       wrap: (sel) => wrap(`${sel} > picture > img`),
       important: opts.important,

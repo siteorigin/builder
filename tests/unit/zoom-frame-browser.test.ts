@@ -77,9 +77,13 @@ function site(): { s: ProjectState; wide: string; capped: string; words: string 
   const capped = into('image');
   const words = into('paragraph');
   step([
-    ...[wide, capped].map(
-      (nodeId): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'image', value: { assetId: 'shot', alt: 'A shot' } })
-    ),
+    ...[wide, capped].map((nodeId): EditOperation => ({
+      type: 'node.setContent',
+      owner,
+      nodeId,
+      field: 'image',
+      value: { assetId: 'shot', alt: 'A shot' }
+    })),
     ...(
       [
         ['radius', '24px'],
