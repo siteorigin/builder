@@ -608,11 +608,11 @@ export class PostsImport {
    * collection `collectionId` (null: the project's blog, importBlogId: Posts, made when the project has no collection of
    * articles to take them), writing nothing; an import into the blog brings a WordPress export's pages too (#4200). The
    * review replaces any earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`,
-   * `path` is a ZIP file
-   * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
-   * database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of the whole WordPress site,
-   * as Import recognised it (#3704). A network's backup has its site chosen in Import (reviewContentImport, #3710), and
-   * a backup's password is asked for there (#3709), so here either is said so, and nothing of it kept.
+   * `path` is a ZIP file holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`,
+   * `path` is a WordPress database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of
+   * the whole WordPress site, as Import recognised it (#3704). A network's backup has its site chosen in Import
+   * (reviewContentImport, #3710), and a backup's password is asked for there (#3709), so here either is said so, and
+   * nothing of it kept.
    */
   async reviewPostImport(
     kind: PostImportKind,
