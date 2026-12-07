@@ -73,6 +73,9 @@ const GROUP_HEADING: Record<Group, string> = {
   states: 'UI states'
 };
 
+/** A choice's own control (a select, a field, a switch): one the Tooltip wraps, which reads whether it is disabled. */
+type ChoiceControl = ReactElement<{ disabled?: boolean }>;
+
 /** One preview choice, as the row (or the More panel) lays it out. */
 interface Item {
   key: string;
@@ -231,7 +234,7 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     name: string,
     changed: string | null,
     reset: () => void,
-    input: (id: string) => ReactElement,
+    input: (id: string) => ChoiceControl,
     hint?: string,
     waits?: boolean
   ): Item => {
@@ -785,7 +788,7 @@ function PropInput({
   value: unknown;
   held: boolean;
   onChange: (v: StudioPropValue) => void;
-  toggle: (id: string, on: boolean, data: Record<string, string>, onChange: (v: boolean) => void) => ReactElement;
+  toggle: (id: string, on: boolean, data: Record<string, string>, onChange: (v: boolean) => void) => ChoiceControl;
 }) {
   if (schema.type === 'boolean') return toggle(id, value === true || value === 'true', { 'data-studio-prop': name }, onChange);
   if (schema.type === 'enum') {

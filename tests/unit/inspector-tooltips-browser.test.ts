@@ -82,8 +82,12 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-/** A Call to action placed on Home, and made into a component with a name too long for the panel. */
-const LONG_NAME = 'Seasonal promotion banner for the autumn harvest festival weekend';
+/**
+ * A Call to action placed on Home, and made into a component with a name too long for the panel: more than the
+ * heading's three lines hold, with the heading's whole width to itself (nothing beside it while defining).
+ */
+const LONG_NAME =
+  'Seasonal promotion banner for the autumn harvest festival weekend, with the market stalls, the bake-off and the lantern parade';
 function project() {
   const s: ProjectState = createStarterState('blank', 'Expo', false);
   const home = { kind: 'page' as const, id: s.site.homePageId };
