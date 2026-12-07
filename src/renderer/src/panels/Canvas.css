@@ -380,6 +380,10 @@
       outline: 1px solid Canvas;
       outline-offset: 0;
     }
+    .ov-selected.hairline.dim {
+      background: Canvas;
+      outline: 1px dashed SelectedItem;
+    }
     /* The preview's resize grips, in the gutter: system colours, the accent's place taken by Highlight. */
     .frame-handle {
       color: CanvasText;

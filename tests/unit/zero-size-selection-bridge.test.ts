@@ -35,6 +35,7 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}section{height:10
 <div style="content-visibility:hidden"><div style="display:contents" data-so-ctx="page:home" data-so-node="skipped"></div></div>
 <div data-so-ctx="page:home" data-so-node="twin" style="height:20px">Full</div>
 <div style="display:contents" data-so-ctx="page:home" data-so-node="twin"></div>
+<form><input type="hidden" name="checkVisibility"><div style="display:contents" data-so-ctx="page:home" data-so-node="informs"></div></form>
 </main>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -147,6 +148,13 @@ describe.skipIf(!browserInstalled)('a selected element with no size (#4515)', ()
         { width: 700, height: 20, anchor: false },
         { width: 700, height: 0, anchor: true }
       ]);
+  });
+
+  it('marks an empty wrapper in a form whose controls hide its own methods by name', async () => {
+    await select('informs');
+    await expect
+      .poll(async () => (await selectedFor('informs'))?.map((b) => ({ width: b.width, height: b.height, anchor: !!b.anchor })))
+      .toEqual([{ width: 700, height: 0, anchor: true }]);
   });
 
   it('reports the whole box again once the empty container is given content', async () => {

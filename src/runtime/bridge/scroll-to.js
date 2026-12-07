@@ -232,8 +232,8 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
     const wrappers = all.filter((e) => getComputedStyle(e).display === 'contents');
     if (wrappers.length) {
       // Still waited for, but the page is brought to where its content goes meanwhile: an empty wrapper picked in
-      // Layers is marked there (#4515). Not for one just moved or inserted, whose content the page is about to have.
-      const wrapper = moved ? null : wrappers.find((e) => anchorOf(e));
+      // Layers, or moved, is marked there (#4515).
+      const wrapper = wrappers.find((e) => anchorOf(e));
       const at = wrapper && anchorOf(wrapper);
       if (at && !comfortable({ top: at.y, bottom: at.y + at.height }, clearTop(wrapper)))
         scrollTo({ top: scrollY + at.y + at.height / 2 - innerHeight / 2, behavior: 'instant' });

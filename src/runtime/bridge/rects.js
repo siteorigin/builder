@@ -94,12 +94,13 @@ export function sendRects() {
   // Each selected element with no size (an empty container, a wrapper with nothing in it) is reported where it sits,
   // after those with a box, marked as such (#4515): the editor draws a hairline there, and its chip on the first when
   // nothing selected has a box. Nothing else is measured on one: it has no box to keep in view, outline while scrolling,
-  // space or add around. At most a few dozen, since each looks around it on every frame.
-  const anchors = selEls
-    .filter((el, i) => !selBoxes[i])
-    .slice(0, MAX_ANCHORS)
-    .flatMap((el) => anchorOf(el) ?? [])
-    .map((b) => ({ ...b, anchor: true }));
+  // space or add around. At most a few dozen, since each looks around it on every frame; one hidden at this width is
+  // passed over at little cost and counts for none.
+  const anchors = [];
+  for (let i = 0; i < selEls.length && anchors.length < MAX_ANCHORS; i++) {
+    const at = selBoxes[i] ? null : anchorOf(selEls[i]);
+    if (at) anchors.push({ ...at, anchor: true });
+  }
   const headers = headerBoxes();
   placeGhost(sel, headers);
   // A slot's placeholder is outlined where it first shows: a copy hidden at this width (a layout's mobile copy on

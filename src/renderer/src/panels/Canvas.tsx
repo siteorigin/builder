@@ -4422,8 +4422,11 @@ export function Canvas() {
       : !addReady
         ? []
         : [
-            // Not on where a selection with no size sits (#4515): it has no box to add before, after or into.
-            ...(rects.selected.length === 1 && !rects.selected[0].anchor && measuredFor(rectsFor.current.selected, spaceDesc)
+            // Not on where a selection with no size sits (#4515): it has no box to add before, after or into. Its empty
+            // copies, marked after the one with a box, leave that one's buttons as they were.
+            ...(!rects.selected[0]?.anchor &&
+            rects.selected.filter((r) => !r.anchor).length === 1 &&
+            measuredFor(rectsFor.current.selected, spaceDesc)
               ? addPoints(state!, addOwner!, selection).flatMap((p) => {
                   const box = selectedBox(p);
                   return box ? [{ p, box, rtl: selRtl }] : [];

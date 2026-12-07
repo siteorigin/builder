@@ -372,7 +372,7 @@ export function rectOf(el) {
 
 /** Whether the page lays an element out and paints it: one under display:none (on itself or around it) has no box, and
  *  one under content-visibility:hidden (hidden="until-found" included) is laid out but not shown. */
-const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0 && el.checkVisibility?.() !== false;
+const laidOut = (el) => Element.prototype.getClientRects.call(el).length > 0 && Element.prototype.checkVisibility?.call(el) !== false;
 /** Whether `el`, laid out as its children inside `host`, is in what `host` shows: not in a closed disclosure's body, nor
  *  in one whose content the page skips (content-visibility:hidden on `host` itself). */
 function shownIn(el, host) {
@@ -412,7 +412,8 @@ function flowNeighbour(el, host, dir) {
  * in a flex or grid layout, which could place its content anywhere, at the start of that layout's content.
  */
 export function anchorOf(el) {
-  if (!el.isConnected) return null;
+  // Through the prototypes: a form's control named "isConnected" or "clientWidth" would hide the form's own.
+  if (!Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected').get.call(el)) return null;
   if (getComputedStyle(el).display !== 'contents') {
     if (!laidOut(el)) return null;
     const r = Element.prototype.getBoundingClientRect.call(el);
@@ -430,7 +431,8 @@ export function anchorOf(el) {
   const hr = Element.prototype.getBoundingClientRect.call(host);
   const left = hr.left + px(hs.borderLeftWidth) + px(hs.paddingLeft);
   const top = hr.top + px(hs.borderTopWidth) + px(hs.paddingTop);
-  const width = Math.max(0, host.clientWidth - px(hs.paddingLeft) - px(hs.paddingRight));
+  const inner = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth').get.call(host);
+  const width = Math.max(0, inner - px(hs.paddingLeft) - px(hs.paddingRight));
   if (/(^|-)(flex|grid)$/.test(hs.display)) return { x: hs.direction === 'rtl' ? left + width : left, y: top, width: 0, height: 0 };
   const before = flowNeighbour(el, host, -1);
   const after = before ? null : flowNeighbour(el, host, 1);
