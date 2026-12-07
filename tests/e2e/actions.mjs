@@ -12,7 +12,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { flatten, semanticSelector } from '../driver/observe.ts';
 import { Session } from '../driver/session.ts';
-import { eventually, scratch, step } from './harness.mjs';
+import { eventually, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('actions');
 const session = new Session({ parentDir: WORK });
@@ -277,7 +277,11 @@ try {
   });
   const hero = await findLayer('Split hero');
   await click(hero.ref);
-  await eventually(async () => assert.equal((await snapshot({ maxNodes: 20 })).context.selection?.toolbar, 'Split hero actions'));
+  const heroSemantic = await eventually(async () => {
+    const c = (await snapshot({ maxNodes: 20 })).context.selection;
+    assert.equal(c?.toolbar, 'Split hero actions');
+    return c.semantic;
+  });
   const reorderSteps = await applied();
   await eventually(
     async () =>
@@ -315,19 +319,112 @@ try {
   };
   const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
   const windowDrop = { x: drop.x + previewShot.clip.x, y: drop.y + previewShot.clip.y };
-  // The page can reload while the drag moves its drop line; use the measured displacement and assert the saved order.
-  const dragged = await act('ui.drag', {
-    from: { observation: shot.screenshots.observation, surface: 'editor', ...from },
-    by: { x: windowDrop.x - from.x, y: windowDrop.y - from.y }
+  // Test setup, outside the driver: the page's update for the move is held at its route module, so the page has not
+  // rendered the new order while the move is checked (#4507), and is then let go.
+  const previewFrame = await (await session.page.$('.frame-box iframe')).contentFrame();
+  const previewOrigin = new URL(previewFrame.url()).origin;
+  const heldRoute = (url) => url.origin === previewOrigin && url.pathname.endsWith('+page.svelte') && url.searchParams.has('t');
+  let releaseRoute;
+  const routeHeld = new Promise((r) => (releaseRoute = r));
+  let caughtRoute;
+  const routeCaught = new Promise((r) => (caughtRoute = r));
+  await session.app.context().route(heldRoute, async (route) => {
+    caughtRoute();
+    await routeHeld;
+    await route.continue().catch(() => undefined);
   });
-  assert.equal(dragged.target.surface, 'editor', 'the drag started on the editor’s grip');
-  assert.ok(
-    Math.abs(dragged.destination.point.x - windowDrop.x) < 1 && Math.abs(dragged.destination.point.y - windowDrop.y) < 1,
-    'the drag reached the point measured in the preview'
+  /** The hero and logo strip as the page shows them: each visible one's box, and whether it is the move's copy. */
+  const shownSections = () =>
+    previewFrame.evaluate(
+      ({ heroSel, logoSel }) => {
+        // A section's element can lay out only its contents (its own box is empty): its first box with a size stands for it.
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) return r;
+          for (const c of el.children) {
+            const b = box(c);
+            if (b) return b;
+          }
+          return null;
+        };
+        const shown = (sel) =>
+          [...document.querySelectorAll(sel)]
+            .map((el) => ({ el, r: box(el) }))
+            .filter(({ r }) => r)
+            .map(({ el, r }) => ({
+              top: r.top,
+              bottom: r.bottom,
+              left: r.left,
+              width: r.width,
+              height: r.height,
+              copy: !!el.closest('[data-so-move-copy]')
+            }));
+        return {
+          heroes: shown(heroSel),
+          logos: shown(logoSel),
+          copies: document.querySelectorAll('[data-so-move-copy]').length,
+          hidden: document.querySelectorAll('[data-so-move-hidden]').length,
+          innerWidth
+        };
+      },
+      { heroSel: semanticSelector(heroSemantic), logoSel: semanticSelector(logo) }
+    );
+  try {
+    // The page can reload while the drag moves its drop line; use the measured displacement and assert the saved order.
+    const dragged = await act('ui.drag', {
+      from: { observation: shot.screenshots.observation, surface: 'editor', ...from },
+      by: { x: windowDrop.x - from.x, y: windowDrop.y - from.y }
+    });
+    assert.equal(dragged.target.surface, 'editor', 'the drag started on the editor’s grip');
+    assert.ok(
+      Math.abs(dragged.destination.point.x - windowDrop.x) < 1 && Math.abs(dragged.destination.point.y - windowDrop.y) < 1,
+      'the drag reached the point measured in the preview'
+    );
+    await eventually(async () =>
+      assert.deepEqual(
+        (await pageOrder()).slice(0, 3),
+        ['Logo strip', 'Split hero', 'Services grid'],
+        'the hero moved below the logo strip'
+      )
+    );
+    await withTimeout(routeCaught, 10000, 'holding the page’s update for the move');
+    // While the update is held: one hero, the move's copy, below the logo strip, with the selection outline on it.
+    await eventually(async () => {
+      const s = await shownSections();
+      assert.equal(s.heroes.length, 1, 'exactly one hero shows while the update is held');
+      assert.equal(s.heroes[0].copy, true, 'the move’s copy, the page not having rendered the move');
+      assert.equal(s.logos.length, 1, 'one logo strip');
+      assert.ok(s.heroes[0].top >= s.logos[0].bottom - 1, 'the hero shows below the logo strip');
+      const frameBox = await session.page.locator('.frame-box iframe').boundingBox();
+      const scale = frameBox.width / s.innerWidth;
+      const outline = await session.page.locator('.ov-selected').first().boundingBox();
+      assert.ok(outline, 'the selection outline shows');
+      const want = { x: frameBox.x + s.heroes[0].left * scale, y: frameBox.y + s.heroes[0].top * scale };
+      assert.ok(
+        Math.abs(outline.x - want.x) < 4 && Math.abs(outline.y - want.y) < 4 && Math.abs(outline.height - s.heroes[0].height * scale) < 4,
+        `the selection outline is on the moved hero: ${JSON.stringify({ outline, want, height: s.heroes[0].height * scale })}`
+      );
+    }, 8000);
+  } finally {
+    releaseRoute();
+    await session.app.context().unroute(heldRoute);
+  }
+  // Let go, the page renders the move itself: the copy gives way to the page's own hero, still once, below the logo strip.
+  await eventually(
+    async () =>
+      assert.ok(
+        await session.page.evaluate((revision) => window.__appliedRevisions.includes(revision), (await saved()).revision),
+        'the preview has applied the move'
+      ),
+    30000
   );
-  await eventually(async () =>
-    assert.deepEqual((await pageOrder()).slice(0, 3), ['Logo strip', 'Split hero', 'Services grid'], 'the hero moved below the logo strip')
-  );
+  await eventually(async () => {
+    const s = await shownSections();
+    assert.equal(s.copies + s.hidden, 0, 'the copy and what it hid are gone');
+    assert.equal(s.heroes.length, 1, 'exactly one hero shows once the page has the move');
+    assert.equal(s.heroes[0].copy, false, 'the page’s own');
+    assert.ok(s.heroes[0].top >= s.logos[0].bottom - 1, 'below the logo strip');
+  });
   assert.equal(await applied(), reorderSteps + 1, 'one step of history');
   const used = failed(
     await call('ui.click', { target: { observation: shot.screenshots.observation, surface: 'editor', x: grip.x + 2, y: grip.y + 2 } }),
