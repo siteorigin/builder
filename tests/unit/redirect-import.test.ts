@@ -74,6 +74,12 @@ describe('parseRedirectImport', () => {
     ]);
   });
 
+  it('reads two addresses parted by a space by their spaces when the only comma is in a query', () => {
+    expect(parseRedirectImport('/old/ about?tags=one,two')).toEqual([
+      { line: 1, text: '/old/ about?tags=one,two', from: '/old/', to: '/about?tags=one,two', temporary: false }
+    ]);
+  });
+
   it('reads escaped quotes in CSV and old Mac line breaks', () => {
     expect(parseRedirectImport('"/say-""hi""/",/hi/\r/c/ /d/')).toEqual([
       { line: 1, text: '"/say-""hi""/",/hi/', from: '/say-"hi"/', to: '/hi/', temporary: false },
@@ -175,5 +181,34 @@ describe('planRedirectImport', () => {
     expect(p.rows[0].problem).toMatch(/old address and where it sends/);
     expect(p.rows[1].problem).toMatch(/cannot hold a query/);
     expect(p.ops).toEqual([]);
+  });
+});
+
+describe('redirect.add in a long batch', () => {
+  const add = (from: string, to: string): EditOperation => ({ type: 'redirect.add', from, to });
+  it('knows each address it has kept, through a redirect removed or sent elsewhere in the same batch', () => {
+    // Removed, /a/ is free again.
+    const again = run(site(), add('/a/', '/docs/'), { type: 'redirect.remove', from: '/a/' }, add('/a/', '/pricing/'));
+    expect(again.site.redirects).toEqual([{ from: '/a/', custom: true, to: '/pricing/' }]);
+    // Kept twice is refused, however far apart.
+    expect(() => run(site(), add('/a/', '/docs/'), add('/b/', '/docs/'), add('/A/', '/pricing/'))).toThrow(/already sends visitors on/);
+    // A loop is found from where each one now leads, after one is sent elsewhere.
+    expect(() =>
+      run(site(), add('/a/', '/docs/'), add('/b/', '/docs/'), { type: 'redirect.update', from: '/a/', to: '/b/' }, add('/c/', '/a/'), {
+        type: 'redirect.update',
+        from: '/b/',
+        to: '/c/'
+      })
+    ).toThrow(/loop/);
+    expect(() => run(site(), add('/a/', '/b/'), add('/b/', '/a/'))).toThrow(/loop/);
+  });
+
+  it('adds thousands at once without looking through every redirect for each', () => {
+    const many = Array.from({ length: 6000 }, (_, i) => add(`/old-${i}/`, i % 2 ? '/docs/' : `/gone-${i}/`));
+    const t = performance.now();
+    const s = run(site(), ...many);
+    expect(s.site.redirects).toHaveLength(6000);
+    // Looked through whole for each, six thousand take seconds.
+    expect(performance.now() - t).toBeLessThan(1500);
   });
 });

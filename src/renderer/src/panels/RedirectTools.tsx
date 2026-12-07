@@ -171,6 +171,7 @@ export function RedirectImportDialog({
             onChange={(e) => {
               setText(e.target.value);
               setRefused(null);
+              setShown(SHOWN_LINES);
             }}
           />
         </Field>

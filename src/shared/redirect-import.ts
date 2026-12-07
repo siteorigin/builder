@@ -61,6 +61,10 @@ function csvFields(line: string): string[] | null {
 function fieldsOf(line: string, raw: string): string[] {
   // A spreadsheet's cells as copied: an empty first cell is still a cell, so the line's own spaces are not trimmed off.
   if (line.includes('\t')) return raw.split('\t').map((f) => f.trim().replace(/^"(.*)"$/, '$1'));
+  // Addresses parted by spaces whose every comma sits in a query or section ("/old/ about?tags=one,two") are read by
+  // their spaces: a CSV row's commas part its cells.
+  const spaced = line.split(/\s+/);
+  if (spaced.length >= 2 && spaced.length <= 3 && spaced.every((f) => !f.includes(',') || /[?#][^,]*,/.test(f))) return spaced;
   if (line.includes(',') || line.startsWith('"')) {
     const csv = csvFields(line);
     if (csv) return csv;

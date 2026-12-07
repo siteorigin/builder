@@ -76,11 +76,12 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       const checked = validateOperation(op);
       if (!checked.ok) throw new Error(/most|long|big/i.test(checked.message) ? 'An address on this line is too long.' : checked.message);
       if (pageId !== undefined || entryId !== undefined) {
-        // Kept as the operation will keep it, so the lines after see it as it will be.
+        // Kept as the operation will keep it, so the lines after see it as it will be: in place, at the same address, in
+        // the list this line's redirect.add made (whose addresses it keeps, see redirectKeys).
         const list = working.site.redirects as SiteRedirect[];
         const { to: _to, ...rest } = list[list.length - 1];
         void _to;
-        working.site.redirects = [...list.slice(0, -1), { ...rest, ...target } as SiteRedirect];
+        list[list.length - 1] = { ...rest, ...target } as SiteRedirect;
       }
       ops.push(op);
       rows.push({ ...at, from: added.from });

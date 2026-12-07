@@ -455,7 +455,61 @@ export function routeTaken(state: ProjectState, route: string, exceptPageId?: st
 /** Where the old address `route` is kept working, compared as case-insensitive filesystems do; -1 when it is not. */
 export function redirectIndex(state: ProjectState, route: string): number {
   const list: unknown = state.site.redirects;
-  return Array.isArray(list) ? list.findIndex((r) => typeof r?.from === 'string' && r.from.toLowerCase() === route.toLowerCase()) : -1;
+  if (!Array.isArray(list)) return -1;
+  const key = route.toLowerCase();
+  const known = redirectKeys(list);
+  return known ? (known.first.get(key) ?? -1) : list.findIndex((r) => typeof r?.from === 'string' && isAddressKey(r.from, key));
+}
+
+/**
+ * Where each address's first redirect is in a list of them, by the address in lowercase, and the addresses kept more
+ * than once: a long import (#4551) looks each line's address up here rather than through every redirect again. Kept
+ * only for a list redirect.add made (appendRedirect), and only while it is as long as it was then: a list is otherwise
+ * replaced whole, spliced shorter, or given another redirect at the same address (redirect.update), never added to in
+ * place.
+ */
+type RedirectKeys = { length: number; first: Map<string, number>; twice: Set<string> };
+const keysByList = new WeakMap<unknown[], RedirectKeys>();
+
+function addKey(known: RedirectKeys, item: unknown, i: number) {
+  const from = (item as { from?: unknown } | null)?.from;
+  if (typeof from !== 'string') return;
+  const key = from.toLowerCase();
+  if (known.first.has(key)) known.twice.add(key);
+  else known.first.set(key, i);
+}
+
+/** The addresses of a list of redirects redirect.add made, while it is still as it made it. */
+export function redirectKeys(list: unknown[]): RedirectKeys | undefined {
+  const known = keysByList.get(list);
+  return known && known.length === list.length ? known : undefined;
+}
+
+/** Keep `record` after the site's redirects, in a list of its own whose addresses are known (redirectKeys). */
+export function appendRedirect(state: ProjectState, record: SiteRedirect) {
+  const list: unknown[] = Array.isArray(state.site.redirects) ? state.site.redirects : [];
+  let known = redirectKeys(list);
+  // Moved on to the new list: the old one, kept by undo or put back by an import's refused line, finds its own again.
+  if (known) keysByList.delete(list);
+  else {
+    known = { length: 0, first: new Map(), twice: new Set() };
+    for (const [i, item] of list.entries()) addKey(known, item, i);
+  }
+  const next = [...list, record] as SiteRedirect[];
+  addKey(known, record, list.length);
+  known.length = next.length;
+  keysByList.set(next, known);
+  state.site.redirects = next;
+}
+
+/**
+ * Whether `address` is the one `key` (an address in lowercase) names, ignoring case: by length first, so a long list of
+ * redirects is looked through without lowercasing each (Import redirects adds thousands at once, #4551). Lowercase only
+ * ever lengthens an address (İ), so one longer than the key, or shorter with no İ, isn't it.
+ */
+export function isAddressKey(address: string, key: string): boolean {
+  if (address.length > key.length || (address.length < key.length && !address.includes('\u0130'))) return false;
+  return address.toLowerCase() === key;
 }
 
 /**
