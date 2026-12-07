@@ -23,8 +23,9 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/renderer/src/lib/actions.ts'
     ])
       expect(files).not.toContain(file);
-    // Welcome's own dialogs are the only panels: Settings and the settings it shows (My themes and SiteOrigin AI among them).
+    // Welcome's own dialogs are the only panels: Settings and the settings it shows (My themes, SiteOrigin AI and Dictation among them).
     expect(files.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([
+      'src/renderer/src/panels/DictationSettings.tsx',
       'src/renderer/src/panels/LocalModelSettings.tsx',
       'src/renderer/src/panels/MyThemes.tsx',
       'src/renderer/src/panels/SettingsModal.tsx',

@@ -27,10 +27,20 @@ describe('the packaged app’s metadata', () => {
     'NSAudioCaptureUsageDescription',
     'NSBluetoothAlwaysUsageDescription',
     'NSBluetoothPeripheralUsageDescription',
-    'NSCameraUsageDescription',
-    'NSMicrophoneUsageDescription'
+    'NSCameraUsageDescription'
   ])('removes %s from the macOS bundle', (key) => {
     expect(config.mac.extendInfo).toHaveProperty(key, null);
+  });
+
+  it('says why it asks for the microphone, which on-device dictation hears and nothing sends anywhere (#4535)', () => {
+    const why = config.mac.extendInfo?.NSMicrophoneUsageDescription;
+    expect(why).toEqual(
+      expect.stringMatching(/^SiteOrigin Builder turns what you say into text on this computer\b.*never sent anywhere\.$/)
+    );
+  });
+
+  it('unpacks the dictation engine’s native module with the libraries beside it, which cannot load from inside the archive', () => {
+    expect((config as unknown as { asarUnpack: string[] }).asarUnpack).toContain('**/node_modules/sherpa-onnx-*/**/*');
   });
 
   it('ships the app icon beside the resources on Windows and Linux, where About and a Linux window read it (window-icon.ts)', () => {

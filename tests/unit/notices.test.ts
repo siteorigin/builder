@@ -332,6 +332,35 @@ describe('the licence text a package carries', () => {
     }
   });
 
+  it('gives the dictation engine’s packages, which carry no licence text, sherpa-onnx’s and ONNX Runtime’s (#4535)', () => {
+    const modules = join(process.cwd(), 'node_modules');
+    const wrapper = notices.readPackage(join(modules, 'sherpa-onnx-node'));
+    expect(wrapper.texts.map((t: { file: string }) => t.file)).toContain('sherpa-onnx.LICENSE');
+    expect(wrapper.texts.find((t: { file: string }) => t.file === 'sherpa-onnx.LICENSE')?.text).toMatch(
+      /^Apache License\s+Version 2\.0, January 2004/
+    );
+    expect(wrapper.missing).toBe(false);
+    // The native build installed for this computer, whichever it is: its module and ONNX Runtime's libraries.
+    const builds = readdirSync(modules).filter((n) => /^sherpa-onnx-(darwin|linux|win)-/.test(n));
+    expect(builds.length).toBeGreaterThan(0);
+    for (const name of builds) {
+      const build = notices.readPackage(join(modules, name));
+      const files = build.texts.map((t: { file: string }) => t.file);
+      expect(files, name).toEqual(
+        expect.arrayContaining(['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE', 'onnxruntime-ThirdPartyNotices.txt'])
+      );
+      // What ONNX Runtime is built from, Protocol Buffers' binary-redistribution notice among it.
+      const thirdParty = build.texts.find((t: { file: string }) => t.file === 'onnxruntime-ThirdPartyNotices.txt')?.text ?? '';
+      expect(thirdParty).toMatch(/^THIRD PARTY SOFTWARE NOTICES AND INFORMATION/);
+      expect(thirdParty).toContain('protocolbuffers/protobuf');
+      expect(thirdParty.length).toBeGreaterThan(300_000);
+      expect(build.texts.find((t: { file: string }) => t.file === 'onnxruntime.LICENSE')?.text).toMatch(
+        /^MIT License\n\nCopyright \(c\) Microsoft Corporation/
+      );
+      expect(build.missing, name).toBe(false);
+    }
+  });
+
   it('carries Lucide’s ISC licence with the Feather attribution it keeps', () => {
     const lucide = notices.readPackage(join(process.cwd(), 'node_modules', 'lucide-react'));
     expect(lucide.licence).toBe('ISC');

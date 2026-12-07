@@ -12,6 +12,7 @@ import {
   Info,
   KeyRound,
   Laptop,
+  Mic,
   Monitor,
   Moon,
   Server,
@@ -56,6 +57,7 @@ import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName, localUnto
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@shared/ai-routing';
 import { MyThemes } from './MyThemes';
+import { DictationSettings } from './DictationSettings';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
@@ -2063,6 +2065,12 @@ export function SettingsModal() {
                   )}
                 </>
               )
+            },
+            {
+              value: 'dictation',
+              label: 'Dictation',
+              icon: <Mic aria-hidden="true" />,
+              panel: () => <DictationSettings />
             }
           ]}
         />

@@ -13,6 +13,7 @@ import {
   session as electronSession,
   shell,
   Menu,
+  systemPreferences,
   utilityProcess,
   webFrameMain
 } from 'electron';
@@ -168,6 +169,8 @@ import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { blockWebviews, hardenEditorSession, withEditorHeaders } from './editor-security';
+import { createDictation, type Dictation } from './dictation/dictation';
+import type { MicrophoneAccess } from '@shared/dictation';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
@@ -1201,6 +1204,54 @@ function postImportChoices(v: unknown): PostImportChoices {
   };
 }
 
+/** What the system says about this app using the microphone: macOS and Windows keep an answer, Linux none. */
+function microphoneAccess(): MicrophoneAccess {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return 'unknown';
+  try {
+    return systemPreferences.getMediaAccessStatus('microphone') as MicrophoneAccess;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * On-device dictation (#4535), made when first asked for: its models in the app's data folder, downloaded through
+ * Chromium's network stack (the system's proxy settings), and its engine in a utility process that gets nothing of
+ * the app's environment but what a process needs to start. An automated launch never asks the system about the
+ * microphone: a question would show a prompt.
+ */
+let dictationService: Dictation | null = null;
+function dictation(): Dictation {
+  return (dictationService ??= createDictation({
+    root: join(app.getPath('userData'), 'dictation-models'),
+    fetch: (url, init) => net.fetch(url, { headers: init.headers, signal: init.signal }),
+    spawn: () => {
+      const env: Record<string, string> = {};
+      for (const k of ['PATH', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k]!;
+      return utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'dictation-worker.js'), [], {
+        serviceName: 'SiteOrigin dictation',
+        env
+      });
+    },
+    // Whisper decodes on up to four cores, leaving one for the editor.
+    threads: Math.max(1, Math.min(4, availableParallelism() - 1)),
+    settings: async () => (await loadSettings()).settings.dictation,
+    microphone: {
+      status: microphoneAccess,
+      ask: async () => process.platform === 'darwin' && !automated && systemPreferences.askForMediaAccess('microphone')
+    },
+    reveal: (path) => void mkdir(path, { recursive: true }).then(() => shell.openPath(path)),
+    send: (channel, change) => controller.send(channel, change),
+    sendEvent: (event) => controller.send('dictation:event', event)
+  }));
+}
+
+/** The system's microphone privacy settings, where the app's access is allowed again (macOS and Windows). */
+const MICROPHONE_SETTINGS: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  win32: 'ms-settings:privacy-microphone'
+};
+
 function isEditorUrl(url: string): boolean {
   try {
     const u = new URL(url);
@@ -1366,6 +1417,19 @@ function registerIpc() {
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
   handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
+  // On-device dictation (#4535), from Settings › Dictation and, later, the chat's microphone.
+  handle('dictation:status', () => dictation().status());
+  handle('dictation:download', (tier: unknown) => dictation().download(tier));
+  handle('dictation:pause', (tier: unknown) => dictation().pause(tier));
+  handle('dictation:remove', (tier: unknown) => dictation().remove(tier));
+  handle('dictation:revealFolder', () => dictation().revealFolder());
+  handle('dictation:openMicrophoneSettings', async () => {
+    const link = MICROPHONE_SETTINGS[process.platform];
+    if (link) await shell.openExternal(link);
+  });
+  handle('dictation:check', () => dictation().check());
+  handle('dictation:start', () => dictation().start());
+  handle('dictation:stop', (session: unknown, mode: unknown) => dictation().stop(session, mode));
   handle('app:setCredentialProtection', async (on: unknown) => {
     const dir = app.getPath('userData');
     if (typeof on !== 'boolean') return credentialProtection(dir);
@@ -2804,6 +2868,11 @@ function registerIpc() {
     dialogWindow = open ? win : null;
     updateProjectMenu();
   });
+  // A dictation's audio, sent rather than asked, many times a second: dropped unless the editor's own page sent it.
+  ipcMain.on('dictation:audio', (event, session: unknown, samples: unknown) => {
+    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
+    dictationService?.audio(session, samples);
+  });
   ipcMain.on('inspect:result', (event, requestId: string, report: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     pendingInspections.get(requestId)?.(report);
@@ -3048,6 +3117,8 @@ async function createWindow() {
     void controller.stopProjectChecks();
     controller.cancelSiteExports();
     controller.dropBackupPasswords();
+    // A dictation it started ends, and the microphone is no longer granted (#4535).
+    dictationService?.release();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
     desktop?.windows.gone(selfId, { closed: false });
     committed = false;
@@ -3094,12 +3165,15 @@ async function createWindow() {
   self.on('unresponsive', () => leaveGate.editorUnresponsive());
   self.on('responsive', () => leaveGate.editorResponsive());
   self.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) leaveGate.editorReplaced();
+    if (!details.isMainFrame || details.isSameDocument) return;
+    leaveGate.editorReplaced();
   });
   // A new page has replaced the editor (it committed): only it may say it is ready for menu commands from here on.
   // A navigation the editor refuses never commits, so it leaves the editor ready.
   // A project ZIP file being opened for the replaced editor is called off too: its trust prompt has no one to answer it.
   self.webContents.on('did-navigate', () => {
+    // The replaced page took its dictation with it: the new one is never granted the microphone it held (#4535).
+    dictationService?.release();
     // A new page is the editor again, however it was loaded: an answer to an earlier crash's question does nothing.
     recovery.settle();
     menuCommands.unready(self);
@@ -3117,6 +3191,8 @@ async function createWindow() {
   });
   self.on('closed', () => {
     recovery.settle();
+    // A dictation the closed editor started ends with it (#4535).
+    dictationService?.release();
     // Nobody is left to release the images it pasted or was downloading.
     pastedImages.releaseAll();
     if (win === self) win = null;
@@ -3702,7 +3778,8 @@ app.whenReady().then(async () => {
   });
   // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
   // writes, and reaching the preview server on this computer), and every download.
-  hardenEditorSession(electronSession.defaultSession, isEditorUrl);
+  // The microphone only while a dictation holds it (#4535).
+  hardenEditorSession(electronSession.defaultSession, isEditorUrl, () => dictationService?.capturing() ?? false);
   // The website's icons are drawn in the media worker, from before any project opens.
   // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
   // again. The record of them is the app's own, in its profile.
@@ -3773,6 +3850,8 @@ app.on('will-quit', () => {
   stopThreadPool();
   stopPhotoDecoders();
   stopPostReads();
+  // A model download keeps what it has, for Resume next time; the dictation engine ends.
+  void dictationService?.dispose();
   stopSourceSyncs();
   stopGitWorker();
   stopToolsChecks();

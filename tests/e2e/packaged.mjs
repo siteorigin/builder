@@ -40,7 +40,12 @@ if (process.platform === 'darwin') {
   const plistPath = join(dirname(realpathSync(executablePath)), '..', 'Info.plist');
   const plist = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', plistPath], { encoding: 'utf8' }));
   const declared = Object.keys(plist).filter((key) => /^NS(Camera|Microphone|AudioCapture|Bluetooth\w*)UsageDescription$/.test(key));
-  assert.deepEqual(declared, [], 'the bundle declares no camera, microphone, audio capture or Bluetooth use');
+  // The microphone alone, for on-device dictation (#4535).
+  assert.deepEqual(
+    declared,
+    ['NSMicrophoneUsageDescription'],
+    'the bundle declares microphone use, and no camera, audio capture or Bluetooth use'
+  );
   assert.equal(plist.LSApplicationCategoryType, 'public.app-category.graphics-design', 'the bundle is in Graphics & Design');
 }
 /**
@@ -284,6 +289,13 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     [catalogue.packs.map((p) => p.id), catalogue.refused],
     [shippedThemes, []],
     'the packaged app loads its bundled themes and refuses none'
+  );
+  // On-device dictation (#4535): its utility process loads sherpa-onnx's native module and ONNX Runtime from outside
+  // the archive (electron-builder.yml asarUnpack), with no model or microphone needed to prove it.
+  assert.deepEqual(
+    await win.evaluate(() => window.builder.dictation.check()),
+    { ok: true },
+    'the packaged dictation engine loads its native module'
   );
 
   // Help > Third-Party Notices hands that file to the desktop (recorded, as a test drives the app).
