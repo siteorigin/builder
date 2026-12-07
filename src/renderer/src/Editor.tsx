@@ -171,6 +171,7 @@ import { aiFeaturesOn } from './lib/ai-features';
 import {
   admittedRemote,
   confirmLeaveLive,
+  guestReadsPost,
   guestViewRefused,
   isRemoteShell,
   LOCAL_PROJECT_COMMANDS,
@@ -1215,10 +1216,11 @@ export function Editor() {
       // Preview chosen in the toolbar while writing: the post open is what is previewed, once what was typed is saved.
       else if (prev.mode === 'edit' && s.mode === 'preview' && s.workspace === 'posts' && s.postView === 'write') {
         if (!s.post) return setState({ postView: 'preview' });
-        // The writer stays until what it holds is saved: text that could not be stays in view, with its note.
+        // The writer stays until what it holds is saved: text that could not be stays in view, with its note. A guest's
+        // published post saves nothing: it previews as it is, for a note on it (#4323).
         const asked = s.post;
         const request = (pending = { askedIn: s.snapshot?.workspaceKey });
-        void saveOpenPost().then((saved) => {
+        void (guestReadsPost(s, asked) ? Promise.resolve(true) : saveOpenPost()).then((saved) => {
           // Ended meanwhile: whatever the author did since is theirs.
           if (pending !== request) return;
           pending = null;

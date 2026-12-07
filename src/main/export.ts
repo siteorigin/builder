@@ -3,6 +3,7 @@
  * to hand over. Nothing here depends on Electron, so it is unit tested directly.
  */
 import { isSvgIconAsset } from '@shared/asset-icons';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { galleryAssetIds } from '@shared/gallery-field';
 import { listFieldReferences } from '@shared/list-field';
 import { markdownMirrorRoute } from '@shared/llms';
@@ -2695,7 +2696,13 @@ export async function finishExportedSource(
         installedThemeRequirement(state),
         runsOnNode(state.site),
         originals,
-        projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)
+        projectHandover(
+          state,
+          [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))],
+          bound,
+          published
+        ),
+        isShopifyConnection(state.site.shopify)
       )
     );
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -2902,7 +2909,9 @@ export function isGeneratedReadme(text: string): boolean {
         [false, true].flatMap((entries) =>
           [false, true].flatMap((sources) =>
             [false, true].flatMap((node) =>
-              [false, true].map((originals) => projectReadme(title, drafts, n, entries, sources, theme, node, originals))
+              [false, true].flatMap((originals) =>
+                [false, true].map((shop) => projectReadme(title, drafts, n, entries, sources, theme, node, originals, '', shop))
+              )
             )
           )
         )
@@ -3044,7 +3053,8 @@ export function projectReadme(
   theme: { id: string; name: string; version: string } | null = null,
   node = false,
   originals = false,
-  handover = ''
+  handover = '',
+  shop = false
 ): string {
   return `# ${name}
 
@@ -3084,11 +3094,15 @@ ${README_REDIRECTS}
 
 The build names each file in \`build/_app/immutable/\` (the site's scripts, styles and fonts) by its contents, so a file that changes gets a new address. \`static/_headers\` (\`build/_headers\` after a build) tells Cloudflare Pages and Netlify that browsers may use those files for a year without asking for them again (\`Cache-Control: ${IMMUTABLE_CACHE_CONTROL}\`). ${README_CACHING} Every other file keeps the host's own caching, since its address stays the same when it changes.
 
-### Shopify storefront
+${
+  shop
+    ? `### Shopify storefront
 
 A site connected to a Shopify store asks the store's Storefront API for its products, with the public token alone: no private token belongs in a static website. \`npm run build\` makes a page of each product and collection the store has then (the first 500 of each), so build and publish again after adding products for search engines to find them. Until then a new product's address works all the same: \`build/404.html\` sends the visitor on to \`build/_shop/\`, which asks the store and shows the product at its own address. So the host must show \`404.html\` at missing addresses (see Not-found page above). A shop whose prices and stock change often is better built as a site with a server.
 
 `
+    : ''
+}`
   }## Project layout
 
 - \`src/\`: the website's source. \`src/routes/\` and \`src/lib/siteorigin/\` hold the generated SvelteKit pages, components and styles.
