@@ -1,8 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { verifyDeviceChallenge, verifyDeviceClaim, verifyRegistration, inviteDigest } from '../../src/shared/editorial/bootstrap';
-import { fromBase64Url, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
+import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
 import {
-  checkSubmissionFrames,
   decisionDigest,
   recipientKeyId,
   recipientsProblem,
@@ -15,7 +14,10 @@ import {
   ACK_DATA_SCHEMA,
   authenticated,
   CHALLENGE_REQUEST_SCHEMA,
+  CHUNK_FETCH_DATA_SCHEMA,
+  CHUNK_UPLOAD_DATA_SCHEMA,
   CLAIM_DATA_SCHEMA,
+  COMMIT_DATA_SCHEMA,
   DECISION_DATA_SCHEMA,
   FETCH_DATA_SCHEMA,
   LEASE_ACQUIRE_DATA_SCHEMA,
@@ -36,8 +38,10 @@ import {
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes } from '../../src/shared/editorial/wire';
 import type { z } from 'zod';
+import { DELETE_BATCH, r2BlobStore } from './blob-store';
 import type { Env } from './config';
 import { MAILBOX_HEADERS, mailboxJson } from './http';
+import { MailboxAttachments } from './mailbox-attachments';
 import { MailboxStore, refuse, type CheckedProof, type Outcome, type Sql } from './mailbox-store';
 
 /**
@@ -50,13 +54,19 @@ import { MailboxStore, refuse, type CheckedProof, type Outcome, type Sql } from 
  * store, whose transaction checks again whatever another request could have changed in the meantime, so an
  * interleaving can never act on a grant, a challenge, a lease or a quota as it was before an await.
  *
- * Its alarm is set for the next thing due (grants lapsing, messages and receipts expiring, challenges and the lease
- * running out) in the same synchronous turn as each change, so the runtime commits the two together: no change is
- * ever stored without the alarm that will expire it. Every operation also expires what is already due first, as of
- * its own time, so a late alarm never extends anyone's access.
+ * A submission's attachments are kept in the relay's private R2 bucket, MAILBOX_BLOBS (mailbox-attachments.ts), their
+ * chunks sent and fetched one request at a time through the operations below. Without the binding, the mailbox takes
+ * submissions with no attachments and refuses the rest.
+ *
+ * Its alarm is set for the next thing due (grants lapsing, uploads, messages and receipts expiring, challenges and the
+ * lease running out, objects to delete) in the same synchronous turn as each change, so the runtime commits the two
+ * together: no change is ever stored without the alarm that will expire it. Every operation also expires what is
+ * already due first, as of its own time, so a late alarm never extends anyone's access.
  */
 export class EditorialMailbox extends DurableObject<Env> {
   private readonly store: MailboxStore;
+  /** The mailbox's attachments, or null on a relay without the bucket's binding. */
+  private readonly attachments: MailboxAttachments | null;
   /** The alarm as last set, or undefined when unknown (after waking, once it has fired, or after a failed write). */
   private alarmAt: number | null | undefined = undefined;
   /** The last alarm write, which the alarm handler waits for so that a failed one fails the alarm and is retried. */
@@ -67,16 +77,22 @@ export class EditorialMailbox extends DurableObject<Env> {
     const sql: Sql = { exec: (query, ...bindings) => ctx.storage.sql.exec(query, ...bindings) };
     // The next deadline is read inside the transaction, so anything that throws rolls back the whole change; the alarm
     // is set straight after, in the same synchronous turn, so Cloudflare commits the two together.
-    this.store = new MailboxStore(sql, (fn) => {
-      let next: number | null = null;
-      const result = ctx.storage.transactionSync(() => {
-        const value = fn();
-        next = this.store.nextDeadline();
-        return value;
-      });
-      this.schedule(next);
-      return result;
-    });
+    this.store = new MailboxStore(
+      sql,
+      (fn) => {
+        let next: number | null = null;
+        const result = ctx.storage.transactionSync(() => {
+          const value = fn();
+          next = this.store.nextDeadline();
+          return value;
+        });
+        this.schedule(next);
+        return result;
+      },
+      // The object's own ID names its objects in the bucket: unique to this mailbox at this origin.
+      ctx.id.toString()
+    );
+    this.attachments = env.MAILBOX_BLOBS ? new MailboxAttachments(this.store, r2BlobStore(env.MAILBOX_BLOBS)) : null;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -98,6 +114,10 @@ export class EditorialMailbox extends DurableObject<Env> {
     this.alarmAt = undefined;
     this.alarmWrite = Promise.resolve();
     this.store.expireDue(Date.now());
+    // Then the objects due for deletion. A deletion that fails is put off and tried again by a later alarm; without the
+    // bucket's binding (taken away after objects were written) they can only be put off, so the alarm never spins.
+    if (this.attachments) await this.attachments.drain();
+    else this.store.claimDeletions(Date.now(), DELETE_BATCH);
     await this.alarmWrite;
   }
 
@@ -177,6 +197,30 @@ export class EditorialMailbox extends DurableObject<Env> {
         return this.withProof(origin, mailboxId, operation, SUBMISSION_DATA_SCHEMA, body, ['device'], (proof, data) =>
           this.submission(proof, mailboxId, data)
         );
+      case 'submissions/chunk':
+        return this.withProof(origin, mailboxId, operation, CHUNK_UPLOAD_DATA_SCHEMA, body, ['device'], async (proof, data) => {
+          if (!this.attachments) return refuse(422, 'attachments_unsupported');
+          const { frame, ...place } = data;
+          return this.attachments.putChunk(proof, place, fromBase64Url(frame)!);
+        });
+      case 'submissions/commit':
+        return this.withProof(origin, mailboxId, operation, COMMIT_DATA_SCHEMA, body, ['device'], async (proof, data) =>
+          this.attachments ? this.attachments.commit(proof, data) : refuse(422, 'attachments_unsupported')
+        );
+      case 'inbox/chunk':
+      case 'review/chunk': {
+        const queue = operation.split('/')[0] as 'inbox' | 'review';
+        return this.withProof(
+          origin,
+          mailboxId,
+          operation,
+          CHUNK_FETCH_DATA_SCHEMA,
+          body,
+          queue === 'inbox' ? ['owner'] : ['device'],
+          async (proof, { seq, ...place }) =>
+            this.attachments ? this.attachments.readChunk(proof, queue, seq, place) : refuse(404, 'not_found')
+        );
+      }
       case 'decisions':
         return this.withProof(origin, mailboxId, operation, DECISION_DATA_SCHEMA, body, ['owner', 'device'], (proof, data) =>
           this.decision(proof, mailboxId, data)
@@ -210,9 +254,12 @@ export class EditorialMailbox extends DurableObject<Env> {
         );
       }
       case 'inbox/ack':
-        return this.withProof(origin, mailboxId, operation, ACK_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
-          this.store.ack(proof, data.lease, data.seq, data.messageId, data.digest, now())
-        );
+        return this.withProof(origin, mailboxId, operation, ACK_DATA_SCHEMA, body, ['owner'], async (proof, data) => {
+          const acked = this.store.ack(proof, data.lease, data.seq, data.messageId, data.digest, now());
+          // What the owner has kept is deleted at once; whatever the bucket does not delete now, the alarm retries.
+          await this.attachments?.drain();
+          return acked;
+        });
       case 'lease/acquire':
         return this.withProof(origin, mailboxId, operation, LEASE_ACQUIRE_DATA_SCHEMA, body, ['owner'], async (proof, data) =>
           this.store.acquireLease(proof, data.holderId, now())
@@ -297,25 +344,29 @@ export class EditorialMailbox extends DurableObject<Env> {
     return run({ kind: 'device', challenge: proof.challenge }, data);
   }
 
-  /** A writer's sealed submission: signed by its grant's bound device, sealed to exactly whom its assignment names. */
+  /**
+   * A writer's sealed submission: signed by its grant's bound device, sealed to exactly whom its assignment names, with
+   * its body. Its attachments' chunks follow it (submissions/chunk), so only its body's frames are checked here.
+   */
   private async submission(proof: CheckedProof, mailboxId: string, data: z.infer<typeof SUBMISSION_DATA_SCHEMA>): Promise<Outcome> {
     if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
     const grant = this.store.deviceGrant(proof.challenge.grantId);
     const owner = this.store.owner()!;
     if (!grant?.deviceKey) return refuse(401, 'unauthenticated');
-    // Attachments are stored in their own blob store (#4335); until it lands a submission carries its body alone.
-    if (data.envelope.attachments.length > 0) return refuse(422, 'attachments_unsupported');
+    if (data.envelope.attachments.length > 0 && !this.attachments) return refuse(422, 'attachments_unsupported');
     const envelope = await verifySubmissionEnvelope(data.envelope, grant.deviceKey);
     if (!envelope || envelope.context.mailboxId !== mailboxId || envelope.context.grantId !== grant.grantId)
       return refuse(422, 'invalid_message');
     const assignment = grant.scope.assignments.find((a) => a.assignmentId === envelope.context.assignmentId);
     if (!assignment || recipientsProblem(envelope, owner.encryptionKeyId, assignment)) return refuse(422, 'invalid_message');
     const frames = decodeFrames(data.body);
-    if (!frames || !(await checkSubmissionFrames(envelope, frames, []))) return refuse(422, 'invalid_message');
+    if (!frames || !(await checkStreamFrames(envelope.body, frames))) return refuse(422, 'invalid_message');
     return this.store.submit(
       proof,
       { envelope, digest: await submissionDigest(envelope), body: data.body, cipherBytes: submissionCipherBytes(envelope) },
-      Date.now()
+      Date.now(),
+      // Used only if it has attachments, as the upload's ID.
+      newId()
     );
   }
 

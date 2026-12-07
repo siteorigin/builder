@@ -23,6 +23,14 @@ class_name = "SessionRoom"
 name = "MAILBOXES"
 class_name = "EditorialMailbox"
 
+# Contributor mailboxes' attachments (README.md, Contributor mailboxes): the sealed chunks of writers' photos, which
+# only the mailbox's object reads and writes, in a private bucket with no public access. Optional: a mailbox without it
+# takes submissions with no attachments and refuses the rest. `wrangler dev` and the tests simulate it locally. The
+# deployed bucket has two lifecycle rules: `staging/` expires after 1 day and `committed/` after 30 (README.md).
+[[r2_buckets]]
+binding = "MAILBOX_BLOBS"
+bucket_name = "siteorigin-builder-mailbox-blobs"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SessionRoom"]
