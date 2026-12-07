@@ -23,7 +23,7 @@ import { publishedState } from '@engine/published-state';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
-import { droppedLinksText, MIN_SECRET_LENGTH, secretEnvName, sourceSecretNames } from '@shared/sources';
+import { droppedLinksText, editsDrafts, MIN_SECRET_LENGTH, secretEnvName, sourceReadSecretNames, writeSecretName } from '@shared/sources';
 import { newId } from '@shared/ids';
 import { slugify } from '@shared/routes';
 import { foreignDocument, foreignFormat, readState, stateToDocs } from '../project/documents';
@@ -325,9 +325,17 @@ export async function commitWrites(dir: string, writes: readonly PlannedWrite[],
 const keptNote = (rel: string) =>
   `${rel} was changed or removed while the sync was writing it, so it was left as it is. Open the project in SiteOrigin Builder and restore it in Project health.`;
 
-/** The secrets every source signs in with, from the environment, or why they cannot be read. */
+/**
+ * The secrets every source reads with, from the environment, or why they cannot be read. The secret a Sanity source
+ * edits its drafts with (#4651) is never one: a sync only reads, and no read sends it.
+ */
 export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Record<string, string | undefined>>): Record<string, string> {
-  const names = [...new Set(sources.flatMap((s) => sourceSecretNames(s)))].sort();
+  const names = [...new Set(sources.flatMap((s) => sourceReadSecretNames(s)))].sort();
+  // By the variable each is read from: `cms-write` and `CMS_WRITE` are the same one.
+  const writes = new Set(sources.flatMap((s) => (editsDrafts(s) && writeSecretName(s) ? [secretEnvName(writeSecretName(s)!)] : [])));
+  const sent = names.find((n) => writes.has(secretEnvName(n)));
+  if (sent !== undefined)
+    throw new SyncCliError(`A source reads with ${sent}, the secret a Sanity source edits its drafts with, which a sync never sends.`);
   const byVar = new Map<string, string>();
   const out: Record<string, string> = {};
   const missing: string[] = [];
@@ -344,6 +352,13 @@ export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Reco
   if (missing.length)
     throw new SyncCliError(
       `Set ${missing.join(', ')} to the secret${missing.length === 1 ? '' : 's'} the project's sources sign in with, then sync again.`
+    );
+  // Nor the same token under another variable: an editing variable set here holds the value no read sends.
+  const editing = new Set([...writes].map((v) => env[v]).filter((x): x is string => typeof x === 'string' && x.length > 0));
+  const same = Object.keys(out).find((n) => editing.has(out[n]));
+  if (same !== undefined)
+    throw new SyncCliError(
+      `${secretEnvName(same)} holds the token a Sanity source edits its drafts with, which a sync never sends. Give the source a token of its own to read with.`
     );
   return out;
 }
@@ -469,7 +484,7 @@ async function syncSources(
       if (e instanceof SyncPlanError) throw say(e.message);
       throw e;
     }
-    const own = Object.fromEntries(sourceSecretNames(source).map((n) => [n, secrets[n]]));
+    const own = Object.fromEntries(sourceReadSecretNames(source).map((n) => [n, secrets[n]]));
     let result;
     try {
       result = await opts.runner.run(source.name, { ...sourceRequest(state, source), secrets: own, known: knownHashes(state, source) });

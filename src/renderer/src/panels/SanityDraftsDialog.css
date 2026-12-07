@@ -1,0 +1,134 @@
+@layer components {
+  /* ---------- Sanity drafts (SanityDraftsDialog.tsx, #4651) ----------
+     A list of the source's documents, then one document's details as a column of fields; its history below them. */
+  .sdr {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .sdr-intro,
+  .sdr-quiet {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .sdr-intro {
+    font-size: 13px;
+  }
+  .sdr-notice {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--panel-2);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .sdr-notice.is-error {
+    color: var(--red-ink);
+  }
+  .sdr-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sdr-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    max-height: 320px;
+    overflow: auto;
+  }
+  .sdr-list > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .sdr-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sdr-row:hover:not(:disabled),
+  .sdr-row:focus-visible {
+    background: var(--hover);
+  }
+  .sdr-row-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sdr-form {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sdr-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .sdr-error {
+    margin: 4px 0 0;
+    color: var(--red-ink);
+    font-size: 12px;
+  }
+  .sdr-history {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .sdr-history > h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .sdr-revision {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .sdr-revision p {
+    margin: 0;
+  }
+  .sdr-revision dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 12px;
+    font-size: 12px;
+  }
+  .sdr-revision dl > div {
+    display: contents;
+  }
+  .sdr-revision dt {
+    color: var(--text-2);
+  }
+  .sdr-revision dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}

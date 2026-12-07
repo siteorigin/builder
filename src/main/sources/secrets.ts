@@ -20,8 +20,19 @@ import { envLinkProblem } from '@shared/endpoint-env';
 /** A secret as kept: its own value, or a link to the endpoint variable whose value it takes from the folder's .env. */
 type Kept = string | { env: string };
 
-/** Secrets by project ID, then by the project's folder (canonical), then by name. */
-type SecretFile = Record<string, Record<string, Record<string, Kept>>>;
+/**
+ * Secrets by project ID, then by the project's folder (canonical), then by name; beside them, under WRITE_MARKS, the
+ * names a Sanity source of the project edits its drafts with (#4651), which no read is ever sent.
+ */
+type SecretFile = Record<string, Record<string, Record<string, Kept | string[]>>>;
+
+/** Where a folder's secrets name the ones that edit Sanity drafts: never a secret's name (each starts with a letter). */
+const WRITE_MARKS = '$write';
+/** The most names a folder keeps marked: far more than a project has sources. */
+const MAX_WRITE_MARKS = 200;
+
+/** What a secret is resolved for: a read (a Test, a sync), or editing a Sanity source's drafts. */
+export type SecretPurpose = 'read' | 'write';
 
 /** The longest secret kept: a signed token can be long, but a value this large is no token. */
 export const MAX_SECRET_LENGTH = 16_384;
@@ -55,9 +66,21 @@ export interface SecretStore {
   names(projectId: string): Promise<string[]>;
   /**
    * The values of `names` for project `projectId` in this folder, by name, for the sync worker that signs in with them.
-   * Rejects, naming the first one missing, unless it has every one.
+   * Rejects, naming the first one missing, unless it has every one. For a read (the default), it also rejects a secret
+   * that edits Sanity drafts (#4651), or one that is the same credential: linked to the same endpoint variable, or
+   * holding the same value; `editing` names more secrets to treat so for this read (the ones settings being tested edit
+   * with, not saved to yet). For `write`, only a secret marked to edit drafts is resolved.
    */
-  resolve(projectId: string, names: readonly string[]): Promise<Record<string, string>>;
+  resolve(
+    projectId: string,
+    names: readonly string[],
+    purpose?: SecretPurpose,
+    editing?: readonly string[]
+  ): Promise<Record<string, string>>;
+  /** Mark `name` as a secret project `projectId` edits Sanity drafts with in this folder, for as long as the folder keeps secrets. */
+  markWrite(projectId: string, name: string): Promise<void>;
+  /** The names marked to edit drafts (markWrite). */
+  writeNames(projectId: string): Promise<string[]>;
   /**
    * Every value kept for project `projectId`, in this folder and every other one a copy of it is in, to look for in
    * what a sync brings and take out of what it says: a copy's settings can hold the original's token.
@@ -149,7 +172,9 @@ export function createSecretStore(file: () => string): SecretFileStore {
       parsed = null;
     }
     // Held to what a change may save, so no value is sent that the redaction would miss.
-    const folder = (f: unknown) => isRecord(f) && Object.entries(f).every(([k, v]) => isSecretName(k) && (sound(v) || isLink(v)));
+    const marks = (v: unknown) => Array.isArray(v) && v.length <= MAX_WRITE_MARKS && v.every(isSecretName);
+    const folder = (f: unknown) =>
+      isRecord(f) && Object.entries(f).every(([k, v]) => (k === WRITE_MARKS ? marks(v) : isSecretName(k) && (sound(v) || isLink(v))));
     if (
       !isRecord(parsed) ||
       !Object.entries(parsed).every(
@@ -161,11 +186,19 @@ export function createSecretStore(file: () => string): SecretFileStore {
       );
     return parsed as SecretFile;
   };
-  const project = (all: SecretFile, projectId: string): Record<string, Record<string, Kept>> =>
+  const project = (all: SecretFile, projectId: string): Record<string, Record<string, Kept | string[]>> =>
     Object.hasOwn(all, projectId) ? all[projectId] : {};
+  /** A folder's secrets by name, without its marks. */
   const of = (all: SecretFile, projectId: string, dir: string): Record<string, Kept> => {
     const folders = project(all, projectId);
-    return Object.hasOwn(folders, dir) ? folders[dir] : {};
+    const f = Object.hasOwn(folders, dir) ? folders[dir] : {};
+    return Object.fromEntries(Object.entries(f).filter(([k]) => k !== WRITE_MARKS)) as Record<string, Kept>;
+  };
+  /** The names a folder marks as editing drafts. */
+  const marksOf = (all: SecretFile, projectId: string, dir: string): string[] => {
+    const folders = project(all, projectId);
+    const m = Object.hasOwn(folders, dir) && Object.hasOwn(folders[dir], WRITE_MARKS) ? folders[dir][WRITE_MARKS] : [];
+    return Array.isArray(m) ? [...m] : [];
   };
   const settled = () => writes.then(() => undefined);
   return {
@@ -210,7 +243,13 @@ export function createSecretStore(file: () => string): SecretFileStore {
           const write = writes.then(async () => {
             const all = await read();
             const folders = { ...project(all, projectId) };
-            const mine = { ...of(all, projectId, dir) };
+            const mine: Record<string, Kept> = { ...of(all, projectId, dir) };
+            const marked = marksOf(all, projectId, dir);
+            // A secret that edits drafts is never linked to an endpoint variable, where the site's code would read it.
+            if (v !== null && typeof v === 'object' && marked.includes(name))
+              throw new SecretStoreError(
+                `The secret "${name}" edits Sanity drafts, so it is never linked to an endpoint variable, which the site’s code reads.`
+              );
             if (opts?.still && !opts.still())
               throw new SecretStoreError(`The project was closed, so the secret "${name}" was left as it is.`);
             const expected = opts?.expected;
@@ -221,7 +260,8 @@ export function createSecretStore(file: () => string): SecretFileStore {
             }
             if (v === null) delete mine[name];
             else mine[name] = v;
-            if (Object.keys(mine).length) folders[dir] = mine;
+            // The marks stay while the folder keeps any secret: a name marked once never reads, whatever it holds later.
+            if (Object.keys(mine).length) folders[dir] = { ...mine, ...(marked.length ? { [WRITE_MARKS]: marked } : {}) };
             else delete folders[dir];
             if (Object.keys(folders).length) all[projectId] = folders;
             else delete all[projectId];
@@ -234,23 +274,88 @@ export function createSecretStore(file: () => string): SecretFileStore {
         async names(projectId) {
           return (await entries(projectId)).filter((e) => !e.problem).map((e) => e.name);
         },
-        async resolve(projectId, names) {
+        async resolve(projectId, names, purpose = 'read', editing = []) {
           await settled();
-          const mine = of(await read(), projectId, dir);
-          const out: Record<string, string> = {};
-          for (const n of names) {
+          const all = await read();
+          const mine = of(all, projectId, dir);
+          const marked = marksOf(all, projectId, dir);
+          const valueOf = async (n: string): Promise<string> => {
             if (!Object.hasOwn(mine, n))
               throw new SecretStoreError(`The secret "${n}" is not saved for this project. Add it before syncing.`);
             const kept = mine[n];
-            if (typeof kept === 'string') out[n] = kept;
+            if (typeof kept === 'string') return kept;
+            // Read from .env as the source signs in, so it is the value the site's endpoints have now.
+            const linked = await linkedValue(dir, n, kept.env);
+            if (linked.problem !== null) throw new SecretStoreError(linked.problem);
+            return linked.value;
+          };
+          const out: Record<string, string> = {};
+          if (purpose === 'write') {
+            for (const n of names) {
+              if (!marked.includes(n))
+                throw new SecretStoreError(`The secret "${n}" was not saved here to edit Sanity drafts. Save the source’s settings again.`);
+              // Never one the site's code reads, however the file came to hold it.
+              if (Object.hasOwn(mine, n) && typeof mine[n] !== 'string')
+                throw new SecretStoreError(
+                  `The secret "${n}" takes its value from an endpoint variable, so it does not edit Sanity drafts.`
+                );
+              out[n] = await valueOf(n);
+            }
+            return out;
+          }
+          const refused = (n: string) =>
+            new SecretStoreError(
+              `The secret "${n}" is the one a Sanity source edits its drafts with, which only editing a draft sends. Give the source a secret of its own to read with.`
+            );
+          // The credentials that edit drafts, as they are now: one with no usable value has none to match.
+          const editValues = new Set<string>();
+          const writeVars = new Set<string>();
+          const editors = [...new Set([...marked, ...editing])];
+          for (const m of editors) {
+            if (!Object.hasOwn(mine, m)) continue;
+            const kept = mine[m];
+            if (typeof kept === 'string') editValues.add(kept);
             else {
-              // Read from .env as the source signs in, so it is the value the site's endpoints have now.
-              const linked = await linkedValue(dir, n, kept.env);
-              if (linked.problem !== null) throw new SecretStoreError(linked.problem);
-              out[n] = linked.value;
+              writeVars.add(kept.env);
+              const linked = await linkedValue(dir, m, kept.env);
+              if (linked.value !== null) editValues.add(linked.value);
             }
           }
+          for (const n of names) {
+            if (editors.includes(n)) throw refused(n);
+            const kept = Object.hasOwn(mine, n) ? mine[n] : undefined;
+            if (kept !== undefined && typeof kept !== 'string' && writeVars.has(kept.env)) throw refused(n);
+            const value = await valueOf(n);
+            if (editValues.has(value)) throw refused(n);
+            out[n] = value;
+          }
           return out;
+        },
+        markWrite(projectId, name) {
+          if (!projectId || !isAbsolute(dir) || !isSecretName(name))
+            return Promise.reject(new SecretStoreError('That secret cannot be marked to edit drafts.'));
+          const write = writes.then(async () => {
+            const all = await read();
+            const folders = { ...project(all, projectId) };
+            const mine: Record<string, Kept> = { ...of(all, projectId, dir) };
+            const kept = Object.hasOwn(mine, name) ? mine[name] : undefined;
+            if (kept !== undefined && typeof kept !== 'string')
+              throw new SecretStoreError(
+                `The secret "${name}" takes its value from the endpoint variable ${kept.env}, which the site’s code reads. Give it a value of its own to edit Sanity drafts with.`
+              );
+            const marked = marksOf(all, projectId, dir);
+            if (marked.includes(name)) return;
+            if (marked.length >= MAX_WRITE_MARKS) throw new SecretStoreError('This project marks too many secrets to edit drafts with.');
+            folders[dir] = { ...mine, [WRITE_MARKS]: [...marked, name] };
+            all[projectId] = folders;
+            await writeCredentialFile(file(), JSON.stringify(all));
+          });
+          writes = write.catch(() => undefined);
+          return write;
+        },
+        async writeNames(projectId) {
+          await settled();
+          return marksOf(await read(), projectId, dir);
         },
         async values(projectId) {
           await settled();
@@ -260,6 +365,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
           // does, since nothing then says which value a source there signed in with or a page may hold.
           for (const [folder, kept] of Object.entries(project(await read(), projectId)))
             for (const [name, k] of Object.entries(kept)) {
+              if (name === WRITE_MARKS || Array.isArray(k)) continue;
               if (typeof k === 'string') out.push(k);
               else {
                 const linked = await linkedValue(folder, name, k.env);

@@ -31,12 +31,43 @@ export function sendingFingerprint(source: SourceDoc): string {
   } as unknown as SourceDoc);
 }
 
+/** How an approval to edit drafts is told from one to read: no fingerprint to read starts so. */
+const WRITE_PREFIX = 'write:';
+
+/**
+ * The part of a source's settings that decides what editing its drafts (#4651) changes, and where: what decides where
+ * its secrets are sent, and which collection's details its mapping reads from which of a document's fields. A mapping
+ * changed outside the app (`title` read from `internalNotes`) would point a field the author edits at another one.
+ */
+export function writingFingerprint(source: SourceDoc): string {
+  return `${WRITE_PREFIX}${sourceFingerprint({
+    adapter: source.adapter,
+    config: source.config,
+    converter: source.converter?.code ?? null,
+    mapping: source.mapping ?? null,
+    collectionId: source.collectionId
+  } as unknown as SourceDoc)}`;
+}
+
+/**
+ * What an approval covers: signing in to read (`read`), or also editing drafts (`write`, #4651), which only the author's
+ * own Save approves.
+ */
+export interface ApprovalScope {
+  write?: boolean;
+}
+
 /** The approvals of the projects in one folder. */
 export interface ApprovalStore {
-  /** Approve `source`'s settings, as they are, for project `projectId` in this folder. */
-  approve(projectId: string, source: SourceDoc): Promise<void>;
-  /** Whether `source`'s settings, as they are, were approved for project `projectId` in this folder. */
-  approved(projectId: string, source: SourceDoc): Promise<boolean>;
+  /**
+   * Approve `source`'s settings, as they are, for project `projectId` in this folder: to read, and with `write` to edit
+   * drafts too (#4651). A source has one approval to edit at most, its latest. `write: false` takes it away, so settings
+   * that stopped editing never edit again by being put back; with `write` not given, it is kept only while it is still
+   * these settings' own.
+   */
+  approve(projectId: string, source: SourceDoc, scope?: ApprovalScope): Promise<void>;
+  /** Whether `source`'s settings, as they are, were approved for project `projectId` in this folder: to read, or with `write` to edit drafts. */
+  approved(projectId: string, source: SourceDoc, scope?: ApprovalScope): Promise<boolean>;
 }
 
 /** The user's approval file: the approvals of the projects in folder `dir` (canonical, as the project was opened). */
@@ -73,26 +104,32 @@ export function createApprovalStore(file: () => string): ApprovalFileStore {
   return {
     in(dir) {
       return {
-        approve(projectId, source) {
+        approve(projectId, source, scope = {}) {
           if (!projectId || !isAbsolute(dir)) return Promise.reject(new Error('An approval belongs to a project’s folder.'));
-          const fp = sendingFingerprint(source);
+          const editing = writingFingerprint(source);
           const write = writes.then(async () => {
             const all = await read();
             const mine = of(all, projectId, dir);
-            const had = Object.hasOwn(mine, source.id) ? mine[source.id] : [];
+            const before = Object.hasOwn(mine, source.id) ? mine[source.id] : [];
+            // Only the latest approval to edit is kept: earlier ones (and, with `write: false`, every one) go.
+            const keep = scope.write === true || (scope.write === undefined && before.includes(editing));
+            const fps = [...(keep ? [editing] : []), sendingFingerprint(source)];
+            const had = before.filter((f) => !f.startsWith(WRITE_PREFIX));
             all[projectId] = {
               ...(Object.hasOwn(all, projectId) ? all[projectId] : {}),
-              [dir]: { ...mine, [source.id]: [fp, ...had.filter((f) => f !== fp)].slice(0, KEPT) }
+              [dir]: { ...mine, [source.id]: [...fps, ...had.filter((f) => !fps.includes(f))].slice(0, KEPT) }
             };
             await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });
           });
           writes = write.catch(() => undefined);
           return write;
         },
-        async approved(projectId, source) {
+        async approved(projectId, source, scope = {}) {
           await writes.catch(() => undefined);
           const mine = of(await read(), projectId, dir);
-          return (Object.hasOwn(mine, source.id) ? mine[source.id] : []).includes(sendingFingerprint(source));
+          return (Object.hasOwn(mine, source.id) ? mine[source.id] : []).includes(
+            scope.write ? writingFingerprint(source) : sendingFingerprint(source)
+          );
         }
       };
     }

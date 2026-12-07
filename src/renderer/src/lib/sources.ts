@@ -100,6 +100,10 @@ export interface SourceForm {
   resource: string;
   /** The secret a CMS's own token is, by name. */
   token: string;
+  /** Sanity (#4651): whether its drafts are edited, published and unpublished from Builder. */
+  editing: boolean;
+  /** Sanity: the secret its drafts are edited with, by name, which no read sends. */
+  writeToken: string;
   shape: 'mapping' | 'converter';
   /**
    * Paths by detail, by `values.<field>` for a custom field, and by `terms.<grouping>` for a grouping. A list field's
@@ -326,6 +330,8 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     groq: c.groq ?? '',
     resource: c.resource ?? '',
     token: c.credentials?.token?.$secret ?? '',
+    editing: c.editing === 'drafts',
+    writeToken: c.credentials?.writeToken?.$secret ?? '',
     shape: source?.converter ? 'converter' : 'mapping',
     mapping,
     bodyFormat: source?.mapping?.bodyFormat ?? '',
@@ -389,7 +395,18 @@ const some = <T extends object>(o: T) => (Object.keys(o).length ? o : undefined)
 export function kindChange(f: SourceForm, adapter: SourceAdapterId): Partial<SourceForm> {
   return adapter === f.adapter
     ? {}
-    : { adapter, paging: 'none', pageParam: '', pageSizeParam: '', pageSize: '', pageStart: '', cursorPath: '', nextPath: '' };
+    : {
+        adapter,
+        paging: 'none',
+        pageParam: '',
+        pageSizeParam: '',
+        pageSize: '',
+        pageStart: '',
+        cursorPath: '',
+        nextPath: '',
+        // Only a Sanity source's drafts are edited here.
+        ...(f.editing || f.writeToken ? { editing: false, writeToken: '' } : {})
+      };
 }
 
 /** The pagination the form says, or why it cannot be one. */
@@ -476,6 +493,12 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       set('projectId', f.projectId);
       set('dataset', f.dataset);
       set('groq', f.groq);
+      if (f.editing) {
+        if (!f.writeToken.trim()) return 'Name the secret its drafts are edited with.';
+        if (f.writeToken.trim() === f.token.trim()) return 'Its drafts are edited with a secret of their own, not the one it reads with.';
+        if (f.shape === 'converter') return 'A source read by a script cannot have its drafts edited here: read it detail by detail.';
+        config.editing = 'drafts';
+      }
       break;
     case 'strapi':
       set('url', f.url);
@@ -486,15 +509,19 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       set('resource', f.resource);
       break;
   }
-  if (Object.hasOwn(SOURCE_ADAPTERS[f.adapter].credentials, 'token') && f.token.trim())
-    config.credentials = { token: { $secret: f.token.trim() } };
+  // Built together, so a source whose drafts are edited keeps both its secrets.
+  const credentials: Record<string, { $secret: string }> = {};
+  if (Object.hasOwn(SOURCE_ADAPTERS[f.adapter].credentials, 'token') && f.token.trim()) credentials.token = { $secret: f.token.trim() };
+  if (config.editing === 'drafts') credentials.writeToken = { $secret: f.writeToken.trim() };
+  if (Object.keys(credentials).length) config.credentials = credentials;
   const draft: SourceSettingsDraft = {
     sourceId: f.sourceId,
     name: f.name.trim(),
     adapter: f.adapter,
     collectionId,
     config,
-    ...(f.removal !== 'unpublish' ? { removal: f.removal } : {})
+    // A source whose drafts are edited here (#4651) makes an unpublished document's entry a draft, whatever was set.
+    ...(f.removal !== 'unpublish' && config.editing !== 'drafts' ? { removal: f.removal } : {})
   };
   if (f.shape === 'converter') return { ...draft, converter: f.converter };
   const mapping: Record<string, unknown> = {};

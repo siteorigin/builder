@@ -15,7 +15,7 @@ import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
 import { asksConsent, setsCookies, usableIntegrations } from '@shared/integrations';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
-import { SOURCE_ADAPTERS, sourceSecretNames } from '@shared/sources';
+import { SOURCE_ADAPTERS, sourceReadSecretNames } from '@shared/sources';
 import { secretEnvName } from './sources/standalone';
 
 /** The heading of the section, which `isGeneratedReadme` reads to take it off before it compares the rest. */
@@ -244,7 +244,8 @@ export function projectHandover(
     for (const s of sources) {
       const where = destination(s.config?.url);
       const adapter = SOURCE_ADAPTERS[s.adapter]?.label ?? s.adapter;
-      const secrets = sourceSecretNames(s);
+      // Only those a sync reads with: the secret a Sanity source edits its drafts with (#4651) is never set for one.
+      const secrets = sourceReadSecretNames(s);
       lines.push(
         `- ${plain(s.name)} (${adapter}${where ? `, ${where}` : ''}) fills the collection ${code(s.collectionId)}${secrets.length ? `; needs ${secrets.map((n) => code(secretEnvName(n))).join(', ')} set in the environment when the sources are synced (\`npm run sync\`, where the project has that script), with values from the source’s own account` : ''}`
       );

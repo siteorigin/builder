@@ -275,6 +275,8 @@ export type Modal =
       /** What opened Import, which focus goes back to. */ opener?: HTMLElement | null;
     }
   | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft }
+  /** A Sanity source's drafts (#4651): its documents, or `documentId`'s at once. */
+  | { kind: 'sanity-drafts'; collectionId: string; opening: string; documentId?: string }
   | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null }
   | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string }
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }

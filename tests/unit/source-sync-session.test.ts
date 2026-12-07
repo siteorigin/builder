@@ -359,6 +359,7 @@ describe('syncing a source into a project', () => {
         replies.push(r);
         return r;
       },
+      runDraft: (...a) => deps.runner.runDraft(...a),
       stop: () => deps.runner.stop()
     };
     const imported: string[] = [];
@@ -416,6 +417,7 @@ describe('syncing a source into a project', () => {
           spoil(join(req.spool!, spoolFile(1)));
           return r;
         },
+        runDraft: (...a) => deps.runner.runDraft(...a),
         stop: () => deps.runner.stop()
       };
       const r = await syncSource({ ...deps, runner }, 'people');
@@ -436,6 +438,7 @@ describe('syncing a source into a project', () => {
         r.images.pop();
         return r;
       },
+      runDraft: (...a) => deps.runner.runDraft(...a),
       stop: () => deps.runner.stop()
     };
     expect(await syncSource({ ...deps, runner: short }, 'people')).toMatchObject({ ok: false, code: 'image' });
@@ -444,6 +447,7 @@ describe('syncing a source into a project', () => {
     let read: string | undefined;
     const losing: SyncRunner = {
       run: async (name, req, opts) => ((read = req.spool), deps.runner.run(name, req, opts)),
+      runDraft: (...a) => deps.runner.runDraft(...a),
       stop: () => deps.runner.stop()
     };
     const lost = await syncSource(

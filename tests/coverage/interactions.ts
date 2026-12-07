@@ -5528,6 +5528,27 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script drives Connect, Test, Save, Sync now and Detach through the built app', owner: 'posts', issue: 672 }]
   },
   {
+    id: 'posts.sanity-drafts',
+    area: 'posts',
+    intent: 'Edit a Sanity source’s drafts, then publish, discard or unpublish them, without leaving the editor',
+    start: 'A collection synced from a Sanity source saved to edit its drafts, with an editing token of its own',
+    routes: ['item:Posts:Sanity drafts…', 'item:Posts:Edit Sanity draft…'],
+    outcome:
+      'The dialog lists the source’s documents and edits the details traced to each document as its Sanity draft, guarded by revisions; Publish, Discard and Unpublish are confirmed, a document changed in Sanity meanwhile is read again with the author’s edits set aside, History restores an earlier version into the draft, and the collection syncs after Publish and Unpublish',
+    scenario: 'unit fixtures · a stand-in Sanity API · a scripted sync worker',
+    proof: [
+      { test: 'tests/unit/sanity-drafts-worker.test.ts', kind: 'unit' },
+      { test: 'tests/unit/sanity-drafts-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/sanity-drafts-settings.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing: 'No e2e script drives the Sanity drafts dialog through the built app, and nothing runs it against a real Sanity project',
+        owner: 'posts'
+      }
+    ]
+  },
+  {
     id: 'posts.ui-state',
     area: 'posts',
     intent: 'Build tabs or a drawer into a component, with a state the visitor switches',

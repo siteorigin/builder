@@ -116,6 +116,7 @@ import type {
 } from '@shared/hosting';
 import type { PreparedPublication, PublicationStatus } from './publication';
 import type { SourceSampleResult, SourceSyncResult } from './sources/sync';
+import type { SanityDraftRequest, SanityDraftResult } from '@shared/sanity-drafts';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
@@ -1420,6 +1421,10 @@ export class Controller {
     return this.sources.syncSource(sourceId, opening, run);
   }
 
+  sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult> {
+    return this.sources.sanityDraft(sourceId, request, opening);
+  }
+
   testSource(draft: SourceSettingsDraft, opening: string): Promise<SourceSampleResult> {
     return this.sources.testSource(draft, opening);
   }
@@ -1428,7 +1433,7 @@ export class Controller {
     draft: SourceSettingsDraft,
     opening: string,
     base: string | null = null
-  ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+  ): Promise<{ ok: true; revision: number; warning?: string } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
     return this.sources.saveSource(draft, opening, base);
   }
 

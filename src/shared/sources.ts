@@ -95,6 +95,35 @@ export function sourceSecretNames(doc: Pick<SourceDoc, 'config'>): string[] {
   return [...new Set([...slots, ...templatedValues(doc.config).flatMap(interpolatedSecretNames)])].filter(isSecretName).sort();
 }
 
+/** The credential slot a Sanity source edits its drafts with (#4651), which no read of any source ever sends. */
+export const WRITE_TOKEN_SLOT = 'writeToken';
+
+/** Whether a source's settings let the author edit its documents' drafts from Builder (#4651). */
+export const editsDrafts = (doc: Pick<SourceDoc, 'adapter' | 'config'> | null | undefined): boolean =>
+  !!doc && doc.adapter === 'sanity' && doc.config?.editing === 'drafts';
+
+/** The secret a source edits its drafts with, by name, when its settings name one. */
+export function writeSecretName(doc: Pick<SourceDoc, 'config'> | null | undefined): string | null {
+  const ref = doc?.config?.credentials?.[WRITE_TOKEN_SLOT];
+  return isSecretRef(ref) ? ref.$secret : null;
+}
+
+/**
+ * The secrets a read of a source sends (a sync, a Test, an inspection, `npm run sync`): every one its settings name
+ * but the one it edits drafts with (#4651), which only draft editing sends.
+ */
+export function sourceReadSecretNames(doc: Pick<SourceDoc, 'config'>): string[] {
+  const slots = Object.entries(doc.config?.credentials ?? {}).flatMap(([slot, r]) =>
+    slot !== WRITE_TOKEN_SLOT && isSecretRef(r) ? [r.$secret] : []
+  );
+  return [...new Set([...slots, ...templatedValues(doc.config).flatMap(interpolatedSecretNames)])].filter(isSecretName).sort();
+}
+
+/** The secrets the project's sources edit drafts with (#4651), by name: no read of any of its sources may send one. */
+export function projectWriteSecretNames(sources: Readonly<Record<string, SourceDoc>> | undefined): Set<string> {
+  return new Set(Object.values(sources ?? {}).flatMap((s) => (editsDrafts(s) && writeSecretName(s) ? [writeSecretName(s)!] : [])));
+}
+
 /** The longest name a source shows. */
 export const MAX_SOURCE_NAME = 120;
 /** The most credentials a source names. */
@@ -196,9 +225,10 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
   },
   sanity: {
     label: 'Sanity',
-    keys: ['projectId', 'dataset', 'groq'],
+    keys: ['projectId', 'dataset', 'groq', 'editing'],
     required: ['projectId', 'dataset', 'groq'],
-    credentials: { token: 'optional' },
+    // `writeToken` signs in only draft editing (#4651), and only with `editing` on: no read sends it.
+    credentials: { token: 'optional', writeToken: 'optional' },
     defaults: { externalId: '_id', title: 'title', slug: 'slug.current', publishedAt: '_createdAt', updatedAt: '_updatedAt' }
   },
   // Strapi 5's documentId is a record's own across its versions; Strapi 4 has only its number. Each is read as `$key`.
@@ -751,7 +781,39 @@ export function sourceDocProblem(doc: unknown, folder?: string): string | null {
         return 'one of its credentials holds a value instead of naming a secret. Keep the value as a secret, and name it here with { "$secret": "<name>" }.';
     }
   }
-  return isBuiltInAdapter(d.adapter) ? adapterConfigProblem(d.adapter as string, config as Record<string, unknown>) : null;
+  if (!isBuiltInAdapter(d.adapter)) return null;
+  return adapterConfigProblem(d.adapter as string, config as Record<string, unknown>) ?? draftEditingProblem(d);
+}
+
+/** A Sanity project's ID as its API's host name has it, and a dataset's name as Sanity allows it. */
+const SANITY_PROJECT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const SANITY_DATASET_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+/**
+ * What is wrong with how a source edits its documents' drafts from Builder (#4651), or null. Only a Sanity source does,
+ * with a secret of its own that no read sends, its entries matched to documents by their `_id`, and its details read
+ * by its mapping (a converter's records are its own), so each detail edited is known to be the document's.
+ */
+function draftEditingProblem(d: Record<string, unknown>): string | null {
+  const config = d.config as SourceConfig;
+  const write = writeSecretName({ config });
+  if (config.editing === undefined) return write !== null ? 'it names a secret to edit drafts with, but does not edit them.' : null;
+  if (d.adapter !== 'sanity' || config.editing !== 'drafts') return 'it edits drafts in a way no source does.';
+  if (write === null) return `it edits drafts, so it needs a secret to edit them with (${WRITE_TOKEN_SLOT}).`;
+  if (isSecretRef(config.credentials?.token) && secretEnvName(config.credentials.token.$secret) === secretEnvName(write))
+    return 'it reads with the secret it edits drafts with. Reading needs a secret of its own, so the one that can change documents is only sent to change them.';
+  // A document unpublished here takes its entry off the website as a draft: never removed (a page may link to it) or kept live.
+  if (d.removal !== undefined && d.removal !== 'unpublish')
+    return 'its drafts are edited here, so an entry whose document is unpublished becomes a draft: its removal setting is “unpublish”.';
+  if (d.converter !== undefined)
+    return 'it is read by its converter, so it cannot edit drafts: only details read detail by detail are known to be a document’s.';
+  if (effectiveMapping('sanity', d.mapping as SourceMapping | undefined).externalId !== '_id')
+    return 'it edits drafts, so its entries are matched to documents by their _id.';
+  if (typeof config.projectId !== 'string' || !SANITY_PROJECT_RE.test(config.projectId))
+    return 'its project ID is not a Sanity project’s, of lowercase letters, numbers and hyphens.';
+  if (typeof config.dataset !== 'string' || !SANITY_DATASET_RE.test(config.dataset))
+    return 'its dataset is not a Sanity dataset’s name, of lowercase letters, numbers, hyphens and underscores.';
+  return null;
 }
 
 /**
@@ -935,7 +997,8 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
         )
       };
     case 'sanity': {
-      const host = `${c.projectId ?? ''}.${c.credentials?.token ? 'api' : 'apicdn'}.sanity.io`;
+      // A source that edits drafts reads the API itself, never its cache, so a document just published is read as it is.
+      const host = `${c.projectId ?? ''}.${c.credentials?.token || c.editing === 'drafts' ? 'api' : 'apicdn'}.sanity.io`;
       return { host: shown(host, 80), where: shown(`${host}, dataset ${c.dataset ?? ''}`) };
     }
     default:
@@ -961,6 +1024,7 @@ const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> =
   ['projectId', 'its project'],
   ['dataset', 'its dataset'],
   ['groq', 'its GROQ query'],
+  ['editing', 'whether its drafts are edited here'],
   ['resource', 'what it reads'],
   ['credentials', 'the secret it signs in with'],
   ['converter', 'its converter']

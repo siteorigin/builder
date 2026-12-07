@@ -45,7 +45,7 @@ import {
 import { api, confirmDialog, getState, shownAt, toast, useStore } from '../store';
 import { credentialsChanged, onCredentialsChanged } from '../lib/credentials';
 import { syncSavedAction } from '../lib/source-sync';
-import { ChoiceField, Disclosure, Field, Modal, Spinner } from '../components/ui';
+import { ChoiceField, Disclosure, Field, Modal, Spinner, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
@@ -1522,6 +1522,8 @@ export function SourceDialog({
   if (!snap || !collection || !form || snap.workspaceKey !== opening) return null;
   const set = (patch: Partial<SourceForm>) => setForm({ ...form, ...patch });
   const spec = SOURCE_ADAPTERS[form.adapter];
+  /** Its drafts edited here (#4651): an unpublished document's entry becomes a draft, whatever removal was set. */
+  const drafting = form.adapter === 'sanity' && form.editing;
   // A kind this version cannot read is never shown as another, nor saved as one.
   const unknownKind = !!existing && !isBuiltInAdapter(existing.adapter);
   // What a Test read also depends on: the secrets' values (each save of one counts), and the collection's fields and
@@ -1811,6 +1813,8 @@ export function SourceDialog({
     const sources = shown && snapNow.revision === r.revision ? snapNow.state.sources : undefined;
     const saved = sources && Object.hasOwn(sources, sourceId) ? sources[sourceId] : undefined;
     toast(`Saved “${name}”. Sync now to bring its entries in.`, 'info', saved ? syncSavedAction(saved, opening) : undefined);
+    // Saved, but not allowed to edit its drafts (#4651): said, so a refusal later is no surprise.
+    if (r.warning) toast(`“${name}” is saved, but ${r.warning}`, 'error');
   };
   /** Closing keeps what was typed and not saved, to open on again; settings as they were opened leave nothing to keep. */
   const close = () => {
@@ -2263,6 +2267,32 @@ export function SourceDialog({
           />
         </Field>
       )}
+      {form.adapter === 'sanity' && (
+        <>
+          <SwitchRow
+            id={`${uid}-editing`}
+            checked={form.editing}
+            onChange={(editing) => set({ editing, ...(editing && !form.writeToken.trim() ? { writeToken: 'sanity-editor-token' } : {}) })}
+            label="Edit its drafts in SiteOrigin Builder"
+            hint="Its documents’ drafts are edited, published and unpublished from the collection here, with a token of their own. What is published reaches the website at the next sync."
+          />
+          {form.editing && (
+            <Field
+              label="Editing token’s name"
+              controlId={`${uid}-writeToken`}
+              hint="A Sanity token that may edit documents (Editor), kept apart from the one it reads with: only editing a draft sends it."
+            >
+              <input
+                id={`${uid}-writeToken`}
+                className="input"
+                placeholder="sanity-editor-token"
+                value={form.writeToken}
+                onChange={(e) => set({ writeToken: e.target.value })}
+              />
+            </Field>
+          )}
+        </>
+      )}
       {secretNames.length > 0 && (
         <div className="sd-secrets" role="group" aria-label="Secrets">
           {secretNames.map((name) => (
@@ -2333,7 +2363,11 @@ export function SourceDialog({
     >
       {/* Nothing changes while it is tested or saved: what is saved is what was tested. */}
       <fieldset className="sd" disabled={busy !== null}>
-        <p className="sd-intro">Its entries are read from the source and are read-only here.</p>
+        <p className="sd-intro">
+          {form.adapter === 'sanity' && form.editing
+            ? 'Its entries are read from the source and are read-only here. Its drafts are edited from the collection’s menu, in Sanity, and reach the entries once published.'
+            : 'Its entries are read from the source and are read-only here.'}
+        </p>
         {kept && (
           <p className="sd-sample-note" data-testid="source-kept">
             <span>
@@ -2825,11 +2859,20 @@ export function SourceDialog({
         </Part>
 
         <Part title="When a record goes away">
-          <Field label="When the source no longer has a record" controlId={`${uid}-removal`} hint={REMOVALS[form.removal].hint}>
+          <Field
+            label="When the source no longer has a record"
+            controlId={`${uid}-removal`}
+            hint={
+              drafting
+                ? 'Its drafts are edited here, so a document unpublished in Sanity makes its entry a draft, which comes off the website the next time it is published.'
+                : REMOVALS[form.removal].hint
+            }
+          >
             <select
               id={`${uid}-removal`}
               className="select"
-              value={form.removal}
+              value={drafting ? 'unpublish' : form.removal}
+              disabled={drafting}
               onChange={(e) => set({ removal: e.target.value as SourceForm['removal'] })}
             >
               {SOURCE_REMOVALS.map((r) => (

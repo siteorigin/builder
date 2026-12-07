@@ -17,8 +17,10 @@ import {
   sourceFingerprint,
   sourceOfCollection,
   sourceRequestChanges,
+  sourceReadSecretNames,
   sourceSecretNames,
-  sourceSendingKey
+  sourceSendingKey,
+  WRITE_TOKEN_SLOT
 } from '@shared/sources';
 import type {
   SourceConnectChange,
@@ -313,12 +315,21 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
         message: `${collection.settings.name} is synced from “${existing.name}”, which keeps its kind. Another kind needs an empty collection, and detaching keeps its entries.`
       };
     const given = change.config ?? {};
+    // Whether a Sanity source's drafts are edited in Builder (#4651), and with which secret, is the author's own choice,
+    // in Connect external source: the assistant never turns it on, off, or points it anywhere.
+    if (Object.hasOwn(given, 'editing'))
+      return {
+        message: 'Whether a Sanity source’s drafts are edited in SiteOrigin Builder is the author’s to choose, in its Source settings.'
+      };
     const stray = Object.keys(given).filter((k) => !spec.keys.includes(k));
     if (stray.length) return { message: `A ${spec.label} source takes no ${stray.join(', ')}. It takes ${spec.keys.join(', ')}.` };
     if (change.token !== undefined && !Object.hasOwn(spec.credentials, 'token'))
       return { message: `A ${spec.label} source signs in with no token: name a secret in a header instead, as \${secret:NAME}.` };
     const { credentials: kept, ...saved }: SourceConfig = same ? structuredClone(existing!.config) : {};
-    const credentials = change.token !== undefined ? { token: { $secret: change.token } } : kept;
+    // A new read token keeps the secret its drafts are edited with, which only the author names.
+    const write = kept?.[WRITE_TOKEN_SLOT];
+    const credentials =
+      change.token !== undefined ? { ...(write ? { [WRITE_TOKEN_SLOT]: write } : {}), token: { $secret: change.token } } : kept;
     const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
     // An empty operation name clears the one kept: the query has a single operation now.
     if (config.operationName === '') delete config.operationName;
@@ -393,7 +404,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     } catch (e) {
       return fail(`${(e as Error).message} The secrets it signs in with cannot be checked.`, false, { code: 'secrets' });
     }
-    const named = sourceSecretNames(made.source);
+    // Only those its Test and syncs read with: the secret a Sanity source edits drafts with is the author's alone (#4651).
+    const named = sourceReadSecretNames(made.source);
     const missing = named.filter((n) => !saved.includes(n));
     const base = sourceFingerprint(existing ?? null);
     // Asked when it would be read somewhere the author has not allowed here: a new source, settings of one that send

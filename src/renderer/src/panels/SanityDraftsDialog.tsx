@@ -1,0 +1,643 @@
+/**
+ * Editing a Sanity source's drafts from Builder (#4651): its documents, then one document's details as its draft holds
+ * them (or, with none, as published). Save writes the draft in Sanity, never the published document; Publish, Discard
+ * and Unpublish are Sanity's own, each guarded by the revisions shown here, and a change made meanwhile in Sanity Studio
+ * is shown, never written over. The collection's entries stay read-only: they follow what is published at each sync.
+ */
+import { useEffect, useId, useRef, useState } from 'react';
+import type {
+  DraftDocument,
+  DraftField,
+  DraftFieldError,
+  DraftFieldSkipped,
+  DraftHistoryRow,
+  DraftListRow,
+  SanityDraftRequest,
+  SanityDraftResult
+} from '@shared/sanity-drafts';
+import { publishProblems } from '@shared/sanity-drafts';
+import { api, confirmDialog, useStore } from '../store';
+import { Field, Modal } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
+import { sourceOfCollection } from '../lib/sources';
+import { changedKeys, draftStatus, formValue, formValues, saveValues, type FormValue } from '../lib/sanity-drafts';
+import { dayAndTime, fullWhen } from '../lib/when';
+
+type Busy = null | 'list' | 'read' | 'save' | 'publish' | 'discard' | 'unpublish' | 'history' | 'revision';
+type Write = 'save' | 'publish' | 'discard' | 'unpublish';
+const WRITES: ReadonlySet<Busy> = new Set<Busy>(['save', 'publish', 'discard', 'unpublish']);
+
+interface Shown {
+  document: DraftDocument;
+  /** The controls' values as the document holds them: what is changed is told from these. */
+  was: Record<string, FormValue>;
+}
+
+type Synced = { ok: true } | { ok: false; message: string } | undefined;
+
+/** How the collection's sync went after a Publish or Unpublish, in words: one not run is said to be needed. */
+const syncedWords = (synced: Synced, ran = true) =>
+  synced
+    ? synced.ok
+      ? ' The collection synced.'
+      : ` The collection did not sync: ${synced.message}`
+    : ran
+      ? ''
+      : ' Sync the collection for the website to follow.';
+
+export function SanityDraftsDialog({
+  collectionId,
+  opening,
+  documentId,
+  onClose
+}: {
+  collectionId: string;
+  opening: string;
+  /** A document to open at once (an entry's own), rather than the list. */
+  documentId?: string;
+  onClose: () => void;
+}) {
+  const snap = useStore((s) => s.snapshot);
+  const source = snap ? sourceOfCollection(snap.state, collectionId) : undefined;
+  const readOnly = !!snap?.readOnly;
+  const uid = useId();
+  const [busy, setBusy] = useState<Busy>(null);
+  const [rows, setRows] = useState<DraftListRow[] | null>(null);
+  const [fields, setFields] = useState<DraftField[]>([]);
+  const [skipped, setSkipped] = useState<DraftFieldSkipped[]>([]);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [form, setForm] = useState<Record<string, FormValue>>({});
+  const [errors, setErrors] = useState<DraftFieldError[]>([]);
+  /** What the dialog says now: a failure, a conflict, or what was done. */
+  const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string; retry?: boolean } | null>(null);
+  /**
+   * The author's own changes, set aside when the document changed in Sanity meanwhile: kept until put back or let go,
+   * across later saves and conflicts, and Publish waits for them.
+   */
+  const [aside, setAside] = useState<Record<string, FormValue> | null>(null);
+  const [history, setHistory] = useState<DraftHistoryRow[] | null>(null);
+  const [viewing, setViewing] = useState<Extract<SanityDraftResult, { kind: 'revision' }> | null>(null);
+  /** Only the newest read's answer is used: one asked before is dropped when it comes. A change's answer always is. */
+  const asked = useRef(0);
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    []
+  );
+
+  const ask = async (request: SanityDraftRequest, what: Exclude<Busy, null>): Promise<SanityDraftResult | null> => {
+    if (!source) return null;
+    const write = WRITES.has(what);
+    const n = write ? asked.current : ++asked.current;
+    setBusy(what);
+    try {
+      const r = await api.project
+        .sanityDraft(source.id, request, opening)
+        .catch((e: Error): SanityDraftResult => ({ ok: false, code: 'failed', message: e.message }));
+      // A read stopped for a newer one says nothing.
+      if (!r.ok && r.code === 'stopped') return null;
+      return alive.current && (write || n === asked.current) ? r : null;
+    } finally {
+      if (alive.current && (write || n === asked.current)) setBusy(null);
+    }
+  };
+
+  const show = (document: DraftDocument, f: DraftField[] = fields) => {
+    const was = formValues(f, document.draft ?? document.published);
+    setShown({ document, was });
+    setForm(was);
+    setErrors([]);
+    setViewing(null);
+  };
+
+  const list = async () => {
+    setNotice(null);
+    const r = await ask({ kind: 'list' }, 'list');
+    if (!r) return;
+    if (!r.ok) return setNotice({ tone: 'error', text: r.message });
+    if (r.kind !== 'list') return;
+    setRows(r.rows);
+    setFields(r.fields);
+    setSkipped(r.skipped);
+  };
+
+  /** Read a document and show it; with `keep`, the changes set aside stay to put back. */
+  const open = async (id: string, keep = false) => {
+    setNotice(null);
+    if (!keep) setAside(null);
+    setHistory(null);
+    const r = await ask({ kind: 'read', id }, 'read');
+    if (!r) return;
+    if (!r.ok && r.code === 'missing') {
+      // No longer in Sanity (its last version discarded, say): nothing of it stays shown.
+      setShown(null);
+      setAside(null);
+      setRows((rs) => rs?.filter((x) => x.id !== id) ?? null);
+      return setNotice({ tone: 'info', text: 'That document is no longer in Sanity.' });
+    }
+    // Read again after a change, and failed: it can be tried again.
+    if (!r.ok) return setNotice({ tone: 'error', text: r.message, retry: keep && shown?.document.id === id });
+    if (r.kind !== 'read') return;
+    setFields(r.fields);
+    setSkipped(r.skipped);
+    show(r.document, r.fields);
+  };
+
+  useEffect(() => {
+    if (documentId) void open(documentId);
+    else void list();
+    // Once, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** The form's own changes, set aside (with any set aside before) so a refresh never loses them. */
+  const setMineAside = () => {
+    if (!shown) return;
+    const mine = changedKeys(fields, form, shown.was).filter((k) => !shown.document.locked.includes(k));
+    if (mine.length) setAside((a) => ({ ...(a ?? {}), ...Object.fromEntries(mine.map((k) => [k, form[k]])) }));
+  };
+
+  /** A change refused or unanswered: the document as it is now replaces the form, and the author's own edits are kept aside. */
+  const refused = (r: Extract<SanityDraftResult, { ok: false }>) => {
+    // Not read again, the form keeps the author's edits as they are, until it is.
+    if (r.document && shown) {
+      setMineAside();
+      show(r.document);
+    }
+    setErrors(r.errors ?? []);
+    setNotice({
+      tone: 'error',
+      text: `${r.message}${syncedWords(r.synced)}`,
+      // Not read again: the form stays as it was until it is.
+      retry: r.document === null
+    });
+  };
+
+  const committed = (r: Extract<SanityDraftResult, { kind: 'committed' }>, done: string) => {
+    setHistory(null);
+    const syncs = r.action === 'publish' || r.action === 'unpublish';
+    const synced = syncs ? syncedWords(r.synced, false) : '';
+    if (r.gone && shown) {
+      // Its only version discarded: the document is gone from Sanity.
+      const id = shown.document.id;
+      setShown(null);
+      setAside(null);
+      setRows((rs) => rs?.filter((x) => x.id !== id) ?? null);
+      return setNotice({ tone: 'info', text: done });
+    }
+    if (r.document) show(r.document);
+    setNotice({
+      tone: syncs && r.synced?.ok !== true ? 'error' : 'info',
+      text: r.document ? `${done}${synced}` : `${done} It could not be read again.${synced}`,
+      retry: !r.document
+    });
+  };
+
+  if (!source || !snap) return null;
+  const doc = shown?.document;
+  const dirty = shown ? changedKeys(fields, form, shown.was).filter((k) => !doc!.locked.includes(k)) : [];
+  const writing = WRITES.has(busy);
+  /** Why Publish waits, while it does. */
+  const publishWait = dirty.length
+    ? 'Save the draft before publishing it.'
+    : aside
+      ? 'Put back or let go of your set-aside changes first.'
+      : undefined;
+  const errorOf = (key: string) => errors.find((e) => e.key === key)?.message;
+  const title = (d: DraftDocument) => {
+    const t = (d.draft ?? d.published)?.title;
+    return typeof t === 'string' && t.trim() ? t : 'Untitled document';
+  };
+  /** Whether the dialog still shows document `id` after a question: it may have been closed or moved on meanwhile. */
+  const still = (id: string) => alive.current && shown?.document.id === id;
+
+  const act = async (what: Write, request: SanityDraftRequest, done: string) => {
+    const r = await ask(request, what);
+    if (!r) return;
+    if (!r.ok) return refused(r);
+    if (r.kind === 'committed') committed(r, done);
+  };
+
+  const save = async () => {
+    if (!shown || !doc) return;
+    const v = saveValues(fields, form, shown.was, doc.locked);
+    if ('errors' in v) return setErrors(v.errors);
+    setErrors([]);
+    await act(
+      'save',
+      { kind: 'save', id: doc.id, base: doc.revisions, values: v.values },
+      'The draft is saved in Sanity. Publish it for the website to show it.'
+    );
+  };
+
+  const publish = async () => {
+    if (!doc || !doc.draft) return;
+    // Said here first, as Publish would say it.
+    const problems = publishProblems(
+      fields.filter((f) => !doc.locked.includes(f.key)),
+      doc.draft
+    );
+    if (problems.length) {
+      setErrors(problems);
+      return setNotice({ tone: 'error', text: 'It cannot be published yet: put right the details marked.' });
+    }
+    const ok = await confirmDialog({
+      title: 'Publish this draft?',
+      body: 'Its published document in Sanity becomes this draft, wherever Sanity’s content is shown. The collection then syncs, so the website shows it at its next publish.',
+      confirmLabel: 'Publish',
+      icon: 'publish',
+      subject: title(doc)
+    });
+    if (!ok || !still(doc.id)) return;
+    await act('publish', { kind: 'publish', id: doc.id, base: doc.revisions }, 'Published in Sanity.');
+  };
+
+  const discard = async () => {
+    if (!doc || !doc.draft) return;
+    const only = !doc.revisions.published;
+    const ok = await confirmDialog({
+      title: only ? 'Delete this draft?' : 'Discard unpublished changes?',
+      body: only
+        ? 'It is not published, so discarding its draft deletes the document from Sanity.'
+        : 'Its draft is deleted in Sanity. The published document stays as it is.',
+      confirmLabel: only ? 'Delete draft' : 'Discard changes',
+      tone: 'danger',
+      icon: 'discard',
+      subject: title(doc),
+      details: [
+        only
+          ? { kind: 'undo', text: 'Sanity keeps its history: the document can be restored in Sanity Studio.' }
+          : { kind: 'undo', text: 'Sanity keeps its history: an earlier draft can be restored from History.' }
+      ]
+    });
+    if (!ok || !still(doc.id)) return;
+    await act(
+      'discard',
+      { kind: 'discard', id: doc.id, base: doc.revisions },
+      only ? 'The draft is deleted from Sanity.' : 'The unpublished changes are discarded.'
+    );
+  };
+
+  const unpublish = async () => {
+    if (!doc || !doc.revisions.published) return;
+    const ok = await confirmDialog({
+      title: 'Unpublish this document?',
+      body: 'Its published document is taken down in Sanity, wherever Sanity’s content is shown. It stays as a draft, to publish again later.',
+      confirmLabel: 'Unpublish',
+      tone: 'caution',
+      icon: 'warning',
+      subject: title(doc),
+      details: [
+        {
+          kind: 'risk',
+          text: 'Its entry becomes a draft as the collection syncs, so the website no longer shows it once it is published.'
+        },
+        {
+          kind: 'keep',
+          text: doc.revisions.draft ? 'Its draft stays as it is, with its unpublished changes.' : 'Its details stay in its draft.'
+        }
+      ]
+    });
+    if (!ok || !still(doc.id)) return;
+    await act('unpublish', { kind: 'unpublish', id: doc.id, base: doc.revisions }, 'Unpublished in Sanity.');
+  };
+
+  const loadHistory = async () => {
+    if (!doc) return;
+    setViewing(null);
+    const r = await ask({ kind: 'history', id: doc.id }, 'history');
+    if (!r) return;
+    if (!r.ok) return setNotice({ tone: 'error', text: r.message });
+    if (r.kind === 'history') setHistory(r.rows);
+  };
+
+  const view = async (row: DraftHistoryRow) => {
+    if (!doc) return;
+    const r = await ask({ kind: 'revision', id: doc.id, variant: row.variant, revision: row.revision }, 'revision');
+    if (!r) return;
+    if (!r.ok) return setNotice({ tone: 'error', text: r.message });
+    if (r.kind === 'revision') setViewing(r);
+  };
+
+  /**
+   * A revision's details into the form, to save as the draft: a detail it did not have is emptied, and one it held in a
+   * shape this cannot show (or that is not edited here now) is left as it is.
+   */
+  const restore = async () => {
+    if (!viewing?.details || !doc) return;
+    const id = doc.id;
+    const from = viewing;
+    if (dirty.length) {
+      const ok = await confirmDialog({
+        title: 'Replace your changes?',
+        body: 'The form’s unsaved changes are replaced by the earlier version’s details.',
+        confirmLabel: 'Replace',
+        tone: 'caution',
+        icon: 'replace'
+      });
+      if (!ok || !still(id)) return;
+    }
+    const details = from.details!;
+    const back = Object.fromEntries(
+      fields
+        .filter((f) => !doc.locked.includes(f.key) && !from.locked.includes(f.key))
+        .map((f) => [f.key, formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null)])
+    );
+    setForm((f) => ({ ...f, ...back }));
+    setViewing(null);
+    setNotice({ tone: 'info', text: 'The earlier version is in the form. Save the draft to keep it.' });
+  };
+
+  const control = (f: DraftField) => {
+    const id = `${uid}-${f.key}`;
+    const locked = doc!.locked.includes(f.key);
+    const value = form[f.key] ?? '';
+    const set = (v: FormValue) => setForm((x) => ({ ...x, [f.key]: v }));
+    const error = errorOf(f.key);
+    const hint = locked ? 'It holds what can only be edited in Sanity Studio.' : f.kind === 'date' ? 'Written YYYY-MM-DD.' : undefined;
+    const common = {
+      id,
+      className: 'input',
+      disabled: locked || readOnly,
+      'aria-invalid': error ? true : undefined,
+      'aria-describedby': error ? `${id}-e` : undefined
+    };
+    const choices: Array<[string, string]> =
+      f.kind === 'boolean'
+        ? [
+            ['yes', 'Yes'],
+            ['no', 'No']
+          ]
+        : (f.options ?? []).map((o) => [o, o]);
+    return (
+      <div key={f.key} className="sdr-field" data-testid={`sanity-draft-field-${f.key}`}>
+        <Field label={`${f.label}${f.required ? ' (needed to publish)' : ''}`} controlId={id} hint={hint}>
+          {f.kind === 'paragraph' ? (
+            <textarea {...common} rows={3} value={value} onChange={(e) => set(e.target.value)} />
+          ) : f.kind === 'enum' || f.kind === 'boolean' ? (
+            <select {...common} value={value} onChange={(e) => set(e.target.value)}>
+              <option value="">Not set</option>
+              {choices.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+              {/* A value the collection no longer offers is still shown, to be changed. */}
+              {f.kind === 'enum' && value && !choices.some(([v]) => v === value) && <option value={value}>{value}</option>}
+            </select>
+          ) : (
+            <input
+              {...common}
+              inputMode={f.kind === 'number' ? 'decimal' : undefined}
+              value={value}
+              onChange={(e) => set(e.target.value)}
+            />
+          )}
+        </Field>
+        {error && (
+          <p className="sdr-error" id={`${id}-e`}>
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const statusLine = notice ? (
+    <p
+      className={`sdr-notice${notice.tone === 'error' ? ' is-error' : ''}`}
+      role={notice.tone === 'error' ? 'alert' : 'status'}
+      data-testid="sanity-draft-notice"
+    >
+      {notice.text}
+      {notice.retry && doc && (
+        <>
+          {' '}
+          <button type="button" className="link-btn" disabled={busy !== null} onClick={() => (setMineAside(), void open(doc.id, true))}>
+            Read it again
+          </button>
+        </>
+      )}
+    </p>
+  ) : null;
+
+  /**
+   * The set-aside changes back into the form, those it can edit now: one to a detail the document now holds in a shape
+   * edited only in Sanity Studio stays aside, to let go of.
+   */
+  const putBack = () => {
+    if (!aside || !doc) return;
+    const editable = (k: string) => !doc.locked.includes(k) && fields.some((f) => f.key === k);
+    const back = Object.fromEntries(Object.entries(aside).filter(([k]) => editable(k)));
+    const left = Object.fromEntries(Object.entries(aside).filter(([k]) => !editable(k)));
+    setForm((f) => ({ ...f, ...back }));
+    setAside(Object.keys(left).length ? left : null);
+  };
+
+  const asideLine = aside && doc && (
+    <p className="sdr-notice" role="status" data-testid="sanity-draft-aside">
+      Your changes to{' '}
+      {Object.keys(aside)
+        .map((k) => fields.find((f) => f.key === k)?.label ?? k)
+        .join(', ')}{' '}
+      are set aside.{' '}
+      <button type="button" className="link-btn" disabled={busy !== null || readOnly} onClick={putBack}>
+        Put them back
+      </button>{' '}
+      <button type="button" className="link-btn" disabled={busy !== null} onClick={() => setAside(null)}>
+        Let them go
+      </button>
+    </p>
+  );
+
+  const listView = (
+    <>
+      <p className="sdr-intro">
+        The documents “{source.name}” reads, as their drafts stand in Sanity. Open one to edit its draft, then publish it: the collection’s
+        entries follow what is published.
+      </p>
+      {statusLine}
+      {rows === null ? (
+        busy === 'list' && <p className="sdr-quiet">Reading the documents from Sanity…</p>
+      ) : rows.length === 0 ? (
+        <p className="sdr-quiet">The source’s query finds no documents.</p>
+      ) : (
+        <ul className="sdr-list" aria-label="Documents" data-testid="sanity-draft-list">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <button type="button" className="sdr-row" onClick={() => void open(r.id)} disabled={busy !== null}>
+                <span className="sdr-row-title">{r.title.trim() || 'Untitled document'}</span>
+                <span className={`badge${r.draft ? ' post-status' : ''}`}>{draftStatus(r)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+
+  const documentView = doc && (
+    <>
+      <div className="sdr-head">
+        {!documentId && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={busy !== null}
+            onClick={() => (setShown(null), setNotice(null), setHistory(null), setAside(null), void list())}
+          >
+            All documents
+          </button>
+        )}
+        <span className="badge" data-testid="sanity-draft-status">
+          {draftStatus({ published: !!doc.revisions.published, draft: !!doc.revisions.draft })}
+        </span>
+      </div>
+      {statusLine}
+      {asideLine}
+      {!doc.draft && (
+        <p className="sdr-quiet">
+          It has no draft: saving a change makes one from the published document, which stays as it is until published.
+        </p>
+      )}
+      <fieldset className="sdr-form" disabled={busy !== null}>
+        <legend className="sr-only">Its details</legend>
+        {fields.map(control)}
+      </fieldset>
+      {skipped.length > 0 && (
+        <p className="sdr-quiet">Edited in Sanity Studio only: {skipped.map((s) => `${s.label} (${s.why})`).join('; ')}.</p>
+      )}
+      <section className="sdr-history" aria-labelledby={`${uid}-h`}>
+        <h3 id={`${uid}-h`}>History</h3>
+        {history === null ? (
+          <button type="button" className="btn btn-sm" onClick={() => void loadHistory()} disabled={busy !== null}>
+            {busy === 'history' ? 'Reading…' : 'Show earlier versions'}
+          </button>
+        ) : history.length === 0 ? (
+          <p className="sdr-quiet">Sanity has no earlier versions of it.</p>
+        ) : (
+          <ul className="sdr-list" aria-label="Earlier versions">
+            {history.map((h) => (
+              <li key={`${h.variant}:${h.revision}`}>
+                <Tooltip state={fullWhen(h.at)}>
+                  <button type="button" className="sdr-row" onClick={() => void view(h)} disabled={busy !== null}>
+                    <time dateTime={h.at}>{dayAndTime(h.at)}</time>
+                    <span className="sdr-quiet">{h.variant === 'draft' ? 'Draft' : 'Published'}</span>
+                  </button>
+                </Tooltip>
+              </li>
+            ))}
+          </ul>
+        )}
+        {viewing && (
+          <div className="sdr-revision" data-testid="sanity-draft-revision">
+            <p>{viewing.variant === 'draft' ? 'The draft' : 'The published document'} as it was:</p>
+            {viewing.details === null ? (
+              <p className="sdr-quiet">That change removed it, so there is nothing to restore.</p>
+            ) : (
+              <>
+                <dl>
+                  {fields.map((f) => (
+                    <div key={f.key}>
+                      <dt>{f.label}</dt>
+                      <dd>
+                        {viewing.locked.includes(f.key)
+                          ? 'Not shown here'
+                          : viewing.details && Object.hasOwn(viewing.details, f.key)
+                            ? formValue(f, viewing.details[f.key]) || '—'
+                            : '—'}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <button type="button" className="btn btn-sm" onClick={() => void restore()} disabled={readOnly || busy !== null}>
+                  Restore into the draft
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  );
+
+  return (
+    <Modal
+      wide
+      title={doc ? title(doc) : `${source.name}: Sanity drafts`}
+      onClose={onClose}
+      busy={writing}
+      dismissOnBackdrop={false}
+      footer={
+        doc ? (
+          <>
+            <div className="grow" />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void discard()}
+              disabled={readOnly || busy !== null || !doc.draft}
+              data-testid="sanity-draft-discard"
+            >
+              {busy === 'discard' ? 'Discarding…' : doc.revisions.published ? 'Discard changes' : 'Delete draft'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void unpublish()}
+              disabled={readOnly || busy !== null || !doc.revisions.published}
+              data-testid="sanity-draft-unpublish"
+            >
+              {busy === 'unpublish' ? 'Unpublishing…' : 'Unpublish'}
+            </button>
+            <button
+              type="button"
+              className={`btn${dirty.length ? ' btn-primary' : ''}`}
+              onClick={() => void save()}
+              disabled={readOnly || busy !== null || !dirty.length}
+              data-testid="sanity-draft-save"
+            >
+              {busy === 'save' ? 'Saving…' : 'Save draft'}
+            </button>
+            <Tooltip state={publishWait} silent={!publishWait}>
+              <button
+                type="button"
+                className={`btn${dirty.length ? '' : ' btn-primary'}`}
+                onClick={() => void publish()}
+                disabled={readOnly || busy !== null || !doc.draft || dirty.length > 0 || !!aside}
+                data-testid="sanity-draft-publish"
+              >
+                {busy === 'publish' ? 'Publishing…' : 'Publish'}
+              </button>
+            </Tooltip>
+          </>
+        ) : (
+          <>
+            <div className="grow" />
+            <button type="button" className="btn" onClick={() => void (documentId ? open(documentId) : list())} disabled={busy !== null}>
+              {busy === 'list' || busy === 'read' ? 'Reading…' : 'Read again'}
+            </button>
+            <button type="button" className="btn" onClick={onClose} disabled={writing}>
+              Close
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="sdr" data-testid="sanity-drafts">
+        {readOnly && <p className="sdr-quiet">The project is open read-only, so its drafts are only shown.</p>}
+        {doc ? (
+          documentView
+        ) : busy === 'read' ? (
+          <p className="sdr-quiet">Reading the document from Sanity…</p>
+        ) : documentId ? (
+          statusLine
+        ) : (
+          listView
+        )}
+      </div>
+    </Modal>
+  );
+}

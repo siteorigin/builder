@@ -1100,6 +1100,8 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(reply.ok && reply.records).toEqual([{ externalId: 'p1', title: 'First', slug: 'first', publishedAt: '2026-01-02' }]);
     expect(api.seen[0].url.pathname).toBe('/v2021-10-21/data/query/production');
     expect(api.seen[0].url.searchParams.get('query')).toBe('*[_type == "post"]');
+    // Published documents only, before the query's own slices, whatever the token may read (#4651).
+    expect(api.seen[0].url.searchParams.get('perspective')).toBe('published');
     expect(api.seen[0].headers.authorization).toBe(`Bearer ${SECRET}`);
     // Without a token, none is sent; a draft (or a release's version) a token could read is never a record.
     const open = await server((_req, res) =>

@@ -19,9 +19,24 @@ import {
   type NormalizedRecord,
   type SyncFailure,
   type SyncImage,
+  type DraftRequest,
   type SyncReply,
-  type SyncRequest
+  type SyncRequest,
+  type WorkerReply,
+  type WorkerRequest
 } from './protocol';
+import {
+  isRevision,
+  isSanityDocumentId,
+  MAX_DETAIL_TEXT,
+  type DraftDetails,
+  type DraftDocument,
+  type DraftField,
+  type DraftFieldError,
+  type DraftHistoryRow,
+  type DraftListRow
+} from '@shared/sanity-drafts';
+import { MAX_HISTORY, type DraftFailure, type DraftPayload } from './sanity-drafts';
 
 /**
  * A picture as a reply may give it: its size within a picture's limit and, for a sync with a spool, no bytes (its file
@@ -86,8 +101,8 @@ export function syncFailureMessage(name: string, code: SyncErrorCode, detail?: s
 
 /** The sync worker as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface SyncHandle {
-  postMessage(message: SyncRequest): void;
-  on(event: 'message', listener: (message: SyncReply) => void): unknown;
+  postMessage(message: WorkerRequest): void;
+  on(event: 'message', listener: (message: WorkerReply) => void): unknown;
   on(event: 'exit', listener: (code: number) => void): unknown;
   on(event: 'error' | 'spawn', listener: () => void): unknown;
   kill(): boolean;
@@ -111,8 +126,159 @@ export interface SyncRunner {
    * `name`, the source, and holds none of `request.secrets`.
    */
   run(name: string, request: Omit<SyncRequest, 'id'>, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<SyncResult>;
+  /**
+   * One action on a Sanity source's documents (#4651), in a worker of its own as a sync is: what it brings back, checked
+   * against what was asked, or a DraftRunError with a fixed reason.
+   */
+  runDraft(request: Omit<DraftRequest, 'id'>, opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<DraftPayload>;
   /** End every sync in progress; each rejects. */
   stop(): void;
+}
+
+/** Why a draft action failed, with Publish's refusals by detail; `timeout`, `crashed`, `stopped` and `not-started` as a sync's. */
+export class DraftRunError extends Error {
+  constructor(
+    public readonly code: DraftFailure | 'timeout' | 'crashed' | 'stopped' | 'not-started',
+    public readonly errors?: DraftFieldError[]
+  ) {
+    super(code);
+  }
+}
+
+const DRAFT_FAILURES: ReadonlySet<string> = new Set([
+  'auth',
+  'network',
+  'invalid',
+  'too-large',
+  'failed',
+  'conflict',
+  'missing',
+  'incomplete',
+  'unknown'
+]);
+
+/** A version's details as a reply gives them: each a detail asked for, holding what that detail holds. Null when not. */
+function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out: DraftDetails = {};
+  for (const [k, x] of Object.entries(v)) {
+    const f = fields.find((d) => d.key === k);
+    // What the detail's kind holds, of a bounded size: a value the collection would refuse (an option it no longer
+    // has, a day that is no day) is still shown, to be put right, and Save and Publish hold it to the collection.
+    const fits =
+      f?.kind === 'number'
+        ? typeof x === 'number' && Number.isFinite(x)
+        : f?.kind === 'boolean'
+          ? typeof x === 'boolean'
+          : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
+    if (!fits) return null;
+    out[k] = x as DraftDetails[string];
+  }
+  return out;
+}
+
+/** Keys of details, each one asked for, once each. */
+const checkedKeys = (v: unknown, fields: readonly DraftField[]): string[] | null =>
+  Array.isArray(v) && new Set(v).size === v.length && v.every((k) => typeof k === 'string' && fields.some((f) => f.key === k))
+    ? [...(v as string[])]
+    : null;
+
+/** A document as a reply gives it, or null when it is not one of the document asked for. */
+function checkedDocument(v: unknown, id: string, fields: readonly DraftField[]): DraftDocument | null {
+  const d = v as Partial<DraftDocument> | null;
+  if (!d || typeof d !== 'object' || d.id !== id || !d.revisions || typeof d.revisions !== 'object') return null;
+  const { published, draft } = d.revisions;
+  if ((published !== null && !isRevision(published)) || (draft !== null && !isRevision(draft)) || (published === null && draft === null))
+    return null;
+  const versions = { published: d.published ?? null, draft: d.draft ?? null };
+  const shown: Pick<DraftDocument, 'published' | 'draft'> = { published: null, draft: null };
+  for (const which of ['published', 'draft'] as const) {
+    // A version is there exactly when it has a revision.
+    if ((versions[which] === null) !== (d.revisions[which] === null)) return null;
+    if (versions[which] !== null) {
+      const details = checkedDetails(versions[which], fields);
+      if (!details) return null;
+      shown[which] = details;
+    }
+  }
+  if (!Array.isArray(d.locked) || new Set(d.locked).size !== d.locked.length || !d.locked.every((k) => fields.some((f) => f.key === k)))
+    return null;
+  return { id, revisions: { published, draft }, ...shown, locked: [...d.locked] };
+}
+
+/** What a draft action brought back, checked against what was asked: null when it is not that. */
+function checkedPayload(p: unknown, request: Omit<DraftRequest, 'id'>): DraftPayload | null {
+  const v = p as { kind?: unknown } | null;
+  if (!v || typeof v !== 'object') return null;
+  const a = request.action;
+  const fields = request.fields;
+  switch (a.kind) {
+    case 'list': {
+      const { rows, total } = v as { rows?: unknown; total?: unknown };
+      if (v.kind !== 'list' || !Array.isArray(rows) || rows.length > MAX_RECORDS || total !== rows.length) return null;
+      const seen = new Set<string>();
+      const out: DraftListRow[] = [];
+      for (const r of rows as Partial<DraftListRow>[]) {
+        if (
+          !r ||
+          !isSanityDocumentId(r.id) ||
+          seen.has(r.id) ||
+          typeof r.title !== 'string' ||
+          r.title.length > 200 ||
+          typeof r.published !== 'boolean' ||
+          typeof r.draft !== 'boolean'
+        )
+          return null;
+        seen.add(r.id);
+        out.push({ id: r.id, title: r.title, published: r.published, draft: r.draft });
+      }
+      return { kind: 'list', rows: out, total: out.length };
+    }
+    case 'read': {
+      const document = v.kind === 'read' ? checkedDocument((v as { document?: unknown }).document, a.id, fields) : null;
+      return document ? { kind: 'read', document } : null;
+    }
+    case 'history': {
+      const rows = (v as { rows?: unknown }).rows;
+      if (v.kind !== 'history' || !Array.isArray(rows) || rows.length > MAX_HISTORY) return null;
+      const out: DraftHistoryRow[] = [];
+      for (const r of rows as Partial<DraftHistoryRow>[]) {
+        if (!r || !isRevision(r.revision) || typeof r.at !== 'string' || !Number.isFinite(Date.parse(r.at))) return null;
+        if (r.variant !== 'published' && r.variant !== 'draft') return null;
+        out.push({ revision: r.revision, at: r.at, variant: r.variant });
+      }
+      return { kind: 'history', rows: out };
+    }
+    case 'revision': {
+      const { details, locked } = v as { details?: unknown; locked?: unknown };
+      const keys = checkedKeys(locked, fields);
+      if (v.kind !== 'revision' || !keys) return null;
+      if (details === null) return { kind: 'revision', details: null, locked: keys };
+      const checked = checkedDetails(details, fields);
+      return checked ? { kind: 'revision', details: checked, locked: keys } : null;
+    }
+    default: {
+      const { document, gone } = v as { document?: unknown; gone?: unknown };
+      if (v.kind !== 'committed' || (gone !== undefined && (gone !== true || document !== null))) return null;
+      // Gone only by a discard: no other change takes a document's last version away.
+      if (gone === true) return a.kind === 'discard' ? { kind: 'committed', document: null, gone: true } : null;
+      if (document === null) return { kind: 'committed', document: null };
+      // The change is made whatever its reread holds: one that cannot be shown is a document not read again.
+      return { kind: 'committed', document: checkedDocument(document, a.id, fields) };
+    }
+  }
+}
+
+/** Publish's refusals as a reply gives them: each a detail asked about, in words of a fixed length. */
+function checkedErrors(v: unknown, fields: readonly DraftField[]): DraftFieldError[] | null {
+  if (!Array.isArray(v) || !v.length || v.length > fields.length) return null;
+  const out: DraftFieldError[] = [];
+  for (const e of v as Partial<DraftFieldError>[]) {
+    if (!e || typeof e.key !== 'string' || !fields.some((f) => f.key === e.key) || typeof e.message !== 'string' || e.message.length > 300)
+      return null;
+    out.push({ key: e.key, message: e.message });
+  }
+  return out;
 }
 
 export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: number } = {}): SyncRunner {
@@ -170,8 +336,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
-        w.on('message', (m) => {
-          if (!m || m.id !== id) return;
+        w.on('message', (reply) => {
+          if (!reply || reply.id !== id) return;
+          const m = reply as SyncReply;
           if (m.ok === true && Array.isArray(m.records) && Array.isArray(m.images)) {
             // Checked again here: a reply is the worker's word, and the worker reads someone else's server.
             const inspected = request.mode === 'inspect';
@@ -214,6 +381,58 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               request.mode === 'sample' && isSourceReply(m.reply) ? m.reply : undefined
             );
           else fail('failed');
+        });
+        w.on('exit', () => fail('crashed'));
+        w.on('error', () => fail('crashed'));
+        try {
+          w.postMessage({ ...request, id });
+        } catch {
+          fail('not-started');
+        }
+      });
+    },
+    runDraft(request, { signal, timeoutMs: own } = {}) {
+      return new Promise<DraftPayload>((resolve, reject) => {
+        if (signal?.aborted) return reject(new DraftRunError('stopped'));
+        const id = ++ids;
+        let w: SyncHandle;
+        try {
+          w = spawn();
+        } catch {
+          return reject(new DraftRunError('not-started'));
+        }
+        let done = false;
+        const onAbort = () => fail('stopped');
+        const finish = (settle: () => void) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          end(w);
+          settle();
+        };
+        const fail = (code: DraftRunError['code'], errors?: DraftFieldError[]) => finish(() => reject(new DraftRunError(code, errors)));
+        const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
+        // Ended with every sync (the project closed, the app is quitting); a change already sent may still have been made.
+        live.set(w, (code) =>
+          fail(code === 'stopped' || code === 'timeout' || code === 'crashed' || code === 'not-started' ? code : 'failed')
+        );
+        signal?.addEventListener('abort', onAbort, { once: true });
+        w.on('message', (m) => {
+          if (!m || m.id !== id) return;
+          const r = m as { ok?: unknown; draft?: unknown; code?: unknown; errors?: unknown };
+          if (r.ok === true) {
+            const payload = checkedPayload(r.draft, request);
+            if (payload) finish(() => resolve(payload));
+            else fail('invalid');
+          } else if (r.ok === false && typeof r.code === 'string' && DRAFT_FAILURES.has(r.code)) {
+            if (r.code === 'incomplete') {
+              // Only Publish is refused detail by detail.
+              const errors = request.action.kind === 'publish' ? checkedErrors(r.errors, request.fields) : null;
+              if (errors) fail('incomplete', errors);
+              else fail('invalid');
+            } else fail(r.code as DraftFailure);
+          } else fail('failed');
         });
         w.on('exit', () => fail('crashed'));
         w.on('error', () => fail('crashed'));

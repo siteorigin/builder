@@ -35,6 +35,11 @@ export interface RequestInit {
 export interface Transport {
   readonly origin: string;
   json(url: string, init?: RequestInit): Promise<JsonReply>;
+  /**
+   * A reply of JSON values one to a line (NDJSON, as Sanity's history sends), asked with GET: every line read, each a
+   * JSON value, no more than `maxLines` of them. A line that cannot be read, or a reply cut short, fails it whole.
+   */
+  ndjson(url: string, init: { headers?: Record<string, string>; maxLines: number }): Promise<unknown[]>;
 }
 
 /** The platform's fetch, or a stand-in in tests. */
@@ -88,6 +93,8 @@ function statusError(status: number): AdapterError {
   if (status === 401 || status === 403) return new AdapterError('auth', `the server answered ${status}`);
   if (status === 404)
     return Object.assign(new AdapterError('failed', 'the server answered 404: it has nothing at that address'), { status });
+  // A change refused because what it was guarded by changed meanwhile (#4651): its body is never read, as it may echo the request.
+  if (status === 409) return Object.assign(new AdapterError('failed', 'the server answered 409'), { status });
   if (status === 429 || status >= 500) return new AdapterError('network', `the server answered ${status}; try again later`);
   return new AdapterError('failed', `the server answered ${status}`);
 }
@@ -98,7 +105,7 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
   let total = 0;
   // One request at a time (a converter may ask several at once), so what they bring together is counted as it comes.
   let queue: Promise<unknown> = Promise.resolve();
-  const ask = async (url: string, init: RequestInit): Promise<JsonReply> => {
+  const ask = async (url: string, init: RequestInit & { lines?: number }): Promise<JsonReply> => {
     let address = url;
     let res: Response | null = null;
     const method = init.method ?? 'GET';
@@ -107,7 +114,10 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
       if (problem) throw new AdapterError('failed', problem);
       if (++requests > MAX_REQUESTS) throw new AdapterError('too-large', `it needs more than ${MAX_REQUESTS} requests to read`);
       if (signal.aborted) throw new AdapterError('failed', 'the sync was stopped');
-      const headers: Record<string, string> = { accept: 'application/json', ...(init.headers ?? {}) };
+      const headers: Record<string, string> = {
+        accept: init.lines !== undefined ? 'application/x-ndjson' : 'application/json',
+        ...(init.headers ?? {})
+      };
       if (method === 'POST' && init.body !== undefined) headers['content-type'] ??= 'application/json';
       res = await doFetch(address, {
         method,
@@ -143,6 +153,17 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
     }
     const text = await readCapped(res, Math.min(MAX_REPLY_BYTES, MAX_TOTAL_BYTES - total));
     total += Buffer.byteLength(text);
+    if (init.lines !== undefined) {
+      const lines = text.split('\n');
+      // A reply ends with its last line's newline, or with that line itself: nothing after it.
+      if (lines[lines.length - 1] === '') lines.pop();
+      if (lines.length > init.lines) throw new AdapterError('too-large', 'a reply has more lines than it may');
+      try {
+        return { body: lines.map((l) => JSON.parse(l) as unknown), headers: res.headers, url: address };
+      } catch {
+        throw new AdapterError('invalid', 'the server sent a line that is not JSON');
+      }
+    }
     try {
       return { body: JSON.parse(text) as unknown, headers: res.headers, url: address, ...(errorReply ? { status: res.status } : {}) };
     } catch {
@@ -150,12 +171,19 @@ export function createTransport(origin: string, signal: AbortSignal, doFetch: Fe
       throw new AdapterError('invalid', 'the server did not answer with JSON');
     }
   };
+  const queued = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = queue.then(run);
+    queue = next.catch(() => undefined);
+    return next;
+  };
   return {
     origin,
     json(url, init = {}) {
-      const next = queue.then(() => ask(url, init));
-      queue = next.catch(() => undefined);
-      return next;
+      return queued(() => ask(url, init));
+    },
+    async ndjson(url, init) {
+      const r = await queued(() => ask(url, { method: 'GET', ...(init.headers ? { headers: init.headers } : {}), lines: init.maxLines }));
+      return r.body as unknown[];
     }
   };
 }
