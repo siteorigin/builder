@@ -20,9 +20,12 @@ import {
   loadNetlifyBootstrap,
   moduleLoads,
   netlifyPayload,
+  scanHere,
+  type ModuleScanner,
   netlifyRoute,
   netlifyRuntime
 } from '../../src/main/hosting/netlify-build';
+import { scanModule } from '../../src/main/hosting/module-loads';
 import { HostingError } from '../../src/main/hosting/provider';
 import { readZipEntries } from '../../src/main/unzip';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -272,7 +275,11 @@ describe('Netlify full site: packaging', () => {
   });
 
   it('runs from its own folder once extracted, with nothing outside it', async () => {
-    const { functions } = await netlifyPayload(netlifyArtifact(), { bootstrap: BOOT, stopped: () => undefined });
+    const twice = netlifyArtifact({
+      server: { ...SERVER, 'functions/second.mjs': SERVER[FUNCTION] },
+      entries: [FUNCTION, 'functions/second.mjs']
+    });
+    const { functions } = await netlifyPayload(twice, { bootstrap: BOOT, stopped: () => undefined });
     const dir = tmp();
     for (const [path, bytes] of Object.entries(await unzipped(functions[0]!.bytes))) {
       await fs.mkdir(dirname(join(dir, path)), { recursive: true });
@@ -443,6 +450,83 @@ describe('Netlify full site: packaging', () => {
     expect(() => moduleLoads('bad.js', 'import {')).toThrow(/has server code, bad\.js, that could not be read/);
     // A chunk with more statements than a call takes arguments.
     expect(moduleLoads('big.js', `import './a.js';\n${'x;\n'.repeat(200_000)}`)).toEqual([{ spec: './a.js', dynamic: false }]);
+  });
+
+  it('names a module’s loads in the order its publish has always met them', () => {
+    // The last statement's first, and within one, the last found first: the first that cannot land is the one named.
+    expect(
+      moduleLoads(
+        'order.js',
+        "'use strict';\nimport 'first';\n[import('left'), import('right')];\nexport * from 'mid';\nfunction f() { return import(`inner`); }\nimport 'last';\n"
+      )
+    ).toEqual([
+      { spec: 'last', dynamic: false },
+      { spec: 'inner', dynamic: true },
+      { spec: 'mid', dynamic: false },
+      { spec: 'right', dynamic: true },
+      { spec: 'left', dynamic: true },
+      { spec: 'first', dynamic: false }
+    ]);
+    // An array's holes are passed over, never taken for what it loads.
+    expect(moduleLoads('holes.js', "export default [, , import('./a.js'), , ...[, import('./b.js')]];")).toEqual([
+      { spec: './b.js', dynamic: true },
+      { spec: './a.js', dynamic: true }
+    ]);
+    // Read a statement at a time, a module is still read to its end: an export of nothing is found there.
+    expect(() => moduleLoads('late.js', "import './a.js';\nexport { nowhere };\n")).toThrow(
+      /has server code, late\.js, that could not be read/
+    );
+  });
+
+  it('holds a read to a number of nodes in each statement, not in the module', () => {
+    // `import './a.js';` makes two nodes, the declaration and its source; `x;` two as well.
+    const many = `import './a.js';\n${'x;\n'.repeat(1000)}`;
+    expect(scanModule(many, 2)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(scanModule("import './a.js';", 1)).toEqual({ tooLarge: true });
+    // One statement of many nodes (an export, its array and a thousand values) is too large, wherever it is.
+    const table = `import './a.js';\nexport default [${'0,'.repeat(1000)}];\n`;
+    expect(scanModule(table, 1001)).toEqual({ tooLarge: true });
+    expect(scanModule(table, 1002)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(scanModule('import {', 1001)).toEqual({ unreadable: true });
+    // Read with no hold, after one stopped short, it is read as ever.
+    expect(scanModule(table)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(moduleLoads('table.js', table)).toEqual([{ spec: './a.js', dynamic: false }]);
+  });
+
+  it('reads each module with the scanner it is given, the call’s own signal with it', async () => {
+    const controller = new AbortController();
+    const scanned: string[] = [];
+    const scanModule: ModuleScanner = async (bytes, signal) => {
+      expect(signal).toBe(controller.signal);
+      scanned.push(bytes.toString('utf8').slice(0, 20));
+      return scanHere(bytes, signal);
+    };
+    const twice = netlifyArtifact({
+      server: { ...SERVER, 'functions/second.mjs': SERVER[FUNCTION] },
+      entries: [FUNCTION, 'functions/second.mjs']
+    });
+    const { functions } = await netlifyPayload(twice, {
+      bootstrap: BOOT,
+      stopped: () => undefined,
+      signal: controller.signal,
+      scanModule
+    });
+    expect(functions).toHaveLength(2);
+    // Each function's module, and the bundle and its chunk they share, each once.
+    expect(scanned).toHaveLength(4);
+  });
+
+  it('asks whether it is called off as each module’s read comes back, before reading what it found', async () => {
+    let off = false;
+    // Called off while the module was being read, which then found an import that would stop the publish.
+    const scanModule: ModuleScanner = async () => {
+      off = true;
+      return [{ spec: 'left-pad', dynamic: false }];
+    };
+    const stopped = () => {
+      if (off) throw new HostingError('cancelled', 'Called off.');
+    };
+    expect((await refused(netlifyPayload(netlifyArtifact(), { bootstrap: BOOT, stopped, scanModule }))).code).toBe('cancelled');
   });
 
   it('stops between files when it is called off', async () => {

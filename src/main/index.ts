@@ -188,6 +188,8 @@ import { endpointDiagnostics } from './project/agent-endpoints';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
+import { createNetlifyAdapter } from './hosting/netlify';
+import { threadModuleScanner } from './hosting/netlify-build';
 import { sweepSpools } from './sources/spool';
 import { EDITORIAL_SPOOL } from './editorial/intake';
 import { installAiJournal } from './ai-journal';
@@ -287,6 +289,11 @@ function applyWindowAppearance() {
   if (windowChrome(process.platform).titleBar === 'overlay') win.setTitleBarOverlay(titleBarOverlay(windowScheme()));
 }
 const controller = new Controller(() => win);
+// A full site's server code is read for what it loads on the task threads, never on this event loop (#4287).
+controller.hostingProviders = {
+  ...controller.hostingProviders,
+  netlify: createNetlifyAdapter({ scanModule: threadModuleScanner(runThreadTask) })
+};
 /** The editor's Copy, held for the life of the app (#3467). */
 const appClipboard = new AppClipboard();
 /** Images pasted into the AI composer, written as files for the importer while it reads them (#1410). */
