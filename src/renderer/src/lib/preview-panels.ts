@@ -41,7 +41,9 @@ const aiBusy = (s: Pick<PreviewPanelState, 'runStatus' | 'remoteAi'>): boolean =
 };
 
 /** Whether the site's Preview shows on the canvas: not Component Studio's, and not under the SEO view, Site settings or the writer. */
-export const sitePreviewShown = (s: Omit<PreviewPanelState, 'previewPanels' | 'remoteAi'>): boolean =>
+export const sitePreviewShown = (
+  s: Parameters<typeof activeWorkspace>[0] & Pick<PreviewPanelState, 'screen' | 'snapshot' | 'definitionMode'>
+): boolean =>
   s.screen === 'editor' && !!s.snapshot && s.mode === 'preview' && !s.definitionMode?.studio && !canvasCovered(activeWorkspace(s));
 
 /** The sidebar's list as the author last chose it: while Preview has it put away, the one it put away. */
