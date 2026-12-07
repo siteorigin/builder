@@ -123,8 +123,27 @@ export const LARGE_OPERATIONS: ReadonlySet<MailboxOperation> = new Set([
   'decisions'
 ]);
 
-/** A mailbox's own address (PUT creates it), or one of its operations. */
-export const mailboxPath = (mailboxId: string, operation?: MailboxOperation): string =>
+/**
+ * The owner's wakeup socket (#4341): a WebSocket opened with a GET to `mailboxPath(mailboxId, MAILBOX_WATCH)`, the one
+ * route that is not a JSON POST. Its first frame is an authenticated request for this path, `{ proof, data: { lease } }`
+ * (WATCH_DATA_SCHEMA), so nothing that proves who is asking ever rides in the URL or a header. The relay holds the
+ * socket while the lease it names is the current one, and sends a WakeMessage each time a message joins the owner's
+ * inbox, and once as it is accepted: never what the message holds, only its sequence number, so the owner's sync lists
+ * the inbox again. A nudge lost or sent twice costs nothing: the sync catches up by listing, never by counting nudges.
+ */
+export const MAILBOX_WATCH = 'inbox/watch';
+/** Every route under a mailbox: its operations and its wakeup socket. */
+export type MailboxRoute = MailboxOperation | typeof MAILBOX_WATCH;
+/** How long the relay waits for a wakeup socket's first frame before it closes it. */
+export const WATCH_HANDSHAKE_MS = 30_000;
+/** The most wakeup sockets one mailbox holds open, answered or not. */
+export const MAX_WATCH_SOCKETS = 4;
+/** A wakeup socket's keepalive (shared/live/keepalive.ts): the relay answers the ping without waking the mailbox. */
+export const WATCH_PING = '{"type":"wake:ping"}';
+export const WATCH_PONG = '{"type":"wake:pong"}';
+
+/** A mailbox's own address (PUT creates it), one of its operations, or its wakeup socket. */
+export const mailboxPath = (mailboxId: string, operation?: MailboxRoute): string =>
   `${MAILBOX_API_PATH}/mailboxes/${mailboxId}${operation ? `/${operation}` : ''}`;
 
 /**
@@ -412,6 +431,17 @@ export type Lease = z.infer<typeof LEASE_SCHEMA>;
 export const LEASE_ACQUIRE_DATA_SCHEMA = z.strictObject({ holderId: ID_SCHEMA });
 export const LEASE_DATA_SCHEMA = z.strictObject({ lease: LEASE_SCHEMA });
 export const LEASE_RESPONSE_SCHEMA = z.strictObject({ lease: LEASE_SCHEMA, expiresAt: TIME_SCHEMA });
+
+/** The wakeup socket's first frame (MAILBOX_WATCH): the owner, holding the lease, asks to be told of new messages. */
+export const WATCH_DATA_SCHEMA = LEASE_DATA_SCHEMA;
+/**
+ * What the wakeup socket sends: the newest sequence number in the owner's inbox (0 for none), each time one arrives and
+ * once as the socket is accepted.
+ */
+export const WAKE_MESSAGE_SCHEMA = z.strictObject({ seq: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) });
+export type WakeMessage = z.infer<typeof WAKE_MESSAGE_SCHEMA>;
+/** The close codes a wakeup socket ends with, besides the WebSocket's own: refused, superseded or lapsed. */
+export const WATCH_CLOSE = { refused: 4401, stale: 4409, replaced: 4410, timeout: 4408, busy: 4429 } as const;
 
 /** `inbox/ack` (owner, holding the lease): the owner has kept a message, so the mailbox may let its ciphertext go. */
 export const ACK_DATA_SCHEMA = z.strictObject({

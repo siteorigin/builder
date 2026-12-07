@@ -4,6 +4,7 @@ import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../.
 import { openDecision, openSubmission } from '../../src/shared/editorial/envelope';
 import { CHUNK_BYTES } from '../../src/shared/editorial/limits';
 import {
+  MAILBOX_WATCH,
   MAX_OPEN_CHALLENGES,
   mailboxOrigin,
   mailboxPath,
@@ -11,7 +12,11 @@ import {
   signChallengeRequest,
   signMailboxCreate,
   signOwnerChallenge,
+  WATCH_CLOSE,
+  WATCH_PING,
+  WATCH_PONG,
   type MailboxOperation,
+  type MailboxRoute,
   type Principal,
   type UploadStatus
 } from '../../src/shared/editorial/mailbox';
@@ -77,7 +82,7 @@ class Mailbox {
     readonly world: World
   ) {}
 
-  path(operation?: MailboxOperation): string {
+  path(operation?: MailboxRoute): string {
     return mailboxPath(this.world.mailboxId, operation);
   }
 
@@ -116,7 +121,7 @@ class Mailbox {
   }
 
   /** A fresh proof for one request, or the relay's refusal to issue its challenge. */
-  async proof(who: Who, operation: MailboxOperation, data: unknown): Promise<{ proof: unknown } | { refused: Answer }> {
+  async proof(who: Who, operation: MailboxRoute, data: unknown): Promise<{ proof: unknown } | { refused: Answer }> {
     const digest = await requestDigest(MAILBOX, this.path(operation), data);
     const party = who === 'owner' ? null : this.world[who];
     const issued = await this.challenge(who, digest);
@@ -668,6 +673,130 @@ describe('a mailbox’s round trip', () => {
     expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(404);
   });
 });
+
+/** The owner's wakeup socket to `mailbox`, opened as Builder opens it: what it is sent, and how it closed. */
+async function watchSocket(mailbox: Mailbox) {
+  const response = await relay.fetch(`${MAILBOX}${mailbox.path(MAILBOX_WATCH)}`, { headers: { upgrade: 'websocket' } });
+  expect(response.status).toBe(101);
+  const ws = response.webSocket!;
+  const frames: string[] = [];
+  let closed: { code: number; reason: string } | null = null;
+  let heard: (() => void) | null = null;
+  ws.addEventListener('message', (event) => {
+    frames.push(String(event.data));
+    heard?.();
+  });
+  ws.addEventListener('close', (event) => {
+    closed = { code: event.code, reason: event.reason };
+    heard?.();
+  });
+  ws.accept();
+  /** The next frame, or null once it closed or `ms` passed with none. */
+  const next = async (ms = 5000): Promise<string | null> => {
+    const until = Date.now() + ms;
+    while (!frames.length && !closed && Date.now() < until)
+      await new Promise<void>((resolve) => {
+        heard = resolve;
+        setTimeout(resolve, Math.max(0, until - Date.now()));
+      });
+    return frames.shift() ?? null;
+  };
+  return {
+    send: (text: string) => ws.send(text),
+    next,
+    /** The next frame as JSON. */
+    wake: async (ms?: number) => {
+      const frame = await next(ms);
+      return frame === null ? null : JSON.parse(frame);
+    },
+    closed: async (ms = 5000) => {
+      for (const until = Date.now() + ms; !closed && Date.now() < until;) await next(until - Date.now());
+      return closed as { code: number; reason: string } | null;
+    },
+    close: () => ws.close()
+  };
+}
+
+/** Hold a wakeup socket for `lease`: its first frame, the owner's proof for it. */
+async function holdWatch(mailbox: Mailbox, lease: unknown) {
+  const socket = await watchSocket(mailbox);
+  const proved = await mailbox.proof('owner', MAILBOX_WATCH, { lease });
+  if ('refused' in proved) throw new Error(`No challenge: ${proved.refused.status}`);
+  socket.send(JSON.stringify({ proof: proved.proof, data: { lease } }));
+  return socket;
+}
+
+describe('the owner’s wakeup socket', () => {
+  it('is held for the lease’s holder, told the inbox’s newest message at once and each new one after, never a retry', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const socket = await holdWatch(mailbox, lease);
+    expect(await socket.wake()).toEqual({ seq: 0 });
+    const sealed = await writerSubmission(mailbox.world, Date.now());
+    const data = { envelope: sealed.envelope, body: frames64(sealed.body) };
+    const sent = (await mailbox.as('writer', 'submissions', data)).body;
+    expect(await socket.wake()).toEqual({ seq: sent.seq });
+    // The same submission sent again is answered with its receipt, and queues nothing new.
+    expect((await mailbox.as('writer', 'submissions', data)).body.seq).toBe(sent.seq);
+    // An Editor's decision about it joins the inbox too.
+    const decided = await mailbox.as('editor', 'decisions', await decisionFrames(mailbox, sealed.envelope));
+    expect(decided.status).toBe(201);
+    expect(await socket.wake()).toEqual({ seq: decided.body.seq });
+    // Its keepalive is answered, and says nothing of the inbox.
+    socket.send(WATCH_PING);
+    expect(await socket.next()).toBe(WATCH_PONG);
+    // A renewal keeps it, as the holder is the same; a socket opened again by the holder replaces it.
+    const renewed = (await mailbox.as('owner', 'lease/renew', { lease })).body.lease;
+    const again = await holdWatch(mailbox, renewed);
+    expect(await again.wake()).toEqual({ seq: decided.body.seq });
+    expect((await socket.closed())?.code).toBe(WATCH_CLOSE.replaced);
+    again.close();
+  });
+
+  it('is refused a proof for another request, a writer’s, a lease no longer current, or anything but a proof', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    // The owner's proof for another operation.
+    const other = await watchSocket(mailbox);
+    const forList = await mailbox.proof('owner', 'inbox/list', { lease });
+    other.send(JSON.stringify({ proof: (forList as { proof: unknown }).proof, data: { lease } }));
+    expect((await other.closed())?.code).toBe(WATCH_CLOSE.refused);
+    // A writer's device, proving itself for exactly this request.
+    const writer = await watchSocket(mailbox);
+    const asWriter = await mailbox.proof('writer', MAILBOX_WATCH, { lease });
+    writer.send(JSON.stringify({ proof: (asWriter as { proof: unknown }).proof, data: { lease } }));
+    expect((await writer.closed())?.code).toBe(WATCH_CLOSE.refused);
+    // Anything but JSON.
+    const noise = await watchSocket(mailbox);
+    noise.send('hello');
+    expect((await noise.closed())?.code).toBe(WATCH_CLOSE.refused);
+    // The lease it names, once renewed: that token is stale.
+    await mailbox.as('owner', 'lease/renew', { lease });
+    const stale = await holdWatch(mailbox, lease);
+    expect((await stale.closed())?.code).toBe(WATCH_CLOSE.stale);
+    // Only a GET that upgrades reaches it.
+    expect((await call(relay, mailbox.path(MAILBOX_WATCH), { body: {} })).status).toBe(405);
+    expect((await call(relay, mailbox.path(MAILBOX_WATCH), { method: 'GET' })).status).toBe(426);
+  });
+
+  it('is closed once its lease is someone else’s, at the next message', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const socket = await holdWatch(mailbox, lease);
+    expect(await socket.wake()).toEqual({ seq: 0 });
+    expect((await mailbox.as('owner', 'lease/release', { lease })).status).toBe(204);
+    expect((await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).status).toBe(200);
+    const sealed = await writerSubmission(mailbox.world, Date.now());
+    expect((await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).status).toBe(201);
+    expect((await socket.closed())?.code).toBe(WATCH_CLOSE.stale);
+  });
+});
+
+/** An Editor's decision about `subject`, as the `decisions` operation takes it. */
+async function decisionFrames(mailbox: Mailbox, subject: SubmissionEnvelope) {
+  const decision = await decisionAbout(mailbox.world, subject, 'editor', Date.now());
+  return { envelope: decision.envelope, body: frames64(decision.body) };
+}
 
 /** One upload on the relay: the sealed submission and its photos, and the upload its envelope opened. */
 interface Upload {

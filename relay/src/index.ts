@@ -16,6 +16,7 @@ import {
   LARGE_OPERATIONS,
   MAILBOX_API_PATH,
   MAILBOX_OPERATIONS,
+  MAILBOX_WATCH,
   MAX_LARGE_REQUEST_BYTES,
   MAX_SMALL_REQUEST_BYTES,
   mailboxOrigin,
@@ -59,6 +60,8 @@ export { EditorialMailbox } from './editorial-mailbox';
  *   EditorialMailbox object (editorial-mailbox.ts):
  *   - `PUT /__siteorigin/editorial/v1/mailboxes/:mailboxId`: the owner creates its mailbox.
  *   - `POST /__siteorigin/editorial/v1/mailboxes/:mailboxId/<operation>`: everything else (MAILBOX_OPERATIONS).
+ *   - `GET /__siteorigin/editorial/v1/mailboxes/:mailboxId/inbox/watch` (WebSocket): the owner's wakeup socket
+ *     (MAILBOX_WATCH), told of each new message while the owner holds the mailbox's lease.
  *   It answers nothing else, and nothing on it is answered by the other two kinds of host. It is optional: a relay
  *   without the MAILBOXES binding answers it with 503 and serves live sessions as before.
  *
@@ -243,9 +246,21 @@ async function mailboxRoute(request: Request, env: Env, url: URL): Promise<Respo
     !path ||
     url.href.includes('?') ||
     !fixedBytes(mailboxId, 16) ||
-    (path[2] !== undefined && !(MAILBOX_OPERATIONS as readonly string[]).includes(operation))
+    (path[2] !== undefined && operation !== MAILBOX_WATCH && !(MAILBOX_OPERATIONS as readonly string[]).includes(operation))
   )
     return mailboxJson(404, { error: 'not_found' });
+  // The owner's wakeup socket (MAILBOX_WATCH): a GET that upgrades, with nothing in it but the route. The owner proves
+  // itself in its first frame, so the object takes the upgrade as it is.
+  if (operation === MAILBOX_WATCH) {
+    if (request.method !== 'GET') return mailboxJson(405, { error: 'method_not_allowed' }, { allow: 'GET' });
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+      return mailboxJson(426, { error: 'bad_request' }, { upgrade: 'websocket' });
+    return env.MAILBOXES.get(env.MAILBOXES.idFromName(`${url.origin} ${mailboxId}`)).fetch(
+      new Request(`https://editorial-mailbox/${MAILBOX_WATCH}`, {
+        headers: { upgrade: 'websocket', [MAILBOX_HEADERS.origin]: url.origin, [MAILBOX_HEADERS.mailbox]: mailboxId }
+      })
+    );
+  }
   const method = operation ? 'POST' : 'PUT';
   if (request.method !== method) return mailboxJson(405, { error: 'method_not_allowed' }, { allow: method });
   if (!/^application\/json\s*(;|$)/i.test(request.headers.get('content-type') ?? ''))
