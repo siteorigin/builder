@@ -392,10 +392,13 @@ describe('links, buttons and cards with no accessible name', () => {
       nodeId: 'c1',
       message: expect.stringMatching(/links the whole card, but nothing in it names where it goes/)
     });
+    // An empty slot is never announced by its sample description, so it names nothing.
     page.nodes['c1-img'] = { id: 'c1-img', kind: 'image', image: { assetId: null, alt: 'The harbour at dawn' } };
+    expect(advice(s, 'LINK_NAME_MISSING')).toHaveLength(1);
+    page.nodes['c1-img'] = { id: 'c1-img', kind: 'image', image: { assetId: 'as_harbour', alt: 'The harbour at dawn' } };
     expect(advice(s, 'LINK_NAME_MISSING')).toEqual([]);
     // A decorative picture's description is never said.
-    page.nodes['c1-img'] = { id: 'c1-img', kind: 'image', image: { assetId: null, alt: 'The harbour at dawn', decorative: true } };
+    page.nodes['c1-img'] = { id: 'c1-img', kind: 'image', image: { assetId: 'as_harbour', alt: 'The harbour at dawn', decorative: true } };
     expect(advice(s, 'LINK_NAME_MISSING')).toHaveLength(1);
     page.nodes.c1 = { ...card, children: ['c1-img', 'c1-t'] };
     page.nodes['c1-t'] = text('c1-t', 'p', 'Visit the harbour');
