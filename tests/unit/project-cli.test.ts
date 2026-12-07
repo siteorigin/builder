@@ -706,7 +706,7 @@ describe('project CLI: review fixes', () => {
     expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
   });
 
-  it('a record whose files all hold what they held before is settled: nothing waits on it', async () => {
+  it('a record whose files all hold what they held before lets the CLI write on; the app still waits for undo', async () => {
     const { dir } = project();
     const site = readFileSync(join(dir, 'siteorigin/site.json'));
     mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
@@ -721,10 +721,14 @@ describe('project CLI: review fixes', () => {
       })
     );
     expect((await cli(['doctor', '--project', dir])).code).toBe(0);
-    expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
-    expect((await cli(['undo', '--project', dir, '--json'])).env).toMatchObject({ result: { status: 'nothingToUndo' } });
+    // The app cannot tell it from a live change by a CLI its Unlock displaced.
+    expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
+    expect(await cliJournalMark(dir)).toBeNull();
+    // Undo finishes it, with nothing to write, rather than undoing an earlier change.
+    expect((await cli(['undo', '--project', dir, '--json'])).env).toMatchObject({ result: { action: 'recover', files: [] } });
     expect((await cli(['site', 'update', '--name', 'Settled', '--project', dir, '--apply'])).code).toBe(0);
     expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
+    expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
   });
 
   it('the journal mark moves when a record is made and removed again', async () => {
