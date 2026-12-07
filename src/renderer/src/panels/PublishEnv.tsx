@@ -823,11 +823,14 @@ function EnvRow({
     const at = document.activeElement;
     if (!at || at === document.body || item.current?.contains(at)) working.current?.focus();
   }, [busyNow, editing]);
-  const keepFocus = (again = false) =>
+  const keepFocus = (again = false, frames = 4) =>
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body && !item.current?.contains(at)) return;
-      (again && sendButton.current ? sendButton.current : opener.current)?.focus();
+      const to = again && sendButton.current ? sendButton.current : opener.current;
+      // The row's control may not be drawn yet when the host's answer lands first: asked again on the next frames.
+      if (to) to.focus();
+      else if (frames > 0) keepFocus(again, frames - 1);
     });
   /** Open the field for a value: what the last change came to no longer stands for what is typed there. */
   const edit = () => {

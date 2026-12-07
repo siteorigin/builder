@@ -3058,7 +3058,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       `window.__check = { ok: true, relation: 'diverged', tip: 'feed0123456789abcdef0123456789abcdef0123', local: null }`
     );
     await hosts.getByRole('button', { name: 'Push and import to Vercel' }).click();
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (feed012)');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toHaveLength(pushed);
     await publishOver.click();
     await page.getByRole('dialog', { name: 'Publish over “main”?' }).getByRole('button', { name: 'Publish over “main”' }).click();
@@ -3157,7 +3157,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await overQuestion.getByRole('button', { name: 'Cancel' }).click();
     await overQuestion.waitFor({ state: 'hidden' });
     await expect.poll(() => publishOver.getAttribute('aria-disabled')).toBeNull();
-    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain('holds history this project didn’t push');
     expect((await calls('publish')).length, 'nothing sent on Cancel').toBe(4);
     // Asked again, the branch moved on once more: asked about, and published over, the commit the question named.
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${AGAIN}', local: null }`);
@@ -3188,8 +3188,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__holdCheck = true`);
     const before = (await calls('check')).length;
     await publishOver.click();
-    await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Asking the host what the branch holds');
-    await publishOver.click({ force: true });
+    await expect.poll(() => section.locator('.git-publish-progress [role="status"]').innerText()).toContain('Asking the host what the branch holds');
+    // Its button goes while the push asks: a second click has nothing to land on.
+    expect(await publishOver.count()).toBe(0);
     expect((await calls('check')).length).toBe(before + 1);
     await section.getByRole('button', { name: 'Stop pushing' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pushing was stopped, so nothing was sent.');
