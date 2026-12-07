@@ -153,3 +153,33 @@ export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinit
   }
   return { ok: true, format, rows: out, lines };
 }
+
+/**
+ * Text pasted into one cell of a table, read as the block of cells it spreads over from there (issue #4127): one row
+ * per line, cells parted by tabs as a spreadsheet copies them, each one line. A line left empty inside the block is a
+ * row of empty cells, so the rows under it stay in their places. Null when the text is one value (no tab, one line,
+ * whatever line break a spreadsheet adds after it), which goes into the cell as it always has.
+ */
+export function readPastedBlock(text: string): string[][] | null {
+  const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/[\r\n]+$/, '');
+  if (!src.includes('\t') && !/[\r\n]/.test(src)) return null;
+  let rows: string[][];
+  try {
+    // Quotes as a spreadsheet writes them around a cell with a line break or a tab in it.
+    const at: number[] = [];
+    const read = parseCsv(src, { separator: '\t', at });
+    rows = [];
+    for (const [i, row] of read.entries()) {
+      if (i > 0) for (let n = at[i - 1] + 1; n < at[i]; n++) rows.push([]);
+      rows.push(row);
+    }
+  } catch {
+    // Tabs part cells whatever the quotes around them say: a spreadsheet copies `"Best" seller` as it is.
+    rows = src.split(/\r\n|\r|\n/).map((l) => l.split('\t'));
+    while (rows.length && !rows[0].some((c) => c.trim())) rows.shift();
+  }
+  const block = rows.map((r) => r.map(tidy));
+  // Nothing but spaces after the last cells is no row to clear.
+  while (block.length > 1 && block[block.length - 1].every((c) => !c)) block.pop();
+  return block.length && (block.length > 1 || block[0].length > 1) ? block : null;
+}

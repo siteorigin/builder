@@ -194,7 +194,8 @@ export type TableAction =
   | 'insertColumn'
   | 'removeColumn'
   | 'moveColumn'
-  | 'importRows';
+  | 'importRows'
+  | 'pasteCells';
 export const TABLE_ACTIONS: readonly TableAction[] = [
   'setCell',
   'renameColumn',
@@ -206,7 +207,8 @@ export const TABLE_ACTIONS: readonly TableAction[] = [
   'insertColumn',
   'removeColumn',
   'moveColumn',
-  'importRows'
+  'importRows',
+  'pasteCells'
 ];
 
 /** One step of an edit, naming the row and column it changes by ID (see `instance.editTable`). */
@@ -222,13 +224,19 @@ export interface TableEdit {
   value?: string | RichSpan[] | unknown[];
   /** insertRow: the new row's cells in column order, in the text form. */
   cells?: string[];
-  /** importRows: each new row's cells in column order, as plain words (nothing in them is formatting). */
+  /**
+   * importRows: each new row's cells in column order. pasteCells: the cells written from `rowId` and `columnId`
+   * rightwards and downwards, a row of them per table row. Plain words either way (nothing in them is formatting).
+   */
   rows?: string[][];
   /** importRows: the names the rows came with, one per column. */
   headers?: string[];
   /** importRows: add the rows after the table's own (the default), or put them in their place. */
   mode?: 'append' | 'replace';
-  /** importRows: `tableSeen` of the table the rows were lined up with; refused once what they act on differs. */
+  /**
+   * importRows: `tableSeen` of the table the rows were lined up with (pasteCells: with `replace`, every cell); refused
+   * once what they act on differs.
+   */
   seen?: string;
 }
 
@@ -331,6 +339,55 @@ function importRows(table: TableValue, edit: TableEdit, label: string, cell: Cel
   return { value: { columns, rows: [...kept, ...added] }, rowId: added[0].id };
 }
 
+/**
+ * Cells pasted as a block (from a spreadsheet), written from one cell rightwards and downwards as a spreadsheet does:
+ * each value replaces the cell it lands on, an empty one clears it, and the rows and columns the block reaches past
+ * the table's end are added (columns named by their place, as a new one is).
+ */
+function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: CellReader, at: { row: number; column: number }) {
+  const given = edit.rows;
+  if (!Array.isArray(given) || !given.length || !given.every((r) => Array.isArray(r) && r.every((x) => typeof x === 'string')))
+    fail(`${label}: there are no cells to paste.`);
+  const width = Math.max(...given.map((r) => r.length));
+  if (!width) fail(`${label}: there are no cells to paste.`);
+  const rowsNeeded = at.row + given.length;
+  if (rowsNeeded > TABLE_LIMITS.rows)
+    fail(
+      `${label}: a table has at most ${TABLE_LIMITS.rows} rows. These ${counted(given.length, 'row')} from row ${at.row + 1} would need ${rowsNeeded}.`
+    );
+  const columnsNeeded = at.column + width;
+  if (columnsNeeded > TABLE_LIMITS.columns)
+    fail(
+      `${label}: a table has at most ${TABLE_LIMITS.columns} columns. These ${counted(width, 'column')} from column ${at.column + 1} would need ${columnsNeeded}.`
+    );
+  const columns = [...table.columns];
+  const columnIds = new Set(columns.map((c) => c.id));
+  while (columns.length < columnsNeeded) {
+    let id = newId('col');
+    while (columnIds.has(id)) id = newId('col');
+    columnIds.add(id);
+    columns.push({ id, label: `Column ${columns.length + 1}` });
+  }
+  const rows = table.rows.map((r) => ({ ...r, cells: { ...r.cells } }));
+  const rowIds = new Set(rows.map((r) => r.id));
+  while (rows.length < rowsNeeded) {
+    let id = newId('row');
+    while (rowIds.has(id)) id = newId('row');
+    rowIds.add(id);
+    rows.push({ id, cells: {} });
+  }
+  for (const [i, values] of given.entries()) {
+    const row = rows[at.row + i];
+    for (let j = 0; j < width; j++) {
+      const column = columns[at.column + j];
+      const text = values[j] ?? '';
+      // Spans, so `*optional*` or `[1]` stays the words it was in the spreadsheet.
+      row.cells[column.id] = cell(text ? [{ text }] : [], `${label} → row ${at.row + i + 1} → ${column.label}`);
+    }
+  }
+  return { value: { columns, rows } };
+}
+
 function moveTo<T>(list: T[], from: number, index: number): T[] {
   const out = [...list];
   const [it] = out.splice(from, 1);
@@ -416,6 +473,8 @@ export function editTable(
     edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), edit.mode ?? 'append')
   )
     fail(`${label}: the table changed while the rows were waiting. Check where they go, then import again.`);
+  if (edit.action === 'pasteCells' && edit.seen !== undefined && edit.seen !== tableSeen(readTable(current, { columns: [], rows: [] }), 'replace'))
+    fail(`${label}: the table changed while the cells were waiting. Check where they go, then paste again.`);
   const r = applyStep(normalizeTable(readStored(current, cell), label, cell), edit, label, cell);
   // Stored in its usual form: cells in column order, every limit checked on the result.
   return { ...r, value: normalizeTable(r.value, label, cell) };
@@ -527,6 +586,8 @@ function applyStep(
     }
     case 'importRows':
       return importRows(table, edit, label, cell);
+    case 'pasteCells':
+      return pasteCells(table, edit, label, cell, { row: rowAt(), column: columnAt() });
     default:
       return fail(
         `${label}: unknown table action "${String((edit as { action?: unknown }).action)}". Use one of ${TABLE_ACTIONS.join(', ')}.`

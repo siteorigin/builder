@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { csvFileFormat, MAX_PASTE_CHARS, MAX_TABLE_FILE_BYTES, pasteFormat, readPastedRows } from '@shared/table-paste';
+import { csvFileFormat, MAX_PASTE_CHARS, MAX_TABLE_FILE_BYTES, pasteFormat, readPastedBlock, readPastedRows } from '@shared/table-paste';
 import { readTableFile } from '../../src/main/text-file';
 
 const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
@@ -129,5 +129,32 @@ describe('reading pasted rows', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('cells pasted into one cell of a table (#4127)', () => {
+  it('reads one value, with or without the line break a spreadsheet adds, as no block', () => {
+    expect(readPastedBlock('Raku')).toBeNull();
+    expect(readPastedBlock('Raku\r\n')).toBeNull();
+    expect(readPastedBlock('  Raku firing  \n\n')).toBeNull();
+    // One cell from a sheet with a line break in it comes quoted: still one value.
+    expect(readPastedBlock('"Raku\nfiring"')).toBeNull();
+  });
+
+  it('reads tabs and lines as a block, keeping empty cells and rows in their places', () => {
+    expect(readPastedBlock('a\tb')).toEqual([['a', 'b']]);
+    expect(readPastedBlock('a\nb\n')).toEqual([['a'], ['b']]);
+    expect(readPastedBlock('Mon\t10:00\r\n\t\r\nWed\t"18:30\nlate"\r\n')).toEqual([
+      ['Mon', '10:00'],
+      ['', ''],
+      ['Wed', '18:30 late']
+    ]);
+    expect(readPastedBlock('a\n\nb')).toEqual([['a'], [], ['b']]);
+    expect(readPastedBlock('\na\tb\n  ')).toEqual([['a', 'b']]);
+    // A quote a spreadsheet didn't put there is part of the words.
+    expect(readPastedBlock('"Best" seller\t£5\nx\ty')).toEqual([
+      ['"Best" seller', '£5'],
+      ['x', 'y']
+    ]);
   });
 });

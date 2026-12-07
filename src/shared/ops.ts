@@ -112,13 +112,19 @@ const TABLE_EDIT_FIELDS = {
     'insertColumn',
     'removeColumn',
     'moveColumn',
-    'importRows'
+    'importRows',
+    'pasteCells'
   ]),
   rowId: z
     .string()
     .optional()
-    .describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
-  columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
+    .describe(
+      'The row to change (setCell, duplicateRow, removeRow, moveRow), or where pasteCells starts. duplicateRow puts the copy right after it.'
+    ),
+  columnId: z
+    .string()
+    .optional()
+    .describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn), or where pasteCells starts.'),
   index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
   value: z
     .union([z.string(), z.array(z.unknown())])
@@ -131,7 +137,9 @@ const TABLE_EDIT_FIELDS = {
     .array(z.array(z.string()).max(64))
     .max(60)
     .optional()
-    .describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
+    .describe(
+      "importRows: each new row's cells in column order. pasteCells: the cells written from rowId and columnId rightwards and downwards, adding the rows and columns they reach past the end. Plain words (no formatting)."
+    ),
   headers: z
     .array(z.string())
     .max(64)
@@ -140,7 +148,7 @@ const TABLE_EDIT_FIELDS = {
       "importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."
     ),
   mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
-  seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
+  seen: z.string().max(40).optional().describe('importRows and pasteCells, from the editor: a mark of the table as it was shown. Leave it out.')
 };
 
 /** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */
