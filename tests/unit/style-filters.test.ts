@@ -145,8 +145,8 @@ describe('filter, blend mode and outline styles', () => {
   it('paste to another element', () => {
     let s = set(withBoxes(), 'filter', every);
     s = set(s, 'outlineColor', { token: 'color.text' });
-    const copy = captureStyle(s, { owner: owner(s), nodeId: 'n_box' })!;
-    const plan = planStylePaste(s, copy, { owner: owner(s), nodeId: 'n_other' }, 'every');
+    const copy = captureStyle(s, { owner: owner(s), instancePath: [], nodeId: 'n_box' })!;
+    const plan = planStylePaste(s, copy, { owner: owner(s), instancePath: [], nodeId: 'n_other' }, 'every');
     const next = applyOperations(s, plan.operations).state;
     expect(home(next).nodes.n_other.styles?.base).toEqual(styles(s)?.base);
   });

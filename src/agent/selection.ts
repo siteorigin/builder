@@ -119,7 +119,7 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[{"kind":"grayscale","amount":1}]} (see its value; a state\'s list replaces the resting one, so grayscale at rest and {"layers":[]} on hover fades into color), mixBlendMode a CSS blend mode, and a focus ring is outlineStyle, outlineWidth, outlineOffset and outlineColor. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
   styleOptionWords('transition', ', ') +
   '), transitionDuration milliseconds such as 200 and transitionEasing ' +
   styleOptionWords('transitionEasing') +
@@ -148,7 +148,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_table:
     'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. filter takes {"layers":[{"kind":"grayscale","amount":1}]}; outlineStyle, outlineWidth, outlineOffset and outlineColor make an outline. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
     styleOptionWords('transition', ', ') +
     '), transitionDuration ms, transitionEasing ' +
     styleOptionWords('transitionEasing') +
@@ -349,20 +349,17 @@ export const STYLE_VALUE: JsonSchema = {
         layers: {
           type: 'array',
           maxItems: MAX_FILTER_LAYERS,
-          description: 'filter only: its layers in the order they apply; [] turns a filter off.',
+          description: 'filter only. amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color.',
           items: {
             type: 'object',
             properties: {
               kind: { type: 'string', enum: [...FILTER_KINDS] },
-              amount: {
-                anyOf: [{ type: 'string' }, { type: 'number' }],
-                description: 'blur: a length such as "4px"; hue-rotate: degrees; the rest: a number where 1 is 100%.'
-              },
-              x: { type: 'string', description: 'drop-shadow only.' },
-              y: { type: 'string', description: 'drop-shadow only.' },
-              blur: { type: 'string', description: 'drop-shadow only.' },
-              color: { type: 'string', description: 'drop-shadow only: a color, or var(--so-color-text) and the like.' },
-              hidden: { type: 'boolean', description: 'Keep the layer without applying it.' }
+              amount: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+              x: { type: 'string' },
+              y: { type: 'string' },
+              blur: { type: 'string' },
+              color: { type: 'string' },
+              hidden: { type: 'boolean' }
             },
             required: ['kind'],
             additionalProperties: false
