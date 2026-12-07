@@ -1191,7 +1191,7 @@
 		{
 			"id": "intro",
 			"name": "Page introduction",
-			"description": "The page title over a short introduction, ready for its first section.",
+			"description": "The page title on its own, ready for the sections you add.",
 			"category": "other",
 			"tags": [
 				"blank",
