@@ -3195,12 +3195,22 @@ async function createWindow() {
     fallbackQuestion?.abort();
     fallbackQuestion = null;
   };
-  /** A load the window was asked for that failed without saying so as a load failure (a response Chromium discards). */
-  const loadRejected = (e: unknown, url: string) => {
-    const errno = (e as { errno?: unknown }).errno;
-    if (typeof errno !== 'number' || self.isDestroyed() || self.webContents.isCrashed()) return;
-    const code = (e as { code?: unknown }).code;
-    health.loadFailed({ code: errno, description: typeof code === 'string' ? code : '', url, editor: isEditorUrl(url) });
+  /** Counts the window's own page loads, and names the last one whose main frame reported a load failure. */
+  let loads = 0;
+  let failedLoad = -1;
+  /**
+   * Load the window's page. A load that fails without a load failure being reported (a response Chromium discards) is
+   * dealt with as one, unless another load has replaced it or it was reported already.
+   */
+  const load = (url: string, what: string): Promise<void> => {
+    const n = ++loads;
+    return self.webContents.loadURL(url).catch((e: unknown) => {
+      console.error(what, e);
+      const errno = (e as { errno?: unknown }).errno;
+      if (n !== loads || failedLoad === n || typeof errno !== 'number' || self.isDestroyed() || self.webContents.isCrashed()) return;
+      const code = (e as { code?: unknown }).code;
+      health.loadFailed({ code: errno, description: typeof code === 'string' ? code : '', url, editor: isEditorUrl(url) });
+    });
   };
   const health = createWindowHealth({
     mayRecover: () => !self.isDestroyed() && !closing && !closeApproved && quitState === 'idle' && !quitAccepted,
@@ -3208,11 +3218,7 @@ async function createWindow() {
     reload: () => {
       withdrawFallback();
       if (self.isDestroyed()) return;
-      const url = editorUrl();
-      void self.webContents.loadURL(url).catch((e: unknown) => {
-        console.error('The editor could not be loaded again:', e);
-        loadRejected(e, url);
-      });
+      void load(editorUrl(), 'The editor could not be loaded again:');
     },
     // A hung page is ended, and its end reported as any other (render-process-gone).
     kill: () => {
@@ -3250,11 +3256,7 @@ async function createWindow() {
       };
       // A page that failed before its first paint left the window hidden: the screen is shown in it, so it shows.
       if (!headless && !self.isVisible()) self.show();
-      const url = recoveryPageUrl(token);
-      void self.webContents.loadURL(url).catch((e: unknown) => {
-        console.error('The recovery screen could not be loaded:', e);
-        loadRejected(e, url);
-      });
+      void load(recoveryPageUrl(token), 'The recovery screen could not be loaded:');
     },
     fallback: (failure) => {
       if (self.isDestroyed()) return;
@@ -3303,7 +3305,10 @@ async function createWindow() {
   self.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame, frameProcessId, frameRoutingId) => {
     // The editor's own page failing to load is loaded again (window-health.ts); a crash it failed in is taken up as the
     // crash (render-process-gone), so it counts once.
-    if (isMainFrame) return health.loadFailed({ code, description, url, editor: isEditorUrl(url), crashed: self.webContents.isCrashed() });
+    if (isMainFrame) {
+      failedLoad = loads;
+      return health.loadFailed({ code, description, url, editor: isEditorUrl(url), crashed: self.webContents.isCrashed() });
+    }
     if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return;
     // Which frame it was, by its name, so a failure in one frame (the code workspace's preview) is never taken for
     // another's showing the same page (the canvas).
@@ -3458,8 +3463,7 @@ async function createWindow() {
   });
   // A first load that fails is the window's health's to deal with (window-health.ts): loaded again, then the recovery
   // screen.
-  const first = win;
-  const loading = first.loadURL(editorUrl());
+  const loading = load(editorUrl(), 'The editor did not finish its first load:');
   // The theme packs are verified while the editor loads, once per run: it renders nothing until it has their
   // catalogue. A failure is logged by the verification and given to every request that waits for it.
   // Then the Svelte compiler, which a project's checks need as it opens (lazy-packages.ts): loaded once the editor has
@@ -3475,11 +3479,7 @@ async function createWindow() {
       })
     )
     .catch(() => undefined);
-  await loading.catch((e: unknown) => {
-    console.error('The editor did not finish its first load:', e);
-    // A load that failed without a load failure being reported (a response Chromium discards) is dealt with as one.
-    loadRejected(e, editorUrl());
-  });
+  await loading;
 }
 
 /** A File menu command (chosen in the menu bar or by its shortcut), for the editor window. */
