@@ -499,6 +499,19 @@ describe('a new project made while another is open', () => {
     c.quitting = false;
   });
 
+  it('makes nothing once the app is quitting, or restarting into an update (#4294)', async () => {
+    const parent = temp('parent');
+    const { c } = controller();
+    c.quitting = true;
+    expect(await c.create(orchid(parent))).toEqual({
+      ok: false,
+      message: 'SiteOrigin Builder is quitting, so the project was not created.'
+    });
+    expect(existsSync(join(parent, 'orchid-garden'))).toBe(false);
+    expect(c.isCreating).toBe(false);
+    c.quitting = false;
+  });
+
   it('is called off with every other one being set up when the app quits, which waits until all have gone', async () => {
     const current = await makeProject('current');
     const parent = temp('parent');

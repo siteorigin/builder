@@ -1532,6 +1532,8 @@ function registerIpc() {
   // names the join it is for, so one meant for a join that has ended reaches no other.
   handle('remote:join', (opts: unknown) => {
     if (controller.session) return { ok: false, message: 'Close the open project before joining a live session.' };
+    // The app ends (or restarts into an update) without leaving a session joined now, and what is typed in it is lost.
+    if (controller.quitting) return { ok: false, message: 'SiteOrigin Builder is quitting, so the live session was not joined.' };
     // A project pointed at on Welcome is not what is being joined: its preview stops.
     void controller.dropWarm();
     return controller.remote.join(opts);
@@ -3343,7 +3345,7 @@ function startUpdates() {
     currentVersion: app.getVersion(),
     platform: process.platform,
     native: macOS ? nativeUpdater : null,
-    installAppImage: appImage ? (downloaded) => replaceAppImage(appImage, downloaded) : undefined,
+    installAppImage: appImage ? (downloaded, signal) => replaceAppImage(appImage, downloaded, signal) : undefined,
     quit: () => app.quit(),
     // Not app.relaunch: on Linux, Electron starts its relauncher unable to gain privileges, so the new AppImage could
     // not mount itself (fusermount is setuid). With the arguments this launch was given.
@@ -3420,6 +3422,13 @@ function updateInstallFailed() {
   quitState = 'idle';
   quitAccepted = false;
   controller.quitting = false;
+  // A quit asked for while the install held it (Quit, the last window closed, a signal) waited for the install to end
+  // the app; that failed, so it goes ahead now.
+  if (quitHeld) {
+    quitHeld = false;
+    app.quit();
+    return;
+  }
   // macOS closed its windows for the installer: the editor opens again.
   if (!win || win.isDestroyed()) void createWindow();
 }
@@ -3749,11 +3758,15 @@ app.on('will-quit', () => {
 let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 /** Set once a quit goes ahead without asking the editor. */
 let quitAccepted = false;
-/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. */
+/** From a restart's quit going ahead until the installer has been handed the app: any other quit meanwhile waits. On
+ *  Linux the install itself holds them too, while it puts the new AppImage in place (updates.holdsQuit). */
 let handingOver = false;
+/** A quit held that way: carried out if the install fails (updateInstallFailed), since it then never ends the app. */
+let quitHeld = false;
 app.on('before-quit', (e) => {
-  if (handingOver) {
+  if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
+    quitHeld = true;
     return;
   }
   if (
@@ -3785,6 +3798,9 @@ app.on('before-quit', (e) => {
       quitState = 'done';
       handingOver = true;
       installingUpdate = true;
+      // No project opens meanwhile (on Linux the window stays up while the new AppImage is copied into place): the
+      // install's own quit would end the app under it without asking.
+      controller.quitting = true;
       setImmediate(() => {
         try {
           // macOS: the windows go first, as the project already has. Squirrel.Mac then quits at once; left open, it

@@ -10,7 +10,8 @@
  * be driven with a fake updater and fake timers in a test.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, constants, copyFileSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { constants } from 'node:fs';
+import { chmod, copyFile, mkdtemp, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
@@ -98,8 +99,9 @@ export interface AppUpdatesOptions {
   /** Start `file` once this process has gone (startAfterExit): how a replaced AppImage starts again. Settles once
    *  the process that will start it is running. */
   relaunch?: (file: string) => void | Promise<void>;
-  /** Linux: put the downloaded AppImage in place of the running one (replaceAppImage), returning where it now is. */
-  installAppImage?: (downloaded: string) => string;
+  /** Linux: put the downloaded AppImage in place of the running one (replaceAppImage), resolving to where it now is.
+   *  Once `signal` is aborted (the install gave up waiting, or the app is going), the running one is left as it is. */
+  installAppImage?: (downloaded: string, signal: AbortSignal) => Promise<string>;
   /** macOS: Electron's autoUpdater, which must have staged a download before a restart can install it. */
   native?: NativeUpdater | null;
   /** The state changed (the menu shows it). */
@@ -132,6 +134,12 @@ export interface AppUpdates {
    * chose to restart into a downloaded update, which the quit then hands to `install()` instead of quitting. Once.
    */
   takeInstall(): boolean;
+  /**
+   * Linux: the new AppImage is being put in place, or the process that starts it once this one has gone is starting.
+   * Any other quit meanwhile (a second Quit, the last window closed) waits: the install quits the app itself once it
+   * can, or puts it back to running when it fails or takes too long.
+   */
+  holdsQuit(): boolean;
   /** The author kept editing when the quit for a restart asked: the update stays downloaded, and nothing restarts. */
   cancelInstall(): void;
   /**
@@ -190,23 +198,25 @@ function watchStaging(native: NativeUpdater) {
  * the move (a copy, from another disk) fails. Here the new image is copied into a private folder beside the real file
  * (through any symlink to it) and renamed over it in one step, so a failure leaves the old one as it was. It keeps the
  * old file's name, so shortcuts and the AppImage's own .home and .config folders still find it, and its permissions,
- * runnable by its owner.
+ * runnable by its owner. Every step is asynchronous: the copy (100 MiB and more) runs on libuv's thread pool, so the
+ * editor window stays responsive while it is made.
  */
-export function replaceAppImage(image: string, downloaded: string): string {
+export async function replaceAppImage(image: string, downloaded: string, signal?: AbortSignal): Promise<string> {
   if (!isAbsolute(image)) throw new Error(`The running AppImage is not at a full path: ${image}`);
-  const target = realpathSync(image);
-  const folder = mkdtempSync(join(dirname(target), '.siteorigin-update-'));
+  const target = await realpath(image);
+  const folder = await mkdtemp(join(dirname(target), '.siteorigin-update-'));
   try {
     const staged = join(folder, basename(target));
-    copyFileSync(downloaded, staged, constants.COPYFILE_EXCL);
-    chmodSync(staged, (statSync(target).mode & 0o777) | 0o100);
-    renameSync(staged, target);
+    signal?.throwIfAborted();
+    await copyFile(downloaded, staged, constants.COPYFILE_EXCL);
+    // A copy can't be stopped once started; given up on meanwhile, it is removed instead of put in place.
+    signal?.throwIfAborted();
+    await chmod(staged, ((await stat(target)).mode & 0o777) | 0o100);
+    signal?.throwIfAborted();
+    await rename(staged, target);
   } finally {
-    try {
-      rmSync(folder, { recursive: true, force: true });
-    } catch {
-      // A leftover empty folder; the replacement (or the error that stopped it) is what counts.
-    }
+    // A leftover empty folder is all a failure here leaves; the replacement (or the error that stopped it) is what counts.
+    await rm(folder, { recursive: true, force: true }).catch(() => undefined);
   }
   return target;
 }
@@ -363,6 +373,12 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
   let installing = false;
   /** Waiting for the installer to end the app; past INSTALL_TIMEOUT_MS the install failed. */
   let watchdog: unknown = null;
+  /** Linux: from the start of putting the new AppImage in place until the install quits the app or fails. Aborting it
+   *  leaves the running AppImage as it is; while it is set, any other quit waits (holdsQuit). */
+  let placing: AbortController | null = null;
+  /** Linux: the last copy into place, until it has ended and been cleaned up. One given up on runs on to its end, and
+   *  the next waits for it, so two never fill the disk at once or one outlives the other's quit. */
+  let copied: Promise<unknown> = Promise.resolve();
   /** The dialogs, one after another: a new one waits for the one before to close. */
   let dialogs: Promise<unknown> = Promise.resolve();
 
@@ -526,6 +542,7 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       else if (!claimed) restarting = null;
       return take;
     },
+    holdsQuit: () => placing !== null,
     cancelInstall: () => {
       if (!installing && !claimed) restarting = null;
     },
@@ -547,6 +564,9 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
         claimed = false;
         if (watchdog !== null) cancel(watchdog);
         watchdog = null;
+        // A copy still under way is left to end on its own, and removed rather than put in place.
+        placing?.abort();
+        placing = null;
         updater.removeListener('error', caught);
         // The app is quitting after all: nothing to say.
         if (disposed) return;
@@ -559,31 +579,52 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       // Every updater reports a failed install as an `error`, and some (Windows, Linux) only that way.
       const caught = (error: Error) => finish(error);
       updater.on('error', caught);
-      try {
-        if (platform === 'linux') {
-          // The new AppImage replaces this one without being started: started now, it would meet this one's
-          // single-instance lock and quit. It starts once this process has gone.
-          if (!downloaded || !options.installAppImage) throw new Error('This copy of SiteOrigin Builder cannot update itself.');
-          const file = options.installAppImage(downloaded);
-          // Quit only once something is there to start the new version: else the app would close and stay closed.
-          void Promise.resolve(relaunch(file)).then(
-            () => {
-              if (!settled && !disposed) quit();
-            },
-            (error: unknown) => finish(error)
-          );
-        } else {
-          // Not silent, so Windows shows the installer's progress; the new version starts once it is in.
-          updater.quitAndInstall(false, true);
+      const watch = (message: string) => {
+        if (watchdog !== null) cancel(watchdog);
+        watchdog = later(() => {
+          watchdog = null;
+          finish(new Error(message));
+        }, installTimeoutMs);
+      };
+      if (platform === 'linux') {
+        // The new AppImage replaces this one without being started: started now, it would meet this one's
+        // single-instance lock and quit. It starts once this process has gone.
+        const installAppImage = options.installAppImage;
+        const file = downloaded;
+        if (!file || !installAppImage) {
+          finish(new Error('This copy of SiteOrigin Builder cannot update itself.'));
+          return;
         }
+        const ours = new AbortController();
+        placing = ours;
+        // The copy runs off the main thread, so the app could quit under it: other quits wait until it ends (holdsQuit),
+        // and no longer than this, so a copy that never ends can't keep the app from quitting.
+        watch('The new version took too long to put in place.');
+        const before = copied;
+        void (async () => {
+          await before;
+          if (settled || disposed) return;
+          const copying = installAppImage(file, ours.signal);
+          copied = copying.catch(() => undefined);
+          const placed = await copying;
+          if (settled || disposed) return;
+          watch('The installer did not start.');
+          // Quit only once something is there to start the new version: else the app would close and stay closed.
+          await relaunch(placed);
+          if (settled || disposed) return;
+          placing = null;
+          quit();
+        })().catch((error: unknown) => finish(error));
+        return;
+      }
+      try {
+        // Not silent, so Windows shows the installer's progress; the new version starts once it is in.
+        updater.quitAndInstall(false, true);
       } catch (error) {
         finish(error);
       }
       if (settled) return;
-      watchdog = later(() => {
-        watchdog = null;
-        finish(new Error('The installer did not start.'));
-      }, installTimeoutMs);
+      watch('The installer did not start.');
     },
     dispose: () => {
       disposed = true;
@@ -592,6 +633,8 @@ export function createAppUpdates(options: AppUpdatesOptions): AppUpdates {
       // The app got as far as quitting: the installer, if any, has it.
       if (watchdog !== null) cancel(watchdog);
       watchdog = null;
+      placing?.abort();
+      placing = null;
       staging?.stop();
       staging = null;
       updater.removeListener('download-progress', progress);

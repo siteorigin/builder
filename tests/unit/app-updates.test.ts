@@ -12,11 +12,12 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs';
-import { realpathSync } from 'node:fs';
+import { constants, lstatSync, realpathSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 const realpathSyncNative = realpathSync;
-import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
   createAppUpdates,
   RELAUNCH_SCRIPT,
@@ -30,6 +31,29 @@ import {
   type UpdateState
 } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
+
+/** The filesystem calls replaceAppImage makes: the real ones, unless a test holds or fails one (#4294). */
+type FsStep = 'copyFile' | 'chmod' | 'rename';
+const realFs = vi.hoisted(() => ({}) as Record<FsStep, (...args: unknown[]) => Promise<void>>);
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  Object.assign(realFs, { copyFile: fs.copyFile, chmod: fs.chmod, rename: fs.rename });
+  const steps = { copyFile: vi.fn(fs.copyFile), chmod: vi.fn(fs.chmod), rename: vi.fn(fs.rename) };
+  return { ...fs, ...steps, default: { ...fs, ...steps } };
+});
+const fsStep = (step: FsStep) => fsp[step] as unknown as Mock<(...args: unknown[]) => Promise<void>>;
+const clearFs = () => (['copyFile', 'chmod', 'rename'] as const).forEach((step) => fsStep(step).mockClear());
+/** Hold the next `step` until released, then run it for real: `called` settles with its arguments once it is made. */
+function hold(step: FsStep) {
+  const gate = deferred<void>();
+  const called = deferred<unknown[]>();
+  fsStep(step).mockImplementationOnce(async (...args: unknown[]) => {
+    called.resolve(args);
+    await gate.promise;
+    return realFs[step](...args);
+  });
+  return { called: called.promise, release: () => gate.resolve() };
+}
 
 /** A promise to settle by hand. */
 function deferred<T>() {
@@ -633,9 +657,14 @@ describe('in-app updates (#3870)', () => {
       await found;
       const failed = vi.fn();
       const errorListeners = s.updater.listenerCount('error');
+      // The installer's own quit is never held.
+      const heldAtInstall: boolean[] = [];
+      s.updater.onInstall = () => void heldAtInstall.push(s.updates.holdsQuit());
       s.updates.install(failed);
       expect(s.updater.installs, platform).toEqual([[false, true]]);
+      expect(heldAtInstall, platform).toEqual([false]);
       expect(s.relaunch).not.toHaveBeenCalled();
+      expect(s.updates.holdsQuit(), platform).toBe(false);
       // The app quits; the watchdog goes with it.
       s.updates.dispose();
       await s.time.advance(60_000);
@@ -681,46 +710,261 @@ describe('in-app updates (#3870)', () => {
   });
 
   it('on Linux, puts the new AppImage in place itself, then starts it once the app has gone', async () => {
-    const install = vi.fn((downloaded: string) => `/home/a/Apps/${downloaded.split('/').pop()}`);
+    const install = vi.fn(async (downloaded: string, _signal: AbortSignal) => `/home/a/Apps/${downloaded.split('/').pop()}`);
     const s = await ready({ platform: 'linux', installAppImage: install });
     s.updates.install(vi.fn());
     // electron-updater's own AppImage install (which deletes the running image first) is never used.
     expect(s.updater.installs).toEqual([]);
-    expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
-    // The quit waits for the process that starts the new version to be running.
+    // Put in place off the main thread: nothing starts or quits until it is.
+    expect(s.relaunch).not.toHaveBeenCalled();
     expect(s.quit).not.toHaveBeenCalled();
     await flush();
+    expect(install).toHaveBeenCalledWith('/cache/pending/siteorigin-builder-1.1.0-linux-x86_64.AppImage', expect.any(AbortSignal));
+    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/siteorigin-builder-1.1.0-linux-x86_64.AppImage');
     expect(s.quit).toHaveBeenCalledOnce();
     expect(s.relaunch.mock.invocationCallOrder[0]).toBeLessThan(s.quit.mock.invocationCallOrder[0]!);
 
     const failing = await ready({
       platform: 'linux',
-      installAppImage: () => {
+      installAppImage: async () => {
         throw new Error('ENOSPC: no space left on device');
       }
     });
-    const failed = vi.fn();
+    // The app is put back to running with its quit no longer held, so it can be quit while the author reads why.
+    const heldAtFailure: boolean[] = [];
+    const failed = vi.fn(() => void heldAtFailure.push(failing.updates.holdsQuit()));
     failing.updates.install(failed);
+    await flush();
     expect(failing.relaunch).not.toHaveBeenCalled();
     expect(failing.quit).not.toHaveBeenCalled();
     expect(failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
+    expect(failing.prompts.failed).toHaveBeenCalledWith('ENOSPC: no space left on device');
+    expect(heldAtFailure).toEqual([false]);
+    expect(failing.time.pending()).toEqual([]);
 
     // An AppImage run without its launcher cannot be replaced.
     const unsupported = await ready({ platform: 'linux' });
     const failedToo = vi.fn();
     unsupported.updates.install(failedToo);
     expect(failedToo).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+    expect(unsupported.updates.holdsQuit()).toBe(false);
+
+    // Nor can a download that named no file.
+    const unnamedInstall = vi.fn(async (d: string, _signal: AbortSignal) => d);
+    const unnamed = setup({ platform: 'linux', installAppImage: unnamedInstall }, false);
+    const found = unnamed.updates.check(false);
+    unnamed.updater.checks[0]!.resolve(available('1.1.0'));
+    await flush();
+    unnamed.updater.downloads[0]!.resolve([]);
+    await found;
+    await flush();
+    const failedUnnamed = vi.fn();
+    unnamed.updates.install(failedUnnamed);
+    await flush();
+    expect(failedUnnamed).toHaveBeenCalledWith('This copy of SiteOrigin Builder cannot update itself.');
+    expect(unnamedInstall).not.toHaveBeenCalled();
+    expect(unnamed.updates.holdsQuit()).toBe(false);
+    expect(unnamed.time.pending()).toEqual([]);
 
     // Nothing could be started to bring the new version up: the app stays open and says why.
-    const stranded = await ready({ platform: 'linux', installAppImage: (d: string) => d });
+    const stranded = await ready({ platform: 'linux', installAppImage: async (d: string) => d });
     stranded.relaunch.mockRejectedValueOnce(new Error('spawn /bin/sh EAGAIN'));
     const failedThird = vi.fn();
     stranded.updates.install(failedThird);
     await flush();
     expect(stranded.quit).not.toHaveBeenCalled();
     expect(failedThird).toHaveBeenCalledWith('spawn /bin/sh EAGAIN');
-    expect(stranded.time.pending()).toEqual(expect.not.arrayContaining([30_000]));
+    expect(stranded.updates.holdsQuit()).toBe(false);
+    expect(stranded.time.pending()).toEqual([]);
+  });
+
+  it('on Linux, holds every other quit while the new AppImage is put in place and set to start, never its own (#4294)', async () => {
+    const copy = deferred<string>();
+    const heldWhileCopying: boolean[] = [];
+    const install = vi.fn((_downloaded: string, _signal: AbortSignal) => {
+      heldWhileCopying.push(s.updates.holdsQuit());
+      return copy.promise;
+    });
+    const s = await ready({ platform: 'linux', installAppImage: install });
+    const waiter = deferred<void>();
+    s.relaunch.mockReturnValueOnce(waiter.promise);
+    // Restart Now: the app's quit closes the project and hands the quit over.
+    s.prompts.restart.mockResolvedValueOnce(true);
+    await s.updates.check(true);
+    expect(s.quit).toHaveBeenCalledOnce();
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(s.updates.takeInstall()).toBe(true);
+    // What index.ts's before-quit would see when the install itself quits.
+    const heldAtOwnQuit: boolean[] = [];
+    s.quit.mockImplementation(() => heldAtOwnQuit.push(s.updates.holdsQuit()));
+
+    const failed = vi.fn();
+    s.updates.install(failed);
+    // A second Quit, or the last window closed, meanwhile: held, and not another hand-over or install.
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.updates.takeInstall()).toBe(false);
+    s.updates.install(failed);
+    await flush();
+    expect(install).toHaveBeenCalledOnce();
+    expect(heldWhileCopying).toEqual([true]);
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.relaunch).not.toHaveBeenCalled();
+
+    // In place: still held while the process that starts the new version gets going.
+    copy.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledWith('/home/a/Apps/SiteOrigin.AppImage');
+    expect(s.updates.holdsQuit()).toBe(true);
+    expect(s.quit).toHaveBeenCalledOnce();
+
+    // It is running: the install's own quit goes through, held no longer.
+    waiter.resolve();
+    await flush();
+    expect(s.quit).toHaveBeenCalledTimes(2);
+    expect(heldAtOwnQuit).toEqual([false]);
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(failed).not.toHaveBeenCalled();
+    expect(install.mock.calls[0]![1].aborted).toBe(false);
+    // The app quits; the watchdog goes with it.
+    s.updates.dispose();
+    await s.time.advance(60_000);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('on Linux, lets go of the quit when putting the AppImage in place or starting it takes too long, and ignores either ending late (#4294)', async () => {
+    const copy = deferred<string>();
+    const install = vi.fn((_downloaded: string, _signal: AbortSignal) => copy.promise);
+    const s = await ready({ platform: 'linux', installAppImage: install, installTimeoutMs: 10_000 });
+    const failed = vi.fn();
+    s.updates.install(failed);
+    await flush();
+    expect(install).toHaveBeenCalledOnce();
+    expect(s.time.pending()).toEqual([10_000]);
+    await s.time.advance(9_999);
+    expect(failed).not.toHaveBeenCalled();
+    expect(s.updates.holdsQuit()).toBe(true);
+    await s.time.advance(1);
+    expect(failed).toHaveBeenCalledWith('The new version took too long to put in place.');
+    expect(s.prompts.failed).toHaveBeenCalledWith('The new version took too long to put in place.');
+    // The app can quit again, and the copy still under way is told not to put the new version in place.
+    expect(s.updates.holdsQuit()).toBe(false);
+    expect(install.mock.calls[0]![1].aborted).toBe(true);
+
+    // Restarting again while that copy still runs: the new one waits for it to end, so two never run at once.
+    const again = deferred<string>();
+    install.mockReturnValueOnce(again.promise);
+    const waiter = deferred<void>();
+    s.relaunch.mockReturnValueOnce(waiter.promise);
+    s.updates.install(failed);
+    expect(s.updates.holdsQuit()).toBe(true);
+    await flush();
+    expect(install).toHaveBeenCalledOnce();
+    // The old copy fails late: nothing more is said about it, and the new attempt goes on.
+    copy.reject(new Error('ENOSPC: no space left on device'));
+    await flush();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(s.prompts.failed).toHaveBeenCalledOnce();
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(install.mock.calls[1]![1].aborted).toBe(false);
+    expect(s.updates.holdsQuit()).toBe(true);
+    await s.time.advance(5_000);
+    again.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    // The copy took 5 s of its time: starting the new version gets a full INSTALL_TIMEOUT_MS of its own.
+    expect(s.time.pending()).toEqual([10_000]);
+    await s.time.advance(9_999);
+    expect(failed).toHaveBeenCalledOnce();
+    await s.time.advance(1);
+    expect(failed).toHaveBeenLastCalledWith('The installer did not start.');
+    expect(s.updates.holdsQuit()).toBe(false);
+    waiter.resolve();
+    await flush();
+    expect(s.quit).not.toHaveBeenCalled();
+
+    // A copy given up on that then ends well: nothing is started and nothing quits.
+    const third = deferred<string>();
+    install.mockReturnValueOnce(third.promise);
+    s.updates.install(failed);
+    await flush();
+    await s.time.advance(10_000);
+    expect(failed).toHaveBeenCalledTimes(3);
+    third.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    expect(s.quit).not.toHaveBeenCalled();
+    expect(s.time.pending()).toEqual([]);
+
+    // A retry that times out while still waiting for a copy given up on never starts one of its own.
+    const stuck = deferred<string>();
+    install.mockReturnValueOnce(stuck.promise);
+    s.updates.install(failed);
+    await flush();
+    await s.time.advance(10_000);
+    expect(install).toHaveBeenCalledTimes(4);
+    s.updates.install(failed);
+    await flush();
+    await s.time.advance(10_000);
+    expect(failed).toHaveBeenCalledTimes(5);
+    expect(s.updates.holdsQuit()).toBe(false);
+    stuck.resolve('/home/a/Apps/SiteOrigin.AppImage');
+    await flush();
+    expect(install).toHaveBeenCalledTimes(4);
+    expect(s.relaunch).toHaveBeenCalledOnce();
+    expect(s.time.pending()).toEqual([]);
+  });
+
+  it('on Linux, says nothing and starts nothing once the app is going, mid-copy or mid-start (#4294)', async () => {
+    for (const ending of ['resolves', 'rejects'] as const) {
+      const copy = deferred<string>();
+      const install = vi.fn((_downloaded: string, _signal: AbortSignal) => copy.promise);
+      const s = await ready({ platform: 'linux', installAppImage: install });
+      const failed = vi.fn();
+      s.updates.install(failed);
+      await flush();
+      expect(s.updates.holdsQuit(), ending).toBe(true);
+      s.updates.dispose();
+      expect(s.updates.holdsQuit(), ending).toBe(false);
+      expect(install.mock.calls[0]![1].aborted, ending).toBe(true);
+      if (ending === 'resolves') copy.resolve('/home/a/Apps/SiteOrigin.AppImage');
+      else copy.reject(new Error('ENOSPC: no space left on device'));
+      await flush();
+      expect(s.relaunch, ending).not.toHaveBeenCalled();
+      expect(s.quit, ending).not.toHaveBeenCalled();
+      expect(failed, ending).not.toHaveBeenCalled();
+      expect(s.prompts.failed, ending).not.toHaveBeenCalled();
+      expect(s.time.pending(), ending).toEqual([]);
+    }
+
+    const starting = await ready({ platform: 'linux', installAppImage: async (d: string) => d });
+    const waiter = deferred<void>();
+    starting.relaunch.mockReturnValueOnce(waiter.promise);
+    const failed = vi.fn();
+    starting.updates.install(failed);
+    await flush();
+    expect(starting.relaunch).toHaveBeenCalledOnce();
+    starting.updates.dispose();
+    waiter.resolve();
+    await flush();
+    expect(starting.quit).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
+    expect(starting.time.pending()).toEqual([]);
+  });
+
+  it('on Linux, index.ts hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
+    const index = readFileSync('src/main/index.ts', 'utf8');
+    expect(index).toMatch(/installAppImage: appImage \? \(downloaded, signal\) => replaceAppImage\(appImage, downloaded, signal\)/);
+    // First in before-quit, and noted, so a quit the install held goes ahead if the install fails.
+    expect(index).toMatch(
+      /app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*quitHeld = true;\s*return;/
+    );
+    expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*if \(quitHeld\) \{\s*quitHeld = false;\s*app\.quit\(\);\s*return;/);
+    // No project opens, and no live session is joined, while the install has the app: its quit would end the app
+    // under it without asking.
+    expect(index).toMatch(/if \(updates\?\.takeInstall\(\)\) \{[^}]*controller\.quitting = true;/);
+    expect(index).toMatch(
+      /handle\('remote:join', \(opts: unknown\) => \{\n(?:.*\n){0,3}?\s*if \(controller\.quitting\) return \{ ok: false/
+    );
   });
 
   it('installs nothing without a downloaded update', async () => {
@@ -758,15 +1002,31 @@ describe('replacing an AppImage (#3870)', () => {
   // An AppImage is Linux's own, and these ask what only a POSIX file system keeps: Windows has no execute bit.
   it.skipIf(process.platform === 'win32')(
     'copies the new image beside the old one and renames it in under the old name, keeping its permissions',
-    () => {
+    async () => {
       const dir = folder();
+      clearFs();
+      const copy = hold('copyFile');
+      let replacing: Promise<string> | null = null;
       try {
         const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
         const downloaded = join(dir, 'cache', 'siteorigin-builder-1.1.0-linux-x86_64.AppImage');
         writeFileSync(old, 'old');
         chmodSync(old, 0o700);
         writeFileSync(downloaded, 'new');
-        const at = replaceAppImage(old, downloaded);
+        replacing = replaceAppImage(old, downloaded);
+        // Off the main thread (#4294): the copy is handed to the thread pool, exclusively, into a private folder beside
+        // the old image, and nothing is replaced while it runs.
+        const [from, to, mode] = await copy.called;
+        expect(from).toBe(downloaded);
+        expect(basename(String(to))).toBe('siteorigin-builder-1.0.0-linux-x86_64.AppImage');
+        expect(basename(dirname(String(to)))).toMatch(/^\.siteorigin-update-/);
+        expect(dirname(dirname(String(to)))).toBe(realpathOf(join(dir, 'Apps')));
+        expect(mode).toBe(constants.COPYFILE_EXCL);
+        await flush();
+        expect(readFileSync(old, 'utf8')).toBe('old');
+        expect(fsStep('rename')).not.toHaveBeenCalled();
+        copy.release();
+        const at = await replacing;
         // Shortcuts to it, and its .home and .config folders, still find it.
         expect(at).toBe(realpathOf(old));
         expect(readFileSync(old, 'utf8')).toBe('new');
@@ -776,27 +1036,34 @@ describe('replacing an AppImage (#3870)', () => {
         expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
         expect(readFileSync(downloaded, 'utf8')).toBe('new');
       } finally {
+        copy.release();
+        await replacing?.catch(() => undefined);
         rmSync(dir, { recursive: true, force: true });
       }
     }
   );
 
-  it.skipIf(process.platform === 'win32')('makes a file only its owner could read runnable by its owner', () => {
+  it.skipIf(process.platform === 'win32')('makes a file only its owner could read runnable by its owner', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
       const downloaded = join(dir, 'cache', 'new.AppImage');
-      writeFileSync(old, 'old');
-      chmodSync(old, 0o640);
       writeFileSync(downloaded, 'new');
-      replaceAppImage(old, downloaded);
-      expect(statSync(old).mode & 0o777).toBe(0o740);
+      for (const [before, after] of [
+        [0o640, 0o740],
+        [0o600, 0o700]
+      ] as const) {
+        writeFileSync(old, 'old');
+        chmodSync(old, before);
+        await replaceAppImage(old, downloaded);
+        expect(statSync(old).mode & 0o777, before.toString(8)).toBe(after);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('replaces the real file behind a symlink, leaving the symlink to it', () => {
+  it('replaces the real file behind a symlink, leaving the symlink to it', async () => {
     const dir = folder();
     try {
       const real = join(dir, 'Apps', 'SiteOrigin.AppImage');
@@ -805,22 +1072,98 @@ describe('replacing an AppImage (#3870)', () => {
       writeFileSync(real, 'old');
       symlinkSync(real, link);
       writeFileSync(downloaded, 'new');
-      expect(replaceAppImage(link, downloaded)).toBe(realpathOf(real));
-      expect(readFileSync(link, 'utf8')).toBe('new');
+      expect(await replaceAppImage(link, downloaded)).toBe(realpathOf(real));
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(readFileSync(real, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('leaves the running image as it was when the new one cannot be copied in, or its path is not a full one', () => {
+  it('leaves the running image as it was when the new one cannot be copied in, or its path is not a full one', async () => {
     const dir = folder();
     try {
       const old = join(dir, 'Apps', 'siteorigin-builder-1.0.0-linux-x86_64.AppImage');
       writeFileSync(old, 'old');
-      expect(() => replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).toThrow(/ENOENT/);
+      await expect(replaceAppImage(old, join(dir, 'cache', 'missing.AppImage'))).rejects.toThrow(/ENOENT/);
       expect(readFileSync(old, 'utf8')).toBe('old');
       expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
-      expect(() => replaceAppImage('Apps/x.AppImage', old)).toThrow(/full path/);
+      await expect(replaceAppImage('Apps/x.AppImage', old)).rejects.toThrow(/full path/);
+
+      // A disk that fills partway through the copy: the part written is removed with its folder.
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(downloaded, 'new');
+      clearFs();
+      fsStep('copyFile').mockImplementationOnce(async (_from: unknown, to: unknown) => {
+        writeFileSync(String(to), 'ne');
+        throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' });
+      });
+      await expect(replaceAppImage(old, downloaded)).rejects.toMatchObject({ code: 'ENOSPC' });
+      expect(fsStep('rename')).not.toHaveBeenCalled();
+      expect(readFileSync(old, 'utf8')).toBe('old');
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['siteorigin-builder-1.0.0-linux-x86_64.AppImage']);
+      expect(readFileSync(downloaded, 'utf8')).toBe('new');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('puts nothing in place once the install has given up on it, removing what it copied (#4294)', async () => {
+    const dir = folder();
+    try {
+      const old = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(old, 'old');
+      writeFileSync(downloaded, 'new');
+      clearFs();
+      const before = new AbortController();
+      before.abort();
+      await expect(replaceAppImage(old, downloaded, before.signal)).rejects.toThrow(/abort/i);
+      expect(fsStep('copyFile')).not.toHaveBeenCalled();
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+
+      // Given up on while the copy or its permissions are being made (neither can be stopped): it ends, and is removed
+      // instead of put in place.
+      for (const step of ['copyFile', 'chmod'] as const) {
+        clearFs();
+        const held = hold(step);
+        const during = new AbortController();
+        const replacing = replaceAppImage(old, downloaded, during.signal);
+        await held.called;
+        during.abort();
+        held.release();
+        await expect(replacing, step).rejects.toThrow(/abort/i);
+        if (step === 'copyFile') expect(fsStep('chmod')).not.toHaveBeenCalled();
+        expect(fsStep('rename'), step).not.toHaveBeenCalled();
+        expect(readFileSync(old, 'utf8'), step).toBe('old');
+        expect(readdirSync(join(dir, 'Apps')), step).toEqual(['SiteOrigin.AppImage']);
+        expect(readFileSync(downloaded, 'utf8'), step).toBe('new');
+      }
+
+      // Not given up on: put in place.
+      await replaceAppImage(old, downloaded, new AbortController().signal);
+      expect(readFileSync(old, 'utf8')).toBe('new');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('removes the staged copy when it cannot be renamed into place', async () => {
+    const dir = folder();
+    try {
+      // A folder where the image should be: the copy is staged beside it, and the rename over it is refused.
+      const occupied = join(dir, 'Apps', 'SiteOrigin.AppImage');
+      mkdirSync(occupied);
+      writeFileSync(join(occupied, 'kept'), 'kept');
+      const downloaded = join(dir, 'cache', 'new.AppImage');
+      writeFileSync(downloaded, 'new');
+      await expect(replaceAppImage(occupied, downloaded)).rejects.toMatchObject({
+        syscall: 'rename',
+        code: expect.stringMatching(/EISDIR|ENOTEMPTY|EEXIST/)
+      });
+      expect(readdirSync(join(dir, 'Apps'))).toEqual(['SiteOrigin.AppImage']);
+      expect(readdirSync(occupied)).toEqual(['kept']);
+      expect(readFileSync(downloaded, 'utf8')).toBe('new');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
