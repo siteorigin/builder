@@ -160,6 +160,29 @@ describe('exporting a project with a draft', () => {
     expect(c.snapshot()!.state.pages.pg_winter01.draft).toBe(true);
   });
 
+  it('#4213: names a collection index it delivers with no published entry on it, until an entry is published', async () => {
+    const dir = temp('project');
+    const state = applyOperations(createStarterState('business', 'Bookshop', false), [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring01', title: 'Spring stock', publishedAt: '2026-01-12', draft: true }
+    ]).state;
+    state.site.baseUrl = 'https://books.example';
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    env.pick = async () => temp('out');
+    const r = await c.exportStatic('folder');
+    // The index goes out with nothing on it, in the sitemap, and the result says so.
+    expect(r).toMatchObject({ ok: true, message: 'Exported 3 pages and an empty index for Posts at /blog/.' });
+    expect(filesIn(r.path!)).toContain('blog/index.html');
+    expect(readFileSync(join(r.path!, 'sitemap.xml'), 'utf8')).toContain('https://books.example/blog/');
+    // Published, the entry is what the index lists.
+    expect(
+      (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring01', draft: false }] })).ok
+    ).toBe(true);
+    env.pick = async () => temp('again');
+    expect(await c.exportStatic('folder')).toMatchObject({ ok: true, message: 'Exported 3 pages and 1 entry from Posts.' });
+  });
+
   it('#2616: delivers only the holding page while Coming soon is on, past links to drafts and the author’s own routes, keeping the project whole', async () => {
     const dir = temp('project');
     const start = createStarterState('business', 'Bookshop', false);
