@@ -45,6 +45,7 @@ import {
 } from './checks';
 import { showsBody } from './entry-template';
 import { isMenuSection, menuSection } from './menu-section';
+import { isScheduleSection, scheduleSection } from './schedule-section';
 import { shownComparePlans } from './compare-plans';
 import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
@@ -312,6 +313,17 @@ function shownWords(
           props.lead,
           ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]),
           props.note
+        ]);
+      } else if (isScheduleSection(def)) {
+        const { heading, days } = scheduleSection(def, props, n);
+        // Before the words its canvas marks, in the order the page shows them: each item's time before its title.
+        add(outlined, reportId, [
+          props.eyebrow,
+          heading,
+          props.lead,
+          ...days.flatMap((d) => [d.label, ...d.items.flatMap((it) => [it.time, it.title, it.details, it.place])]),
+          // Its button, unless it goes nowhere or the placement hides it, as the site leaves it out.
+          !codePartsHidden(def, n, ['action']) && resolveLink(props.actionLink as LinkValue | undefined, { state }) ? props.actionLabel : ''
         ]);
       } else if (dataTable) add(extras, reportId, tableWords(props.table));
     }

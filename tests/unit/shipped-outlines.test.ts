@@ -49,6 +49,7 @@ const FOUNDATION_ELSEWHERE: Record<string, string> = {
   'block.table': 'a table shown in full, read with its cells through generator/table-content.ts (#3450), not a design',
   'pricing.compare': 'written as a table by generator/markdown.ts',
   'pricing.menu': 'its items are grouped by category in generator/menu-section.ts',
+  'content.schedule': 'its items are listed under a heading for each run of the same day in generator/schedule-section.ts',
   'media.video': 'written by generator/markdown.ts',
   'block.video': 'written by generator/markdown.ts',
   'media.map': 'written by generator/markdown.ts',

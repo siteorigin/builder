@@ -57,6 +57,7 @@ const REVIEWED: Record<string, string> = {
   'faq.list': 'tells search engines its questions and answers, which a design of your own can’t.',
   'contact.details': 'tells search engines the business’s contact details, which a design of your own can’t.',
   'pricing.menu': 'groups its items by category and splits their badges as it shows them, which a design of your own can’t reproduce.',
+  'content.schedule': 'lists its items under a heading for each day as it shows them, which a design of your own can’t reproduce.',
   'pricing.compare': 'builds its comparison table from the plans and features as it shows them, which a design of your own can’t reproduce.'
 };
 

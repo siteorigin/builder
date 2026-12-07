@@ -472,6 +472,7 @@ describe('what keeps a page’s scripts', () => {
       'content.text',
       'content.media',
       'content.steps',
+      'content.schedule',
       'features.grid',
       'features.bento',
       'features.alternating',

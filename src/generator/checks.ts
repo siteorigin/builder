@@ -107,6 +107,7 @@ import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '
 import { findTheme } from '@catalogue/index';
 import { bundledRendering, rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
+import { isScheduleSection, scheduleSection } from './schedule-section';
 import { COMPARE_PLANS, comparePlanValue } from './compare-plans';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
@@ -1942,6 +1943,19 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
           });
         return;
       }
+      // The Schedule is its heading over the items its code lists by day, so it is read as that code reads them (#4206).
+      if (isScheduleSection(def) && !scheduleSection(def, props, n).days.some((d) => d.items.length)) {
+        const list = def.properties.items;
+        if (!hidden() && list?.type === 'list')
+          report({
+            nodeId: reportId,
+            placementId: n.id,
+            name: displayName(state, n),
+            heading: plainText(props.heading),
+            ...listFix(state, n, 'items', list, false, entry)
+          });
+        return;
+      }
       // A Compact video, map or embed with nothing to load shows nothing, caption and tone box included (#4676); any other
       // code shows what its own markup says.
       if (isComponent(def, 'block.video') && !plays(props.url)) return;
@@ -2398,7 +2412,7 @@ const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.f
  * screenshot hero's frame title only in its window frame, the comparison's highlight label only over a highlighted
  * plan it shows (its third and fourth only while named) and its plans' words as COMPARE_PLAN_GATES says, the bento's
  * featured card only while its placement shows it, a testimonial's initials only without a portrait, and the
- * price list's words only while its placement shows the parts they are in.
+ * price list's and the schedule's words only while its placement shows the parts they are in.
  */
 const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolean>> = {
   'hero.screenshot': { frameTitle: ({ variant }) => [undefined, 'window'].includes(variant('frame')) },
@@ -2422,6 +2436,14 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
     'items.name': (c) => !c.hidden(['item', 'name']),
     'items.price': (c) => !c.hidden(['item', 'price']),
     'items.description': (c) => !c.hidden(['item'])
+  },
+  // The same for the Schedule's items, each time and title in a part of its own (#4206).
+  'content.schedule': {
+    heading: (c) => !c.hidden(['heading']),
+    'items.time': (c) => !c.hidden(['item', 'time']),
+    'items.title': (c) => !c.hidden(['item', 'title']),
+    'items.details': (c) => !c.hidden(['item']),
+    'items.place': (c) => !c.hidden(['item'])
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };
@@ -5821,7 +5843,7 @@ function headingsIn(
           return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which && !isMenuSection(def)) uninspected ||= owner.kind !== 'shell';
+        if (!which && !isMenuSection(def) && !isScheduleSection(def)) uninspected ||= owner.kind !== 'shell';
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add(
@@ -5850,6 +5872,19 @@ function headingsIn(
           );
           for (const group of menu.groups)
             heading(group.label, menu.categoryLevel, inDef ? {} : { ...at('category'), levelFromSection: true });
+          return;
+        }
+        // The Schedule likewise, with each run's day one level below its own heading (#4206).
+        if (isScheduleSection(def)) {
+          if (codePartsHidden(def, n, ['root'])) return;
+          const schedule = scheduleSection(def, props, n);
+          const at = (partId: string) => (inDef ? {} : { direct: true, partId });
+          heading(
+            schedule.heading,
+            levelOf(props.headingLevel),
+            inDef ? {} : { ...at('heading'), levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] }
+          );
+          for (const day of schedule.days) heading(day.label, schedule.dayLevel, inDef ? {} : { ...at('day'), levelFromSection: true });
           return;
         }
         if (compare) {
