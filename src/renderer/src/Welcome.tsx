@@ -836,7 +836,6 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <BrandMark />
           <h1>SiteOrigin Builder</h1>
         </div>
-<<<<<<< HEAD
         <div className="welcome-rail-body">
           <div className="welcome-actions no-drag">
             {/* With recent projects this is the screen's one primary action; on first run the main pane's button is. */}
@@ -850,7 +849,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               }}
             >
               <Plus className="ico" aria-hidden="true" />
-              <span className="label">New project…</span>
+              <span className="label">{t('actions.newProject')}</span>
               <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                 {keys.newProject.label}
               </kbd>
@@ -864,9 +863,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onClick={() => void open()}
             >
               {opening === 'dialog' ? <Spinner decorative /> : <FolderOpen className="ico" aria-hidden="true" />}
-              <span className="label">Open project…</span>
+              <span className="label">{t('actions.open')}</span>
               {opening === 'dialog' ? (
-                <span className="busy">Opening…</span>
+                <span className="busy">{t('actions.opening')}</span>
               ) : (
                 <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                   {keys.open.label}
@@ -882,14 +881,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 onClick={() => void open(undefined, { folder: true })}
               >
                 {opening === 'folder-dialog' ? <Spinner decorative /> : <Folder className="ico" aria-hidden="true" />}
-                <span className="label">Open project folder…</span>
-                {opening === 'folder-dialog' && <span className="busy">Opening…</span>}
+                <span className="label">{t('actions.openFolder')}</span>
+                {opening === 'folder-dialog' && <span className="busy">{t('actions.opening')}</span>}
               </button>
             )}
             {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
             <button className="welcome-action join-live-action" disabled={!!opening} onClick={() => setState({ joinOpen: true })}>
               <Users className="ico" aria-hidden="true" />
-              <span className="label">Join live session…</span>
+              <span className="label">{t('actions.joinLive')}</span>
             </button>
           </div>
           {/* Sites brought in from another platform, each a new project opening on its import review (#3698). WordPress is
@@ -916,82 +915,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           </section>
           {devThemeDirs.length > 0 && (
             // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
-=======
-        <div className="welcome-actions no-drag">
-          {/* With recent projects this is the screen's one primary action; on first run the main pane's button is. */}
-          <button
-            className={`action-card welcome-action${recents?.length ? ' primary' : ' secondary'}`}
-            disabled={!!opening}
-            aria-keyshortcuts={keys.newProject.aria}
-            onClick={() => {
-              perfMark('newProject.requested', { from: 'welcome' });
-              setCreating({});
-            }}
-          >
-            <span className="ico">
-              <Plus size={18} />
-            </span>
-            <span className="grow">
-              <span className="title">
-                <strong>{t('actions.newProject')}</strong>
-                <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
-                  {keys.newProject.label}
-                </kbd>
-              </span>
-              <span>{t('actions.newProjectHint')}</span>
-            </span>
-          </button>
-          {/* A new project from a WordPress site's export (#3698), opening on its import review. */}
-          <button
-            className="action-card welcome-action secondary"
-            disabled={!!opening}
-            aria-busy={opening === WORDPRESS_CHOOSER || undefined}
-            onClick={() => void startFromWordPress()}
-          >
-            <span className="ico">{opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <Import size={18} />}</span>
-            <span className="grow">
-              <strong>{t('actions.wordpress')}</strong>
-              <span>{t('actions.wordpressHint')}</span>
-              <span>
-                From {WORDPRESS_SOURCE_KINDS}. {WORDPRESS_SOURCE_WHERE}
-              </span>
-            </span>
-          </button>
-          {/* One project opens at a time: a second open while one is on its way would not close the first. */}
-          <button
-            className="action-card welcome-action secondary"
-            disabled={!!opening}
-            aria-busy={opening === 'dialog' || undefined}
-            aria-keyshortcuts={keys.open.aria}
-            onClick={() => void open()}
-          >
-            <span className="ico">{opening === 'dialog' ? <Spinner decorative /> : <FolderOpen size={18} />}</span>
-            <span className="grow">
-              <span className="title">
-                <strong>{t('actions.open')}</strong>
-                <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
-                  {keys.open.label}
-                </kbd>
-              </span>
-              <span>
-                {opening === 'dialog'
-                  ? t('actions.opening')
-                  : pickerTakesFolders
-                    ? t('actions.openHintFolders')
-                    : t('actions.openHintFiles')}
-              </span>
-            </span>
-          </button>
-          {/* Windows and Linux pickers take files or folders, not both: a project folder has its own. */}
-          {!pickerTakesFolders && (
->>>>>>> c10c57f59 (feat(i18n): editor catalogs in English, Arabic and Chinese, and a first slice of the UI)
             <button
               type="button"
               className="welcome-dev-themes no-drag"
               disabled={!!opening}
               onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}
             >
-<<<<<<< HEAD
               <Wrench className="welcome-packs-icon" aria-hidden="true" />
               <span>
                 <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme
@@ -1019,33 +948,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               </ul>
             </Disclosure>
           )}
-=======
-              <span className="ico">{opening === 'folder-dialog' ? <Spinner decorative /> : <Folder size={18} />}</span>
-              <span className="grow">
-                <strong>{t('actions.openFolder')}</strong>
-                <span>{opening === 'folder-dialog' ? t('actions.opening') : t('actions.openFolderHint')}</span>
-              </span>
-            </button>
-          )}
-          {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
-          <button
-            className="action-card welcome-action secondary join-live-action"
-            disabled={!!opening}
-            onClick={() => setState({ joinOpen: true })}
-          >
-            <span className="ico">
-              <Users size={18} />
-            </span>
-            <span className="grow">
-              <strong>{t('actions.joinLive')}</strong>
-              <span>{t('actions.joinLiveHint')}</span>
-            </span>
-          </button>
->>>>>>> c10c57f59 (feat(i18n): editor catalogs in English, Arabic and Chinese, and a first slice of the UI)
         </div>
         {/* Outside the part that scrolls, so Settings stays in its place however much the notices above it say. */}
         <footer className="welcome-foot no-drag">
-<<<<<<< HEAD
           <button
             className="welcome-action"
             disabled={!!opening}
@@ -1053,14 +958,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             onClick={() => setState({ modal: { kind: 'settings' } })}
           >
             <Settings className="ico" aria-hidden="true" />
-            <span className="label">App settings</span>
+            <span className="label">{t('foot.settings')}</span>
             <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
               {keys.settings.label}
             </kbd>
-=======
-          <button className="btn btn-ghost" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings' } })}>
-            <Settings /> {t('foot.settings')}
->>>>>>> c10c57f59 (feat(i18n): editor catalogs in English, Arabic and Chinese, and a first slice of the UI)
           </button>
           <p>{t('foot.about')}</p>
         </footer>
