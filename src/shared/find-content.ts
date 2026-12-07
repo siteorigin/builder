@@ -493,11 +493,14 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   return trees;
 }
 
-/** The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings. */
-function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTree, seo: boolean): ContentField[] {
+/**
+ * The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings, and `alts` its
+ * images' alt text (left out of the sample contact audit, which reads what the page says).
+ */
+function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTree, seo: boolean, alts = true): ContentField[] {
   const out: ContentField[] = [];
   const sectionOf = sectionsOf(tree);
-  for (const c of renderedContent(state, tree, { alts: true })) {
+  for (const c of renderedContent(state, tree, { alts })) {
     const root = own(tree.nodes, sectionOf(c.nodeId));
     const { label, plainAs } = fieldLabel(state, tree, c);
     const s = c.source;
@@ -1354,7 +1357,7 @@ export function sameSurroundings(prev: ProjectState, next: ProjectState): boolea
 
 /** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
 function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
-  const fields = treeFields(live, t, false).map((f) =>
+  const fields = treeFields(live, t, false, false).map((f) =>
     f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer')
       ? { ...f, sharedPages: reach[f.owner.id] }
       : f
