@@ -1716,3 +1716,73 @@ describe('winningRival', () => {
     expect(winningRival('gridTemplate', 'desktop', { desktop: { columns: 2 } } as ResponsiveStyles)).toBe('columns');
   });
 });
+
+describe("a basic Button's type, padding, border and shadow (#4175)", () => {
+  const TYPE = ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing', 'textTransform'];
+  const BOX = ['paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd'];
+  const EDGE = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'shadow'];
+
+  it('offers them beside what a button already had', () => {
+    const set = styleSetFor({ kind: 'link' })!;
+    expect(set).toEqual(expect.arrayContaining([...TYPE, ...BOX, ...EDGE]));
+    expect(set).toEqual(expect.arrayContaining(['width', 'minWidth', 'color', 'background', 'radius', 'backdropBlur', 'underlineReveal']));
+    expect(new Set(set).size).toBe(set.length);
+  });
+
+  it('writes them on the button itself at rest, at each size and in its states', () => {
+    const s = fresh();
+    const page = home(s);
+    page.nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Talk to us',
+      appearance: 'secondary'
+    } as LinkNode;
+    page.rootIds.push('n_link');
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const set = (scope: string, property: string, value: unknown, state?: string) =>
+      ({ type: 'node.setStyle', owner, nodeId: 'n_link', scope, ...(state ? { state } : {}), property, value }) as EditOperation;
+    const out = applyOperations(s, [
+      set('base', 'fontSize', '1.25rem'),
+      set('base', 'fontWeight', '800'),
+      set('base', 'letterSpacing', '0.08em'),
+      set('base', 'textTransform', 'uppercase'),
+      set('base', 'paddingInline', '2.5rem'),
+      set('base', 'border', '3px solid #112233'),
+      set('base', 'shadow', { token: 'shadow.md' }),
+      set('phone', 'paddingInline', '1rem'),
+      set('base', 'border', '3px solid #445566', 'hover'),
+      set('base', 'shadow', { token: 'shadow.sm' }, 'active')
+    ]).state;
+    const site = css(out, 'site');
+    const rest = site.match(/(^|\n)([^{}\n:]*n_link[^{}\n:]*)\{([^}]*)\}/);
+    expect(rest?.[3]).toContain('font-size: 1.25rem');
+    expect(rest?.[3]).toContain('font-weight: 800');
+    expect(rest?.[3]).toContain('letter-spacing: 0.08em');
+    expect(rest?.[3]).toContain('text-transform: uppercase');
+    expect(rest?.[3]).toMatch(/padding-inline: 2\.5rem/);
+    expect(rest?.[3]).toMatch(/border: 3px solid #112233/);
+    expect(rest?.[3]).toMatch(/box-shadow: /);
+    expect(section(site, PHONE)).toMatch(/padding-inline: 1rem/);
+    expect(site).toMatch(/:hover[^{}]*\{[^}]*border: 3px solid #445566/);
+    expect(site).toMatch(/:active[^{}]*\{[^}]*box-shadow: /);
+    // A secondary button's theme hover turns its edge to the label's colour; its own borders are written again to beat it.
+    expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\) \{\n\tborder: 3px solid #112233;\n\}/);
+    expect(site).toMatch(/n_link:is\(a, button\)\.so-btn--secondary:where\(:hover\):where\(:hover\) \{\n\tborder: 3px solid #445566;\n\}/);
+  });
+
+  it('leaves a button with none of them set as it was', () => {
+    const s = fresh();
+    const page = home(s);
+    page.nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Talk to us',
+      appearance: 'primary'
+    } as LinkNode;
+    page.rootIds.push('n_link');
+    expect(css(s, 'site')).not.toContain('n_link');
+  });
+});

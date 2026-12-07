@@ -369,6 +369,19 @@ const framedUnhide =
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
+/**
+ * The theme's hover on a secondary button turns its border to the label's colour from `:is(a, button).so-btn--secondary:hover`
+ * (0,2,1), which beats a button's own one-class rules. Each of a button's rules that writes a border is written again for
+ * that moment with this after its subject: as strong as the theme's and later, every one raised alike, so the button's
+ * own resting, size and state borders keep their order among themselves (#4175).
+ */
+const SECONDARY_HOVER = ':is(a, button).so-btn--secondary:where(:hover)';
+const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
+/** The border declarations of a button's rule, under `selector` for a secondary button being hovered, or null. */
+function secondaryHoverRule(selector: string, decls: string[], strong?: boolean): string | null {
+  const edge = decls.filter(isBorderDecl);
+  return edge.length ? `${selector} {\n${lastCopies(edge).map((d) => `\t${strong ? important(d) : d};`).join('\n')}\n}` : null;
+}
 /** Both shift axes write the same translate: once is enough. Nothing else is touched, so no value can shift onto another. */
 const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE_DECL || decls.lastIndexOf(d) === i);
 /** A rule that sets both a column start and a span composes the start line once. */
@@ -439,6 +452,8 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
           .join('\n')}\n}`
       );
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
+    const edge = opts.link && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    if (edge) rules[scope].push(edge);
     if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base')
@@ -523,6 +538,8 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
           .map((d) => `\t${mark(d)};`)
           .join('\n')}\n}`
       );
+    const edge = opts.link && decls.length ? secondaryHoverRule(wrap(`${raw}${SECONDARY_HOVER}`), decls, opts.important) : null;
+    if (edge) list.push(edge);
     if (movesNormal(opts.frame, decls))
       list.push(
         whereMoving(
@@ -642,6 +659,19 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           .map((d) => `\t${opts.important ? important(d) : d};`)
           .join('\n')}\n}`;
       if (decls.length) rules.states[state][scope].push(rule(decls));
+      const edge =
+        opts.link && decls.length
+          ? secondaryHoverRule(
+              wrap(
+                group
+                  ? groupStateSelector(`${base}${SECONDARY_HOVER}`, state)
+                  : `${base}${SECONDARY_HOVER}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`
+              ),
+              decls,
+              opts.important
+            )
+          : null;
+      if (edge) rules.states[state][scope].push(edge);
       // Right after the state's other rule, so it keeps its place among the states and sizes.
       if (motion.length) rules.states[state][scope].push(`@media ${MOTION_OK_QUERY} {\n${rule(motion).replace(/^/gm, '\t')}\n}`);
     }
