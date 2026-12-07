@@ -305,18 +305,19 @@ const crumbClass = (c: Crumb & { def?: boolean }) =>
 /**
  * Of the path after its first item, how many of the last items fit beside the first and the `…` button in `room`
  * pixels; every one of them (`Infinity`) when the whole path fits unfolded. `widths` are the items' natural widths in
- * order, `more` the `…` button's and `gap` the space between items. Two is the floor: the selection and its parent
- * stay out of the menu however narrow the bar, and give way to the stylesheet's ellipses instead.
+ * order, `more` the `…` button's and `gap` the space between items. The selection's parent folds last, and only when
+ * the selection alone fits beside the first item; when nothing fits, the path folds to the selection (if that is
+ * narrower than the whole path) and the stylesheet's ellipses take the rest.
  */
 export function pathFit(widths: number[], more: number, gap: number, room: number): number {
   const span = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, ws.length - 1);
   const folded = (keep: number) => span([widths[0], more, ...widths.slice(-keep)]);
-  // Half a pixel of slack: sub-pixel widths rounded differently must not fold a path that fits.
-  if (span(widths) <= room + 0.5) return Infinity;
-  for (let keep = widths.length - 2; keep > 2; keep--) if (folded(keep) <= room + 0.5) return keep;
-  // Nothing fits: fold to the floor only when that is narrower than the whole path (a short ancestor can be narrower
-  // than the `…` button that would hold it).
-  return widths.length > 3 && folded(2) < span(widths) ? 2 : Infinity;
+  // A hair of slack, for widths the browser rounds differently from their sum.
+  const fits = (w: number) => w <= room + 0.05;
+  if (fits(span(widths))) return Infinity;
+  for (let keep = widths.length - 2; keep >= 1; keep--) if (fits(folded(keep))) return keep;
+  // A short ancestor can be narrower than the `…` button that would hold it.
+  return widths.length > 2 && folded(1) < span(widths) ? 1 : Infinity;
 }
 
 /**
@@ -343,10 +344,10 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
     const tally = nav.querySelector<HTMLElement>(':scope > .crumbs-count');
     const style = tally && getComputedStyle(tally);
     const taken = tally && style ? tally.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight) : 0;
-    setFit(pathFit(items, more, parseFloat(getComputedStyle(list).columnGap) || 0, nav.clientWidth - taken));
+    setFit(pathFit(items, more, parseFloat(getComputedStyle(list).columnGap) || 0, nav.getBoundingClientRect().width - taken));
   }, []);
-  // A path of three or fewer has nothing to gain from a menu.
-  const keep = crumbs.length > 3 ? Math.max(2, Math.min(fit, crumbs.length - 1)) : crumbs.length - 1;
+  // A path of two has nothing to fold.
+  const keep = crumbs.length > 2 ? Math.max(1, Math.min(fit, crumbs.length - 1)) : crumbs.length - 1;
   const hidden = crumbs.slice(1, crumbs.length - keep);
   const shown = hidden.length ? [crumbs[0], null, ...crumbs.slice(-keep)] : crumbs;
   const pathKey = crumbs.map((c) => `${c.label}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
@@ -367,12 +368,19 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
     navRef.current?.querySelector<HTMLElement>('[aria-current]') ??
     null;
   const folded = hidden.length;
+  const lastPath = useRef(pathKey);
   useLayoutEffect(() => {
-    // A focused item that folded away hands focus to the `…` button that now holds it, never to the page's body.
+    const samePath = lastPath.current === pathKey;
+    lastPath.current = pathKey;
     const was = focused.current;
+    if (!was || was.isConnected) return;
+    // Gone either way: a later fold must not take focus back for it.
+    focused.current = null;
+    // A focused item that folded away (the path itself unchanged) hands focus to the `…` button that now holds it,
+    // never to the page's body. A new selection's path is select()'s to focus, or whatever chose it.
     const active = document.activeElement;
-    if (was && !was.isConnected && (!active || active === document.body)) pathFocus()?.focus();
-  }, [folded]);
+    if (samePath && (!active || active === document.body)) pathFocus()?.focus();
+  }, [folded, pathKey]);
   // Selecting a crumb can shorten the path under the focused button: keep focus on the path's current item,
   // or, when the page itself was chosen and the path is gone, on the page preview.
   const select = (ref: Crumb['ref']) => {

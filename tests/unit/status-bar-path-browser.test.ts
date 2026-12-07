@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * The status bar's selection path folds by the room it has, not by how many items it holds (#4075). A deep path shows
  * every item while it fits; a narrower window folds the items after the first into the `…` menu from the top down,
@@ -25,12 +26,13 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { StatusBar } from ${renderer('panels/StatusBar')};`,
+  `import { StatusBar, pathFit } from ${renderer('panels/StatusBar')};`,
   `import { useStore } from ${renderer('store')};`,
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: window.__selection }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(StatusBar)));",
-  'window.selected = () => useStore.getState().selection;'
+  'window.selected = () => useStore.getState().selection;',
+  'window.pathFit = pathFit;'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -168,6 +170,13 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       };
     });
 
+  /** The drawn items whose names the stylesheet cuts short. */
+  const cut = () =>
+    path()
+      .locator(':scope > li > button')
+      .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => (el.textContent ?? '').trim()));
+  const fold = (items: string[]) => expect.poll(drawn).toEqual(items);
+
   it('shows the whole path of seven items when it fits', async () => {
     expect(labels.length).toBe(7);
     expect(await drawn()).toEqual(labels);
@@ -188,12 +197,14 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       expect(items.at(-1)).toBe(labels.at(-1));
       if (items[1] === '…') {
         expect(items.slice(2)).toEqual(labels.slice(labels.length - (items.length - 2)));
-        expect(items.length - 2).toBeGreaterThanOrEqual(2);
+        // Short of the narrowest fold, what it keeps fits whole: no name is cut short by an ellipsis.
+        if (items.length > 3) expect({ width, cut: await cut() }).toEqual({ width, cut: [] });
       } else expect(items).toEqual(labels);
     }
-    // It passed through a partial fold on its way to the narrowest, where the selection and its parent remain.
+    // It passed through partial folds on its way to the narrowest, where the selection alone remains beside the first.
     expect(seen.some((s) => s[1] === '…' && s.length - 2 > 2)).toBe(true);
-    expect(seen.at(-1)).toEqual([labels[0], '…', ...labels.slice(-2)]);
+    expect(seen.some((s) => s[1] === '…' && s.length - 2 === 2)).toBe(true);
+    expect(seen.at(-1)).toEqual([labels[0], '…', labels.at(-1)]);
     // The fold only ever deepens as the window narrows.
     const folded = seen.map((s) => (s[1] === '…' ? labels.length - (s.length - 1) : 0));
     expect(folded).toEqual([...folded].sort((a, b) => a - b));
@@ -204,7 +215,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
   it('opens the `…` menu with the folded items, and moves focus to it when a focused item folds away', async () => {
     await path().locator('li > button').nth(1).focus();
     await resize(560);
-    expect((await drawn())[1]).toBe('…');
+    await expect.poll(async () => (await drawn())[1]).toBe('…');
     const more = path().locator('button.more');
     expect(await more.evaluate((el) => el === document.activeElement)).toBe(true);
     const folded = labels.slice(1, labels.length - ((await drawn()).length - 2));
@@ -227,11 +238,89 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       .toBe(true);
   });
 
+  it('refolds when the bar itself narrows in a window that keeps its size', async () => {
+    await page.addStyleTag({ content: '#root { width: 700px; }' });
+    await expect.poll(async () => (await drawn())[1]).toBe('…');
+    expect(await whole()).toEqual({ others: true, path: true });
+    await page.addStyleTag({ content: '#root { width: auto; }' });
+    await fold(labels);
+  });
+
+  it('works the folded path from the keyboard: Tab to `…`, choose an ancestor, focus on the new selection', async () => {
+    await resize(700);
+    await expect.poll(async () => (await drawn())[1]).toBe('…');
+    await path().locator('li > button').first().focus();
+    await page.keyboard.press('Tab');
+    expect(
+      await path()
+        .locator('button.more')
+        .evaluate((el) => el === document.activeElement)
+    ).toBe(true);
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Parent elements' });
+    await menu.waitFor();
+    // The menu opens on its first row, the path's second item.
+    await expect
+      .poll(() =>
+        menu
+          .getByRole('menuitem')
+          .first()
+          .evaluate((el) => el.contains(document.activeElement))
+      )
+      .toBe(true);
+    // Down to the second row, the path's third item, and choose it.
+    await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(() =>
+        menu
+          .getByRole('menuitem')
+          .nth(1)
+          .evaluate((el) => el.contains(document.activeElement))
+      )
+      .toBe(true);
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(() => (window as unknown as { selected: () => unknown }).selected())).toEqual(
+      breadcrumb(state, selection)[2].ref
+    );
+    await expect.poll(async () => (await drawn()).at(-1)).toBe(labels[2]);
+    await expect.poll(() => menu.count()).toBe(0);
+    await expect
+      .poll(() =>
+        nav()
+          .locator('[aria-current]')
+          .evaluate((el) => el === document.activeElement)
+      )
+      .toBe(true);
+    // Radix's roving focus reaches for a row the chosen ancestor's shorter path removed, and may throw; it does the same
+    // on develop with the count-based fold, and the menu still closes and focus still lands as above. Nothing else may.
+    errors = errors.filter((m) => m !== "Cannot read properties of null (reading 'focus')");
+  });
+
+  it('folds only when it saves room, and keeps the parent while the selection and it fit', async () => {
+    const fit = (w: number[], more: number, room: number) =>
+      page.evaluate(([w, more, room]) => (window as unknown as { pathFit: (...a: unknown[]) => number }).pathFit(w, more, 2, room), [
+        w,
+        more,
+        room
+      ] as const);
+    // Whole when it fits.
+    expect(await fit([40, 60, 60, 80], 30, 400)).toBe(Infinity);
+    // The parent stays beside the selection while both fit: 40 + 30 + 60 + 80 + 6.
+    expect(await fit([40, 60, 60, 80], 30, 216)).toBe(2);
+    // Then the selection alone beside the first.
+    expect(await fit([40, 60, 60, 80], 30, 215)).toBe(1);
+    // Nothing fits: fold only when the fold is narrower than the whole path.
+    expect(await fit([40, 20, 80], 35, 50)).toBe(Infinity);
+    expect(await fit([40, 20, 80], 20, 50)).toBe(Infinity);
+    expect(await fit([40, 20, 80], 15, 50)).toBe(1);
+  });
+
   it('keeps the measuring copy out of the accessibility tree and off the keyboard', async () => {
     const copy = nav().locator('ol.crumbs-measure');
     expect(await copy.getAttribute('aria-hidden')).toBe('true');
     expect(await copy.evaluate((el) => (el as HTMLElement).inert)).toBe(true);
     expect(await nav().getByRole('button').count()).toBe(labels.length);
     expect(await nav().locator('[aria-current]').count()).toBe(1);
+    expect(await copy.evaluate((el) => [getComputedStyle(el).visibility, el.getBoundingClientRect().width > 0])).toEqual(['hidden', true]);
   });
 });
