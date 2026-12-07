@@ -222,8 +222,8 @@ function stopCrop(id: string) {
 }
 
 /**
- * Take a crop of the canvas around a pin's element: `box` where the page has it (from the click), or where it last
- * measured it. Kept with the pin while it is still there and still on that element; a failed one says why.
+ * Take a crop of the canvas around a pin's element, where the page measures it once the canvas holds still (`box`, from
+ * a click, says it shows before then). Kept with the pin while it is still there and still on that element; a failed one says why.
  */
 export async function cropPin(id: string, box?: PageRect | null): Promise<boolean> {
   const s = getState();
@@ -253,11 +253,12 @@ export async function cropPin(id: string, box?: PageRect | null): Promise<boolea
     };
     // The canvas settles first (turning the mode on makes room for its bar, and the page lays out again), and the page
     // measures the pin's element as it then is: the crop is of where it shows now, not where a click found it before.
-    await frameSettled(() => !box || !!markOf());
+    const settled = await frameSettled(() => !!markOf());
     if (!still()) return false;
+    if (!settled) return (toast('The canvas didn’t hold still, so no crop was taken. Take it again from the pin.', 'info'), false);
     const rect = () => {
       const frame = canvasFrame();
-      const measured = markOf() ?? box ?? null;
+      const measured = markOf();
       if (!frame || !measured) return null;
       const f = frame.getBoundingClientRect();
       const zoom = frame.offsetWidth ? f.width / frame.offsetWidth : 1;

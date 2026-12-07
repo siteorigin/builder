@@ -98,13 +98,15 @@ export function CommentPinLayer({ z, width, height }: { z: number; width: number
   });
   const openShown = shown.find((m) => m.pin.id === open && m.inView);
   // The open pin's marker scrolled out of the canvas, or gone from it (its element hidden): its editor closes as a click
-  // outside it would, never left open unseen. A pin the page hasn't measured yet, just dropped, keeps it.
+  // outside it would, never left open unseen. One the page hasn't measured where it now is (just dropped or moved) keeps it.
+  const shownKey = openShown ? pinKey(openShown.pin) : null;
+  const openPinNow = pins.find((p) => p.id === open);
+  const openKey = openPinNow ? pinKey(openPinNow) : null;
   const measuredOpen = useRef<string | null>(null);
-  if (openShown) measuredOpen.current = openShown.pin.id;
-  const openAway = !!open && !openShown && measuredOpen.current === open;
   useEffect(() => {
-    if (openAway) closePin();
-  }, [openAway]);
+    if (shownKey) measuredOpen.current = shownKey;
+    else if (openKey && measuredOpen.current === openKey) closePin();
+  }, [shownKey, openKey]);
   if (!pins.length) return null;
   return (
     <div className="comment-pin-layer">

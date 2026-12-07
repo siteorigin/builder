@@ -147,7 +147,10 @@ describe.skipIf(!browserInstalled)('the others’ marks the preview reports (#76
     let m = (await marks())!;
     expect([m.first, m.second, m.third, m.any]).toEqual([[10, 10, 50, 20], [100, 10, 50, 20], undefined, [10, 10, 50, 20]]);
     // A copy that no longer shows has no box: never its sibling's in its place. A mark naming no copy takes the next.
-    await frame.evaluate(`document.querySelector('[data-so-node="copy"]').style.display = 'none'`);
+    // (A change to the page's elements has it measure again.)
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="copy"]').style.display = 'none'; document.body.insertAdjacentHTML('beforeend', '<i></i>')`
+    );
     await expect.poll(async () => (await marks())?.any).toEqual([100, 10, 50, 20]);
     m = (await marks())!;
     expect([m.first, m.second]).toEqual([undefined, [100, 10, 50, 20]]);
