@@ -1,0 +1,227 @@
+/**
+ * The Inspector's notes link where they send the author (#4052): "Site details" in a note about a business detail
+ * opens Site details at that detail's field (plain words where Site details is closed to the author, as in Content
+ * mode), and a contact form's setup words link each form service they name to its own site. The real Inspector and
+ * store run in a real browser, over the business starter the engine made.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { FORM_SERVICES } from '@shared/form-contract';
+import { listThemes, registerPacks } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { installComponent, makeInstance } from '@engine/install';
+import { detailPlaces } from '@engine/business-details';
+import { TAGLINE_PROP, taglinePlacements } from '@shared/site-name';
+// The Inspector reaches the page through the bundle alone: imported here too, so a change to one runs this file.
+import '../../src/renderer/src/components/LinkedText.tsx?raw';
+import '../../src/renderer/src/panels/inspector/instance.tsx?raw';
+import '../../src/renderer/src/panels/inspector/chrome.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://inspector-setup-links.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'window.packs = (list) => registerPacks(list);',
+  "const root = createRoot(document.getElementById('root'));",
+  'window.show = (state, patch) => {',
+  "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: null, workspace: null, postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
+  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  '};',
+  'window.where = () => { const s = useStore.getState(); return { leftTab: s.leftTab, group: s.siteSettingsGroup, toasts: s.toasts.map((t) => t.text) }; };'
+].join('\n');
+
+/** The preload bridge: every call is kept and answers nothing, so a page opened in the browser is seen. */
+const BRIDGE = `
+  window.calls = [];
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      window.calls.push({ path, args });
+      return any('');
+    }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'inspector-setup-links',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The Inspector did not bundle');
+  return chunk.code;
+}
+
+/** The business starter, and its Contact details section: its action link shows the sample email address. */
+function contactDetails() {
+  registerPacks(listThemes());
+  const s: ProjectState = createStarterState('business', 'Test Studio', false);
+  const place = detailPlaces(s).find((p) => p.owner.kind === 'page' && p.prop === 'actionLink' && p.itemId === undefined);
+  if (!place || place.owner.kind !== 'page') throw new Error('The business starter has no Contact details action link');
+  return { s, pageId: place.owner.id, nodeId: place.node.id };
+}
+
+/** The business starter with a contact form sending through `provider`, on top of the home page. */
+function contactForm(provider: string) {
+  registerPacks(listThemes());
+  const s: ProjectState = createStarterState('business', 'Test Studio', false);
+  const def = s.components[installComponent(s, 'contact.form')];
+  const node = makeInstance(def, { provider }) as InstanceNode;
+  const home = s.pages[s.site.homePageId];
+  home.nodes[node.id] = node;
+  home.rootIds.unshift(node.id);
+  return { s, pageId: home.id, nodeId: node.id };
+}
+
+describe.skipIf(!browserInstalled)('Inspector notes that link where they send the author (#4052)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 800, height: 1400 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const show = async ({ s, pageId, nodeId }: { s: ProjectState; pageId: string; nodeId: string }) => {
+    const selection = { owner: { kind: 'page', id: pageId }, instancePath: [], nodeId };
+    await page.evaluate(
+      ([st, sel, pg]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel, pageId: pg }),
+      [s, selection, pageId] as const
+    );
+  };
+  const where = () =>
+    page.evaluate(() => (globalThis as unknown as { where: () => { leftTab: string | null; group: string; toasts: string[] } }).where());
+  const opened = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { calls: Array<{ path: string; args: unknown[] }> }).calls
+        .filter((c) => c.path === 'app.openExternal')
+        .map((c) => c.args[0])
+    );
+  const note = () => page.getByText('Opens a sample email address.', { exact: false }).first();
+
+  it('opens Site details from a business detail’s note, at the field it names', async () => {
+    await show(contactDetails());
+    await note().waitFor();
+    expect(await note().textContent()).toBe("Opens a sample email address. The site's email address in Site details replaces it.");
+    const link = note().getByRole('button', { name: 'Site details' });
+    await link.click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+  });
+
+  it('opens Site details from a list row’s note, as for sample opening hours before a local business is chosen', async () => {
+    const shown = contactDetails();
+    const hours = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'openingHours' && p.itemId);
+    if (!hours?.itemId) throw new Error('Contact details shows no sample opening hours');
+    await show(shown);
+    await page.locator(`#list-head-${hours.itemId}`).click();
+    const row = page.getByText('Shows sample opening hours.', { exact: false }).first();
+    await row.waitFor();
+    expect(await row.textContent()).toBe(
+      "Shows sample opening hours. Set Published by to Local business in Site details to add the site's opening hours."
+    );
+    await row.getByRole('button', { name: 'Site details' }).click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+  });
+
+  it('opens Site details from the footer’s tagline while it shows the site’s description', async () => {
+    registerPacks(listThemes());
+    const s: ProjectState = createStarterState('business', 'Test Studio', false);
+    const [footer] = taglinePlacements(s);
+    if (!footer) throw new Error('The business starter’s footer has no tagline');
+    s.site.description = 'Fresh bread every morning.';
+    footer.node.props[TAGLINE_PROP] = s.site.description;
+    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { selection: sel }), [
+      s,
+      { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer.node.id }
+    ] as const);
+    const tagline = page.getByText('Shows the site’s description, so changing it in', { exact: false }).first();
+    await tagline.waitFor();
+    expect(await tagline.textContent()).toBe('Shows the site’s description, so changing it in Site details changes this too.');
+    await tagline.getByRole('button', { name: 'Site details' }).click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+  });
+
+  it('leaves the words plain where Site details is closed to the author, in Content mode', async () => {
+    const shown = contactDetails();
+    shown.s.manifest = { ...shown.s.manifest, editingMode: 'content' };
+    await show(shown);
+    await note().waitFor();
+    expect(await note().textContent()).toContain('in Site details replaces it.');
+    expect(await note().getByRole('button').count()).toBe(0);
+  });
+
+  it('links each form service the setup names to its own site, opened in the browser', async () => {
+    await show(contactForm('endpoint'));
+    const setup = page.getByText('A website can’t send email by itself', { exact: false }).first();
+    await setup.waitFor();
+    expect(await setup.getByRole('button').allInnerTexts()).toEqual(['Formspree', 'Basin']);
+    await setup.getByRole('button', { name: 'Formspree' }).click();
+    await setup.getByRole('button', { name: 'Basin' }).click();
+    await expect.poll(opened).toEqual(['https://formspree.io', 'https://usebasin.com']);
+    expect(await setup.textContent()).toBe(FORM_SERVICES.endpoint.setup);
+  });
+
+  it('links Web3Forms from its access key’s setup', async () => {
+    await show(contactForm('web3forms'));
+    const setup = page.getByText('Enter the email address messages should go to at', { exact: false }).first();
+    await setup.waitFor();
+    await setup.getByRole('button', { name: 'Web3Forms' }).click();
+    await expect.poll(opened).toEqual(['https://web3forms.com']);
+    expect(await setup.textContent()).toBe(FORM_SERVICES.web3forms.setup);
+  });
+});

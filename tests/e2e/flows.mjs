@@ -1109,10 +1109,10 @@ const showsOnly = (label, setup, warning) =>
     else assert.equal(check, '', 'the project check has nothing to say about the form');
   });
 const service = setting('Form service');
-const ENDPOINT_SETUP = ['paste the HTTPS endpoint it gives you', 'https://formspree.io/f/abc123'];
-const WEB3_SETUP = ['web3forms.com', 'emails you an access key'];
+const ENDPOINT_SETUP = ['paste the address the service gives that form', 'https://formspree.io/f/abc123'];
+const WEB3_SETUP = ['at Web3Forms', 'emails you an access key'];
 const NETLIFY_SETUP = ['hosted on Netlify', 'form detection', 'then deploy'];
-await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the HTTPS endpoint your form service gives you.');
+await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the address your form service gives this form (its HTTPS endpoint).');
 assert.equal(await service.getAttribute('aria-describedby'), null, 'the service list carries none of the setting’s note');
 await service.selectOption('web3forms');
 await showsOnly('Web3Forms access key', WEB3_SETUP, 'Add your Web3Forms access key.');
@@ -1138,7 +1138,7 @@ await eventually(async () => {
     'leaving the name for the service list saves it'
   );
 });
-await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the HTTPS endpoint your form service gives you.');
+await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Add the address your form service gives this form (its HTTPS endpoint).');
 await setting('Form endpoint URL').fill('http://insecure.example/f');
 await setting('Form endpoint URL').press('Enter');
 await showsOnly('Form endpoint URL', ENDPOINT_SETUP, 'Use the full HTTPS endpoint your form service gives you, starting with https://.');

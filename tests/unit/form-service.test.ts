@@ -65,11 +65,32 @@ describe('contact form service settings', () => {
       expect(contactForm.properties[prop]?.type).toBe('string');
       expect([setup.trim(), missing.trim()]).not.toContain('');
     }
-    // Each note says where the setting comes from, not just what it is.
-    expect(FORM_SERVICES.endpoint.setup).toMatch(/Create a form .* paste the HTTPS endpoint it gives you/);
-    expect(FORM_SERVICES.web3forms.setup).toMatch(/web3forms\.com.*emails you an access key/);
+    // Each note says where the setting comes from, not just what it is, and how the messages reach the author.
+    expect(FORM_SERVICES.endpoint.setup).toMatch(/form service takes each message and emails it to you/);
+    expect(FORM_SERVICES.endpoint.setup).toMatch(/Make a free form at Formspree or Basin, then paste the address the service gives/);
+    expect(FORM_SERVICES.web3forms.setup).toMatch(/at Web3Forms, and it emails you an access key/);
     expect(FORM_SERVICES.netlify.setup).toMatch(/hosted on Netlify.*form detection.*deploy/);
     expect(FORM_SERVICES.netlify.setup).toMatch(/publishing to Netlify from SiteOrigin Builder turns it on/);
+  });
+
+  it('links each service its setup names to the service’s own site (#4052)', () => {
+    for (const { setup, links = [] } of Object.values(FORM_SERVICES))
+      for (const { name, url } of links) {
+        expect(setup).toContain(name);
+        expect(url).toMatch(/^https:\/\/[a-z0-9.]+$/);
+      }
+    expect(FORM_SERVICES.endpoint.links).toEqual([
+      { name: 'Formspree', url: 'https://formspree.io' },
+      { name: 'Basin', url: 'https://usebasin.com' }
+    ]);
+    expect(FORM_SERVICES.web3forms.links).toEqual([{ name: 'Web3Forms', url: 'https://web3forms.com' }]);
+    // Getform's forms made since it became Forminit keep only answers sent under its own fi- names: never suggested.
+    for (const { setup } of Object.values(FORM_SERVICES)) expect(setup).not.toMatch(/Getform/);
+    expect(PROJECT_ENDPOINT_WORDS.setup).not.toMatch(/Getform/);
+    // The setup the Inspector shows carries its service's links, the endpoint's on a Node.js server too.
+    expect(formServiceSetup(contactForm, {})?.links).toEqual(FORM_SERVICES.endpoint.links);
+    expect(formServiceSetup(contactForm, { provider: 'web3forms' })?.links).toEqual(FORM_SERVICES.web3forms.links);
+    expect(formServiceSetup(contactForm, { provider: 'netlify' })?.links).toEqual([]);
   });
 
   it('shows only the selected service’s setting, with how to get it', () => {
@@ -78,12 +99,13 @@ describe('contact form service settings', () => {
       prop: 'endpoint',
       hidden: ['accessKey'],
       setup: FORM_SERVICES.endpoint.setup,
+      links: FORM_SERVICES.endpoint.links,
       problem: FORM_SERVICES.endpoint.missing,
       turnstile: TURNSTILE
     });
     const web3 = formServiceSetup(contactForm, { provider: 'web3forms' })!;
     expect([web3.prop, web3.hidden, web3.problem]).toEqual(['accessKey', ['endpoint'], FORM_SERVICES.web3forms.missing]);
-    expect(web3.setup).toMatch(/web3forms\.com/);
+    expect(web3.setup).toMatch(/Web3Forms/);
     // Netlify's form name has a default, so a new Netlify form is connected.
     const netlify = formServiceSetup(contactForm, { provider: 'netlify' })!;
     expect([netlify.prop, netlify.hidden, netlify.problem]).toEqual(['formName', ['endpoint', 'accessKey', 'turnstileSiteKey'], undefined]);
@@ -259,6 +281,7 @@ describe('contact form service settings', () => {
       prop: 'accessKey',
       hidden: ['endpoint'],
       setup: FORM_SERVICES.web3forms.setup,
+      links: FORM_SERVICES.web3forms.links,
       problem: FORM_SERVICES.web3forms.missing,
       turnstile: TURNSTILE
     });
@@ -379,6 +402,7 @@ describe('contact form service settings', () => {
         prop: 'endpoint',
         hidden: ['accessKey', 'turnstileSiteKey'],
         setup: PROJECT_ENDPOINT_WORDS.setup,
+        links: FORM_SERVICES.endpoint.links,
         problem: undefined,
         projectEndpoints: true
       });
@@ -390,6 +414,7 @@ describe('contact form service settings', () => {
         prop: 'endpoint',
         hidden: ['accessKey'],
         setup: FORM_SERVICES.endpoint.setup,
+        links: FORM_SERVICES.endpoint.links,
         problem: FORM_SERVICES.endpoint.missing,
         turnstile: TURNSTILE
       });

@@ -249,6 +249,46 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       .toEqual([{ type: 'site.update', identity: { kind: 'Organization' } }]);
   });
 
+  it('says what Local business adds while it is not chosen, and asks for everyday profiles (#4052)', async () => {
+    const identity = (value: Record<string, unknown>) =>
+      page.evaluate(
+        `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, identity: ${JSON.stringify(value)} } } } }))`
+      );
+    // What a control is described by, in order: its visible note, then its explanation.
+    const described = (selector: string) =>
+      page.evaluate(
+        (sel) =>
+          (document.querySelector(sel)?.getAttribute('aria-describedby') ?? '')
+            .split(/\s+/)
+            .filter(Boolean)
+            .map((id) => document.getElementById(id)?.textContent ?? ''),
+        selector
+      );
+    const ADDS = 'Local business adds opening hours, service area, map position and more';
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
+    await landed('site-identity-kind');
+    // A business starter's kind is unset: the note under Published by says what choosing Local business adds, seen
+    // without opening anything, and its explanation lists all of it.
+    await expect.poll(() => page.getByText(ADDS, { exact: true }).isVisible()).toBe(true);
+    const [note, info] = await described('#site-identity-kind');
+    expect(note).toBe(ADDS);
+    expect(info).toMatch(/Choose Local business .* opening hours, a service area, the business type, a price range, the map position/);
+    // An organization still hears of it; a local business is shown the fields themselves, and a person isn't one.
+    await identity({ kind: 'Organization' });
+    await expect.poll(async () => (await described('#site-identity-kind'))[0]).toBe(ADDS);
+    await identity({ kind: 'LocalBusiness' });
+    await expect.poll(() => page.locator('#site-identity-hours').count()).toBe(1);
+    expect(await page.getByText(ADDS, { exact: true }).count()).toBe(0);
+    await identity({ kind: 'Person' });
+    await expect.poll(() => page.locator('#site-identity-hours').count()).toBe(0);
+    expect(await page.getByText(ADDS, { exact: true }).count()).toBe(0);
+    // Profiles asks for the pages a business has elsewhere, by names its author knows.
+    const profiles = page.locator('#site-identity-profiles');
+    expect(await profiles.getAttribute('placeholder')).toBe('https://www.instagram.com/…');
+    expect((await described('#site-identity-profiles')).join(' ')).toMatch(/Instagram, Facebook, LinkedIn/);
+    expect((await described('#site-identity-profiles')).join(' ')).not.toMatch(/Wikidata/);
+  });
+
   it('names the Publisher picture for search results, apart from the header’s logo (#3777)', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'logo' })})`);
     await landed('site-identity-logo');
