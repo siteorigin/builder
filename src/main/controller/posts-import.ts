@@ -361,7 +361,7 @@ export class PostsImport {
     // open a project is said here.
     const looks =
       kind.kind === 'other'
-        ? `${kind.looks}${kind.instead && /^To open\b/.test(kind.instead) ? ` ${kind.instead}` : ''}`
+        ? `${kind.looks}${kind.instead && (/^To open\b/.test(kind.instead) || kind.damaged) ? ` ${kind.instead}` : ''}`
         : `“${basename(path)}” isn’t a WordPress site.`;
     return {
       ok: false,
@@ -412,6 +412,18 @@ export class PostsImport {
    * posts replaces any earlier one.
    */
   async reviewContentImport(
+    opening: string,
+    target: ContentImportTarget,
+    source: ContentImportSource,
+    requestId?: string
+  ): Promise<ContentImportResult> {
+    const r = await this.reviewContentImportNow(opening, target, source, requestId);
+    // A project made from a WordPress site that then can't be read may be deleted again (#4106).
+    if (!r.ok && r.message && 'path' in source) this.peers.lifecycle.wordpressStartFailed(opening, source.path);
+    return r;
+  }
+
+  private async reviewContentImportNow(
     opening: string,
     target: ContentImportTarget,
     source: ContentImportSource,

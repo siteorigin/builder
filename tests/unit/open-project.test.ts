@@ -649,29 +649,39 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 
-  it('refuses a backup or dump cut short, chosen or dropped on Welcome, before a project is made for it (#4106)', async () => {
+  it('refuses a backup, dump or ZIP file cut short, chosen or dropped on Welcome, before a project is made for it (#4106)', async () => {
     const dir = tmp('so-wp-cut-');
     const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
-    const dump = `-- MySQL dump 10.13  Distrib 8.0.36\n\nINSERT INTO \`wp_posts\` VALUES (1,'Welcome to Riverside`;
-    const files = { 'cut.wpress': backup.subarray(0, backup.length - 100), 'cut.sql': dump, 'cut.zip': backup.subarray(0, 5000) };
-    const looks = {
-      'cut.wpress':
-        '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
-      'cut.sql':
-        '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
-      'cut.zip': '“cut.zip” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.'
+    const zipped = join(tmp('so-wp-zip-'), 'export.zip');
+    const holder = tmp('so-wp-export-');
+    writeFileSync(join(holder, 'export.xml'), WXR);
+    await zipDirectory(holder, zipped);
+    const zip = readFileSync(zipped);
+    const AGAIN = 'Download or copy it again, then try again.';
+    const files: Record<string, [Buffer | string, RegExp]> = {
+      'cut.wpress': [
+        backup.subarray(0, backup.length - 100),
+        /^“cut\.wpress” is an All-in-One WP Migration backup that is damaged or incomplete\./
+      ],
+      // Named as a ZIP file, a backup is still told by what it holds.
+      'backup.zip': [backup.subarray(0, 5000), /^“backup\.zip” is an All-in-One WP Migration backup that is damaged or incomplete\./],
+      'cut.sql': [
+        "-- MySQL dump 10.13  Distrib 8.0.36\n\nINSERT INTO `wp_posts` VALUES (1,'Welcome to Riverside",
+        /^“cut\.sql” is a database dump that is damaged or incomplete: it ends before .*INSERT into `wp_posts` on line 3 is finished\./
+      ],
+      'cut.zip': [zip.subarray(0, zip.length - 30), /^“cut\.zip” is a ZIP file that is damaged or incomplete\./]
     };
     const c = new Controller(() => ({}) as never);
-    for (const [name, bytes] of Object.entries(files)) {
+    for (const [name, [bytes, said]] of Object.entries(files)) {
       const file = join(dir, name);
       writeFileSync(file, bytes);
-      const said = looks[name as keyof typeof looks];
-      expect(await c.open(file, { dropped: true }), name).toEqual({ ok: false, message: said });
+      const dropped = await c.open(file, { dropped: true });
+      expect(dropped, name).toEqual({ ok: false, message: expect.stringMatching(said) });
+      expect(dropped.message!.endsWith(` ${AGAIN}`), name).toBe(true);
       answer([file]);
-      expect(await c.chooseWordPress(), name).toEqual({
-        ok: false,
-        message: expect.stringMatching(new RegExp(`^${said.replace(/[.()]/g, '\\$&')} To start from a WordPress site`))
-      });
+      const chosen = await c.chooseWordPress();
+      expect(chosen, name).toEqual({ ok: false, message: expect.stringMatching(said) });
+      expect((chosen as { message: string }).message, name).toContain(` ${AGAIN} To start from a WordPress site`);
     }
     expect(dialog.showOpenDialog).toHaveBeenCalledTimes(Object.keys(files).length);
   });

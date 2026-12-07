@@ -483,6 +483,13 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(await so('removedRecent')).toBeNull();
   });
 
+  it('deletes nothing when the question is dismissed (#4106)', async () => {
+    const dialog = await failedStart();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await calls('discardWordPressStart')).toHaveLength(0);
+  });
+
   it('deletes the project made for a site that couldn’t be read by its opening, once the author confirms it (#4106)', async () => {
     const dialog = await failedStart();
     await dialog.getByRole('button', { name: 'Delete project' }).click();

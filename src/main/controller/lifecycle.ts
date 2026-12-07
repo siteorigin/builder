@@ -601,7 +601,8 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     optionalText(o.attempt) &&
     optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean') &&
-    (o.wordpressStart === undefined || typeof o.wordpressStart === 'boolean')
+    (o.wordpressStart === undefined ||
+      (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
 }
 
@@ -724,9 +725,18 @@ export class ProjectLifecycle {
   /**
    * The project last made from a WordPress site on Welcome (#4106), in a folder this app made for it, while that opening
    * is the one open: the only project discardWordPressStart may move to the Trash, and only while its folder is still
-   * the one made (`folderId`).
+   * the one made (`folderId`), once reading the site it was made from (`source`) has failed (`failed`).
    */
-  private wordpressMade: { opening: string; dir: string; folderId: string } | null = null;
+  private wordpressMade: { opening: string; dir: string; folderId: string; source: string; failed: boolean } | null = null;
+
+  /**
+   * The WordPress site at `source` that the project of `opening` was made from couldn't be read (#4106): only now may
+   * it be deleted again (discardWordPressStart).
+   */
+  wordpressStartFailed(opening: string, source: string): void {
+    const made = this.wordpressMade;
+    if (made && made.opening === opening && made.source === source && this.workspaceKey === opening) made.failed = true;
+  }
 
   /** New projects being made (or unpacked from a ZIP file), each until it is shown or has gone again. */
   private creations = new Map<Promise<unknown>, AbortController>();
@@ -1066,6 +1076,8 @@ export class ProjectLifecycle {
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
     // Set only once this attempt has created the folder itself: only then may it remove the folder on failure.
     let createdDir = false;
+    // That folder's identity as it was made: a folder put in its place before it was claimed is no folder of its making.
+    let madeId: string | null = null;
     // The top-level entries this attempt created, each named just before it is written and only if nothing else had put
     // it there: only these are its own to remove if it stops. Nothing is written before the attempt has claimed the
     // empty folder.
@@ -1105,6 +1117,7 @@ export class ProjectLifecycle {
       try {
         await fs.mkdir(dir);
         createdDir = true;
+        madeId = folderIdentity(dir);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
         // Another app may have made it meanwhile: never write into a folder that is no longer empty.
@@ -1334,7 +1347,8 @@ export class ProjectLifecycle {
       // Made from a WordPress site in a folder of its own making: the one its start may take back if the site can't be
       // read (#4106). A folder the author had made, empty, is never theirs to lose.
       const folderId = opts.wordpressStart && createdDir ? folderIdentity(dir) : null;
-      this.wordpressMade = folderId ? { opening: workspaceKey, dir, folderId } : null;
+      this.wordpressMade =
+        folderId && folderId === madeId ? { opening: workspaceKey, dir, folderId, source: opts.wordpressStart!, failed: false } : null;
       return { ok: true, workspaceKey };
     } catch (e) {
       // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
@@ -4469,29 +4483,55 @@ export class ProjectLifecycle {
    * folder is still that one; anything else is refused, and nothing is deleted.
    */
   async discardWordPressStart(opening: string): Promise<{ ok: boolean; message?: string }> {
-    const gone = { ok: false, message: 'That project is no longer the one open, so nothing was deleted.' };
+    const refused = { ok: false, message: 'That project can’t be deleted from here, so nothing was deleted.' };
     const made = this.wordpressMade;
     const s = this.context.session;
     const still = () =>
-      this.wordpressMade === made && this.workspaceKey === opening && this.context.session === s && !this.closing && !this.handingOver;
-    if (typeof opening !== 'string' || !made || made.opening !== opening || !s || s.readOnly || s.dir !== made.dir || !still()) return gone;
-    // What is still being typed is settled first; keeping editing keeps the project.
+      this.wordpressMade === made &&
+      this.workspaceKey === opening &&
+      this.context.session === s &&
+      !s?.readOnly &&
+      !this.closing &&
+      !this.handingOver &&
+      !this.context.quitting;
+    if (typeof opening !== 'string' || !made?.failed || made.opening !== opening || !s || s.dir !== made.dir || !still()) return refused;
+    // What is still being typed is settled first; keeping editing keeps the project. Another app taking it over
+    // meanwhile makes it read-only, and it is then that app's.
     if (!(await this.mayLeave())) return { ok: false };
-    if (!still()) return gone;
+    if (!still()) return refused;
     this.wordpressMade = null;
     await this.close();
-    // Whatever is at its path now is moved only if it is still the folder made for the project.
-    if (folderIdentity(made.dir) !== made.folderId)
-      return {
-        ok: false,
-        message: `The project was closed, but its folder (${made.dir}) was not the one made for it any more, so it was left where it is.`
-      };
+    // Moved aside in one step first, then checked: whatever is at its path, it is the folder made for the project, and no
+    // other app has opened it since it closed (none holds its lock), or it is put back and left as it is.
+    const staged = join(dirname(made.dir), `.${basename(made.dir)}.deleting-${randomUUID().slice(0, 8)}`);
+    const why = (e: unknown) => (e as Error)?.message || String(e);
     try {
-      await shell.trashItem(made.dir);
+      await fs.rename(made.dir, staged);
     } catch (e) {
       return {
         ok: false,
-        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${(e as Error).message || String(e)} It is still in ${made.dir}.`
+        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${made.dir}.`
+      };
+    }
+    const putBack = () =>
+      fs.rename(staged, made.dir).then(
+        () => made.dir,
+        () => staged
+      );
+    if (folderIdentity(staged) !== made.folderId || existsSync(join(staged, LOCAL_DIR, 'lock.json'))) {
+      const at = await putBack();
+      return {
+        ok: false,
+        message: `The project was closed, but the folder in ${at} is not only the one made for it any more, so it was left as it is.`
+      };
+    }
+    try {
+      await shell.trashItem(staged);
+    } catch (e) {
+      const at = await putBack();
+      return {
+        ok: false,
+        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${at}.`
       };
     }
     // A list that can't be saved doesn't undo the delete: its card then says the folder is missing.

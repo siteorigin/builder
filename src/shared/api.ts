@@ -949,10 +949,10 @@ export interface CreateProjectOptions {
    */
   source?: string;
   /**
-   * Made to start from a WordPress site on Welcome (#3698): when its site then can't be read, the project may be deleted
-   * again (projects.discardWordPressStart, #4106), if this attempt made its folder.
+   * Made to start from the WordPress site at this path on Welcome (#3698): when that site then can't be read, the project
+   * may be deleted again (projects.discardWordPressStart, #4106), if this attempt made its folder.
    */
-  wordpressStart?: boolean;
+  wordpressStart?: string;
 }
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */

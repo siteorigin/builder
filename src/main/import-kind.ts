@@ -23,6 +23,7 @@ import { fileStamp } from './posts-import/files';
 import { openRegularFile } from './regular-file';
 import { isWpressHead, isWpressTail, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
+import { DumpCutShort, readDump } from './posts-import/sql-dump';
 
 export type ImportKind =
   /**
@@ -95,10 +96,12 @@ async function wpressStamp(path: string): Promise<{ stamp: string; whole: boolea
   try {
     if (stat.size < WPRESS_HEADER) return null;
     if (!isWpressHead(await readAt(Buffer.alloc(WPRESS_HEADER), 0))) return null;
+    const before = await handle.stat({ bigint: true });
+    const size = Number(before.size);
+    const tail = size >= 2 * WPRESS_HEADER && isWpressTail(await readAt(Buffer.alloc(WPRESS_HEADER), size - WPRESS_HEADER), size);
+    // Stamped as it was once both were read: one still being written (its size moved meanwhile) isn't whole yet.
     const now = await handle.stat({ bigint: true });
-    const size = Number(now.size);
-    const whole = size >= 2 * WPRESS_HEADER && isWpressTail(await readAt(Buffer.alloc(WPRESS_HEADER), size - WPRESS_HEADER), size);
-    return { stamp: archiveStamp(now), whole };
+    return { stamp: archiveStamp(now), whole: tail && now.size === before.size };
   } finally {
     await handle.close();
   }
@@ -134,77 +137,53 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   if (wpress && !wpress.whole)
     return {
       kind: 'other',
-      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.`,
+      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete.`,
+      instead: 'Download or copy it again, then try again.',
       damaged: true
     };
   if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress.stamp } };
   const bytes = await readHead(path, SNIFF_BYTES);
   if (!bytes.length) return { kind: 'other', looks: `${name} is empty.` };
   const kind = (await binaryKind(path, bytes)) ?? textKind(path, bytes);
-  // A dump that plainly stops partway through a statement is refused here, before a project is made for it (#4106). A
-  // gzipped one's end can't be told without unpacking all of it, and one in UTF-16 isn't looked at byte by byte: their
-  // reads say what is wrong with them.
-  const utf16 = startsWith(bytes, 0xff, 0xfe) || startsWith(bytes, 0xfe, 0xff);
-  if (kind.kind === 'wordpress' && kind.dump && !startsWith(bytes, 0x1f, 0x8b) && !utf16 && !(await dumpEndsAt(path)))
-    return {
-      kind: 'other',
-      looks: `${name} is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.`,
-      damaged: true
-    };
+  // A dump small enough to read whole here that ends partway is refused before a project is made for it (#4106): read
+  // as its import reads it, so a dump that import takes is never refused. A larger one's read says what is wrong with it.
+  if (kind.kind === 'wordpress' && kind.dump) {
+    const cut = await dumpCutShort(path);
+    if (cut)
+      return {
+        kind: 'other',
+        looks: `${name} is a database dump that is damaged or incomplete: ${cut}`,
+        instead: 'Download or copy it again, then try again.',
+        damaged: true
+      };
+  }
   return kind;
 }
 
-/** Whether the dump at `path` ends as a whole one does (dumpEndsWhole), by its last DUMP_TAIL bytes alone. */
-async function dumpEndsAt(path: string): Promise<boolean> {
+/** The most of a dump read whole as it is looked at: larger ones are read whole only by their import, with its progress. */
+const DUMP_CHECKED = 32 * 1024 * 1024;
+/** The longest a dump is read for as it is looked at: one that takes longer (unpacking to a great deal) is left to its import. */
+const DUMP_CHECK_MS = 3000;
+
+/**
+ * Why the dump at `path` (gzipped or not) is cut short, when it is no larger than DUMP_CHECKED and its reader finds it
+ * ends partway (inside a statement or a comment, or partway through its compressed data); null otherwise, whatever
+ * else the reader finds, which its import says. Nothing of it is kept: no table is asked for, so no row is decoded.
+ */
+async function dumpCutShort(path: string): Promise<string | null> {
   const { handle, stat } = await openRegularFile(path);
   try {
-    const size = Number(stat.size);
-    const buf = Buffer.alloc(Math.min(DUMP_TAIL, size));
-    const from = size - buf.length;
-    let read = 0;
-    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, from + read)).bytesRead;
-    return dumpEndsWhole(buf.subarray(0, read), from === 0);
+    if (stat.size > DUMP_CHECKED) return null;
+    await readDump(handle.createReadStream({ start: 0, autoClose: false }), {
+      tables: {},
+      onRow: () => undefined,
+      signal: AbortSignal.timeout(DUMP_CHECK_MS)
+    });
+    return null;
+  } catch (e) {
+    return e instanceof DumpCutShort ? e.message : null;
   } finally {
     await handle.close();
-  }
-}
-
-/**
- * How much of a dump's end is read to tell whether it stops partway through a statement: more than the longest line
- * mysqldump writes by default (an INSERT of many rows, up to its 1 MB `net_buffer_length`), so its start is seen.
- */
-const DUMP_TAIL = 2 * 1024 * 1024;
-
-/**
- * Whether a MySQL dump's last bytes (`tail`, all of it when `whole`) end where a statement or a comment does, as a whole
- * dump's do: false only when they plainly stop partway through a statement, as a dump cut short almost always does (in
- * a row of its INSERT, on a letter, a digit, a quote, a comma or a bracket). Anything that can't be told from its end
- * alone (a DELIMITER of its own, a comment whose start wasn't read, any other last character) is taken as whole: the
- * dump's reader reads it all, and says what is wrong with it.
- */
-export function dumpEndsWhole(tail: Buffer, whole: boolean): boolean {
-  // Only the ASCII of SQL's punctuation and comments is looked at: whatever else a byte is, it is one character here.
-  let text = tail.toString('latin1');
-  // A statement may end in a delimiter of the dump's own choosing (a stored routine's), which isn't followed here.
-  if (/\bDELIMITER\b/i.test(text)) return true;
-  for (;;) {
-    text = text.replace(/\s+$/, '');
-    if (!text) return true;
-    const nl = text.lastIndexOf('\n');
-    const line = text.slice(nl + 1).trim();
-    // A last line whose start wasn't read may be a comment that began before it: longer than any line mysqldump writes.
-    if (nl < 0 && !whole) return true;
-    // A comment to the end of its line, on a line of its own (mysqldump's "-- Dump completed"), or after a statement's end.
-    if (/^(?:--(?:\s|$)|#)/.test(line)) {
-      text = text.slice(0, Math.max(0, nl));
-      continue;
-    }
-    if (/;[ \t]*(?:--(?:[ \t]|$)|#)/.test(line)) return true;
-    // A comment closed at the end (MySQL's never nest): what is before it is whatever ends the dump, and it isn't told
-    // apart here from a statement cut just after one.
-    if (text.endsWith('*/')) return true;
-    // Cut partway through a row, a value or a statement's words. A byte past ASCII is a character of a value's text.
-    return !/[\p{L}\p{N}'"`,(\\\x80-\xff]$/u.test(text);
   }
 }
 
@@ -332,7 +311,12 @@ async function zipKind(path: string): Promise<ImportKind> {
     // The system's own reasons (gone, not allowed) are said as for any file; a ZIP file that can't be listed is one.
     if (!(e instanceof ZipError)) throw e;
     if (/damaged or incomplete/.test(e.message))
-      return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.`, damaged: true };
+      return {
+        kind: 'other',
+        looks: `${name} is a ZIP file that is damaged or incomplete.`,
+        instead: 'Download or copy it again, then try again.',
+        damaged: true
+      };
     // Too many files, or split into parts: the reader's own words, of this file.
     return { kind: 'other', looks: e.message.replace(/^That ZIP file/, name), instead: ZIP_TAKES };
   }

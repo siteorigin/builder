@@ -249,6 +249,7 @@ describe('identifyImport (#3695)', () => {
     expect(await identifyImport(write('broken.zip', Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(40)])))).toEqual({
       kind: 'other',
       looks: '“broken.zip” is a ZIP file that is damaged or incomplete.',
+      instead: 'Download or copy it again, then try again.',
       damaged: true
     });
     // An archive listed by its ZIP64 end record is whole, though not one a project opens from: what it holds is named.
@@ -478,10 +479,13 @@ describe('identifyImport (#3695)', () => {
     const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
     expect(await identifyImport(write('riverside-20240101-120000-abc123.wpress', backup))).toEqual(WPRESS);
     expect(await identifyImport(write('site-backup.bin', backup))).toEqual(WPRESS);
+    // An older backup's end-of-file block, all NULs, closes it as well.
+    expect(await identifyImport(write('older.wpress', wpress(siteFiles({}), { version: 'v1' })))).toEqual(WPRESS);
     // Cut short, it is refused here, before a project is made for it (#4106): it doesn't end in its end-of-file block.
     const DAMAGED = {
       kind: 'other',
-      looks: '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
+      looks: '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete.',
+      instead: 'Download or copy it again, then try again.',
       damaged: true
     };
     expect(await identifyImport(write('cut.wpress', backup.subarray(0, 5000)))).toEqual(DAMAGED);
@@ -670,22 +674,35 @@ describe('identifyImport (#3695)', () => {
     // Its tables come long after its start: only that is read, gzipped or not.
     const long = `${dump}${`INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','${'v'.repeat(1000)}');\n`.repeat(2000)}`;
     expect(await identifyImport(write('site.gz', gzipSync(long)))).toEqual({ kind: 'wordpress', dump: true });
-    // Cut off partway, as a download that stopped leaves it: its start still says what it is, and the reader says the rest.
-    expect(await identifyImport(write('cut.sql.gz', gzipSync(long).subarray(0, 4000)))).toEqual({ kind: 'wordpress', dump: true });
-    // Not gzipped, one that stops partway through a statement is refused before a project is made for it (#4106).
-    const CUT = {
+    // One that ends partway, gzipped or not, is refused before a project is made for it, in its reader's words (#4106).
+    const cut = (name: string, why: string | RegExp) => ({
       kind: 'other',
-      looks:
-        '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
+      looks: expect.stringMatching(
+        new RegExp(
+          `^“${name.replace(/\./g, '\\.')}” is a database dump that is damaged or incomplete: ${typeof why === 'string' ? why : why.source}$`
+        )
+      ),
+      instead: 'Download or copy it again, then try again.',
       damaged: true
-    };
-    expect(await identifyImport(write('cut.sql', long.slice(0, 600_000)))).toEqual(CUT);
-    expect(await identifyImport(write('cut.sql', long.slice(0, long.length - 3)))).toEqual(CUT);
-    expect(await identifyImport(write('cut.sql', `${dump}INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k',\n`))).toEqual(CUT);
-    // Inside a comment that is never closed, after a comment's start.
-    expect(await identifyImport(write('cut.sql', `${long}/*!40101 SET CHARACTER_SET_CLIENT=@OLD`))).toEqual(CUT);
+    });
+    const midRow = /it ends before the INSERT into `wp_commentmeta` on line \d+ is finished\./;
+    expect(await identifyImport(write('cut.sql', long.slice(0, 600_000)))).toEqual(cut('cut.sql', midRow));
+    expect(await identifyImport(write('cut.sql', long.slice(0, long.length - 3)))).toEqual(cut('cut.sql', midRow));
+    // Cut inside a value that holds what ends a statement, or what starts a comment.
+    expect(await identifyImport(write('cut.sql', `${dump}INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','Paragraph;`))).toEqual(
+      cut('cut.sql', midRow)
+    );
+    expect(await identifyImport(write('cut.sql', `${dump}INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','headline; # Word`))).toEqual(
+      cut('cut.sql', midRow)
+    );
+    expect(await identifyImport(write('cut.sql', `${long}/*!40101 SET NAMES utf8mb4;`))).toEqual(
+      cut('cut.sql', /it ends inside a comment that is never closed \(line \d+\)\./)
+    );
+    expect(await identifyImport(write('cut.sql.gz', gzipSync(long).subarray(0, 4000)))).toEqual(
+      cut('cut.sql.gz', /its compressed data is cut off or damaged, after [\d,]+ bytes of the dump\./)
+    );
     // Whole, however it ends: after a statement, its tool's last comments, a comment after its last statement, a
-    // closed comment, or a DELIMITER of its own, which isn't followed here.
+    // closed comment, or a DELIMITER of its own.
     const completed = `${long}/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;\n\n-- Dump completed on 2024-01-01 12:00:00\n`;
     for (const whole of [
       long,
@@ -693,16 +710,21 @@ describe('identifyImport (#3695)', () => {
       completed.replace(/\n/g, '\r\n'),
       `${long.trimEnd()}  -- the last row\n\n`,
       `${long}# done\n/* closed */\n`,
-      `${long}DELIMITER ;;\nCREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN END ;;\nDELIMITER ;\n`,
-      `${dump}/* a comment opened before the end was read${' x'.repeat(1_100_000)} */\n`,
-      // A closed comment that quotes a comment's start (comments never nest), and one to its line's end that began before
-      // the end that is read.
+      `${long}/* exported */ # done`,
+      `${long}/*!40101 SET NAMES utf8mb4 */ -- done`.replace(/\n/g, '\r\n'),
+      `${long.trimEnd()} --\vcompleted`,
+      `${long}# ${' '.repeat(40_000)}x`,
       `${long}/* see /* above */\n`,
       `${long}# ${'x'.repeat(2_200_000)}\n`,
-      // A delimiter of its own, chosen before the end that is read.
-      `DELIMITER $$\n${long}${long}CREATE PROCEDURE p() BEGIN END$$\n`
+      `${long}DELIMITER ;;\nCREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN END ;;\nDELIMITER ;\n`,
+      `${dump}DELIMITER !!END\n${'# comment\n'.repeat(250_000)}SET @a=1!!END\n`
     ])
-      expect(await identifyImport(write('whole.sql', whole))).toEqual({ kind: 'wordpress', dump: true });
+      expect(await identifyImport(write('whole.sql', whole)), whole.slice(-40)).toEqual({ kind: 'wordpress', dump: true });
+    // One too large to read as it is looked at is left to its import, which reads it with its progress shown.
+    const large = Buffer.alloc(33 * 1024 * 1024, ' ');
+    large.write(dump, 0);
+    large.write('INSERT INTO `wp_commentmeta` VALUES (1,', large.length - 40);
+    expect(await identifyImport(write('large.sql', large))).toEqual({ kind: 'wordpress', dump: true });
     // Any other file gzipped is extracted first, whatever it unpacks to.
     expect(await identifyImport(write('notes.gz', gzipSync('Some notes.\n')))).toEqual({
       kind: 'other',

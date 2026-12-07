@@ -2,7 +2,7 @@
  * Delete project, offered when a project just made from a WordPress site can't read that site (#4106): it closes the
  * project and moves its folder to the Trash, but only the folder this app made for that start, while it is the one open.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -158,44 +158,67 @@ function setup() {
   return { c, parent, dir: join(parent, 'meadow-studio'), sent };
 }
 
+/** Where the WordPress site each project starts from would be: never there, so reading it fails. */
+const site = (parent: string) => join(parent, 'gone.daf');
+
 const opts = (parent: string, wordpressStart = true) => ({
   name: 'Meadow Studio',
   parentDir: parent,
   starter: 'business' as const,
   sampleImages: false,
-  ...(wordpressStart ? { wordpressStart } : {})
+  ...(wordpressStart ? { wordpressStart: site(parent) } : {})
 });
+
+const REFUSED = { ok: false, message: 'That project can’t be deleted from here, so nothing was deleted.' };
+
+/** The editor reads the site a project was made from for its review, as it does once the project opens. */
+async function readSite(c: InstanceType<typeof Controller>, opening: string, path: string) {
+  const r = await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path });
+  expect(r.ok).toBe(false);
+}
+
+/** A project made from a WordPress site that then couldn't be read. */
+async function failedStart() {
+  const t = setup();
+  const made = await t.c.create(opts(t.parent));
+  expect(made.ok).toBe(true);
+  await readSite(t.c, made.workspaceKey!, site(t.parent));
+  return { ...t, opening: made.workspaceKey! };
+}
+
+const staged = (parent: string) => readdirSync(parent).filter((n) => n.includes('.deleting-'));
 
 describe('Delete project after a WordPress start that can’t be read (#4106)', () => {
   it('closes the project, moves the folder it made to the Trash and takes it off Recent projects', async () => {
-    const { c, parent, dir, sent } = setup();
-    const made = await c.create(opts(parent));
-    expect(made.ok).toBe(true);
+    const { c, parent, dir, sent, opening } = await failedStart();
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
-    expect(await c.discardWordPressStart(made.workspaceKey!)).toEqual({ ok: true });
-    expect(trash.items).toEqual([dir]);
+    expect(await c.discardWordPressStart(opening)).toEqual({ ok: true });
+    expect(trash.items).toHaveLength(1);
+    expect(trash.items[0]).toMatch(/[/\\]\.meadow-studio\.deleting-[0-9a-f]{8}$/);
     expect(existsSync(dir)).toBe(false);
+    expect(staged(parent)).toEqual([]);
     expect(settings.removed).toEqual([dir]);
     expect(sent).toContain('project:closed');
     // Asked again, there is nothing of it left to delete.
-    expect((await c.discardWordPressStart(made.workspaceKey!)).ok).toBe(false);
+    expect(await c.discardWordPressStart(opening)).toEqual(REFUSED);
   });
 
-  it('deletes nothing for a project not made from a WordPress site, or another opening', async () => {
+  it('deletes nothing before its site has failed to be read, nor for another site’s read, another project or opening', async () => {
     const { c, parent, dir } = setup();
-    const made = await c.create(opts(parent, false));
-    expect(made.ok).toBe(true);
-    expect(await c.discardWordPressStart(made.workspaceKey!)).toEqual({
-      ok: false,
-      message: 'That project is no longer the one open, so nothing was deleted.'
-    });
-    const other = setup();
-    const start = await other.c.create(opts(other.parent));
-    expect((await other.c.discardWordPressStart(`${start.workspaceKey}-not`)).ok).toBe(false);
-    expect((await other.c.discardWordPressStart(made.workspaceKey!)).ok).toBe(false);
+    const made = await c.create(opts(parent));
+    expect(await c.discardWordPressStart(made.workspaceKey!)).toEqual(REFUSED);
+    // Another file's read failing is not the start's.
+    await readSite(c, made.workspaceKey!, join(parent, 'other.daf'));
+    expect(await c.discardWordPressStart(made.workspaceKey!)).toEqual(REFUSED);
+    const plain = setup();
+    const notWordPress = await plain.c.create(opts(plain.parent, false));
+    await readSite(plain.c, notWordPress.workspaceKey!, site(plain.parent));
+    expect(await plain.c.discardWordPressStart(notWordPress.workspaceKey!)).toEqual(REFUSED);
+    const other = await failedStart();
+    expect(await other.c.discardWordPressStart(`${other.opening}-not`)).toEqual(REFUSED);
+    expect(await other.c.discardWordPressStart(made.workspaceKey!)).toEqual(REFUSED);
     expect(trash.items).toEqual([]);
-    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
-    expect(existsSync(join(other.dir, 'siteorigin.project.json'))).toBe(true);
+    for (const d of [dir, plain.dir, other.dir]) expect(existsSync(join(d, 'siteorigin.project.json'))).toBe(true);
   });
 
   it('never deletes a folder the author made, empty, for the project', async () => {
@@ -203,38 +226,57 @@ describe('Delete project after a WordPress start that can’t be read (#4106)', 
     mkdirSync(dir);
     const made = await c.create(opts(parent));
     expect(made.ok).toBe(true);
-    expect((await c.discardWordPressStart(made.workspaceKey!)).ok).toBe(false);
+    await readSite(c, made.workspaceKey!, site(parent));
+    expect(await c.discardWordPressStart(made.workspaceKey!)).toEqual(REFUSED);
     expect(trash.items).toEqual([]);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
   });
 
-  it('leaves a folder put in its place while it closed, and says where it is when the Trash refuses', async () => {
-    const { c, parent, dir } = setup();
-    const made = await c.create(opts(parent));
+  it('keeps the project when the author keeps editing', async () => {
+    const { c, dir, opening } = await failedStart();
+    const lifecycle = partOf<{ mayLeave: () => Promise<boolean> }>(c, 'lifecycle');
+    lifecycle.mayLeave = async () => false;
+    expect(await c.discardWordPressStart(opening)).toEqual({ ok: false });
+    expect(trash.items).toEqual([]);
+    expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+  });
+
+  it('puts the folder back and says where it is when the Trash refuses', async () => {
+    const { c, parent, dir, opening } = await failedStart();
     trash.fails = new Error('The Trash is not available.');
-    const r = await c.discardWordPressStart(made.workspaceKey!);
-    expect(r).toEqual({
+    expect(await c.discardWordPressStart(opening)).toEqual({
       ok: false,
       message: `The project was closed, but its folder couldn’t be moved to the Trash: The Trash is not available. It is still in ${dir}.`
     });
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
+    expect(staged(parent)).toEqual([]);
     expect(settings.removed).toEqual([]);
-    // Another folder at the same path once the project has closed is not the one made for it.
-    trash.fails = null;
-    const again = setup();
-    const start = await again.c.create(opts(again.parent));
-    const lifecycle = partOf<{ close: () => Promise<void> }>(again.c, 'lifecycle');
-    const real = lifecycle.close.bind(lifecycle);
-    lifecycle.close = async () => {
-      lifecycle.close = real;
-      await real();
-      renameSync(again.dir, `${again.dir}-moved`);
-      mkdirSync(again.dir);
-    };
-    const swapped = await again.c.discardWordPressStart(start.workspaceKey!);
-    expect(swapped.ok).toBe(false);
-    expect(swapped.message).toMatch(/was not the one made for it any more/);
-    expect(trash.items).toEqual([]);
-    expect(existsSync(again.dir)).toBe(true);
+  });
+
+  it('leaves a folder put in its place, or opened by another app, once the project has closed', async () => {
+    for (const change of ['swapped', 'locked'] as const) {
+      const { c, parent, dir, opening } = await failedStart();
+      const lifecycle = partOf<{ close: () => Promise<void> }>(c, 'lifecycle');
+      const real = lifecycle.close.bind(lifecycle);
+      lifecycle.close = async () => {
+        lifecycle.close = real;
+        await real();
+        if (change === 'swapped') {
+          renameSync(dir, `${dir}-moved`);
+          mkdirSync(dir);
+        } else {
+          mkdirSync(join(dir, '.siteorigin'), { recursive: true });
+          writeFileSync(join(dir, '.siteorigin', 'lock.json'), '{}');
+        }
+      };
+      const r = await c.discardWordPressStart(opening);
+      expect(r, change).toEqual({
+        ok: false,
+        message: `The project was closed, but the folder in ${dir} is not only the one made for it any more, so it was left as it is.`
+      });
+      expect(trash.items, change).toEqual([]);
+      expect(existsSync(dir), change).toBe(true);
+      expect(staged(parent), change).toEqual([]);
+    }
   });
 });
