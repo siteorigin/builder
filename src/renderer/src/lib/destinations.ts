@@ -89,7 +89,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // A page behind a newer version of it in another language: its Translation review, with the versions to check.
   if (d.code === TRANSLATION_REVIEW_CODE && d.owner?.kind === 'page' && Object.hasOwn(state.pages, d.owner.id))
     return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
-  // An image with no description, a button with no link, a link to a draft: the field that holds it, in the Inspector.
+  // An image with no description or no picture, a button with no link, a link to a draft: the field that holds it, in
+  // the Inspector.
   const field = fieldDestination(state, d);
   if (field) return field;
   // A verification code the website cannot use is corrected in Search engine verification.
@@ -107,9 +108,9 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const at = requiredSite(d.site, d.owner as OwnerRef, d.nodeId);
     return at ? { kind: 'prop', owner: d.owner as OwnerRef, nodeId: d.nodeId, ...at } : null;
   }
-  // A link to a draft, or an image with no picture, in a collection's layout or a published entry's text: the layout
-  // (on the entry whose page shows the link), the index, or the entry in the writer. On a page or a shared part, the
-  // row shows the element itself.
+  // A link to a draft, or an image with no picture, that no field of a placement holds, in a collection's layout or a
+  // published entry's text: the layout (on the entry whose page shows the link), the index, or the entry in the writer.
+  // On a page or a shared part, the row shows the element itself.
   if ((d.code === 'LINK_TO_DRAFT' || d.code === 'IMAGE_UNFILLED') && d.owner) {
     const { kind, id } = d.owner;
     if (kind === 'entry') return d.code === 'LINK_TO_DRAFT' ? entryTextDestination(state, id) : null;
@@ -150,9 +151,12 @@ export function entryTextDestination(state: ProjectState, entryId: string): Edit
 }
 
 /** The findings whose diagnostic names the content field that holds what it is about (Diagnostic.at). */
-const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', HEADER_NOTICE_EXPIRED, LOCAL_URL_CODE]);
+const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', 'IMAGE_UNFILLED', HEADER_NOTICE_EXPIRED, LOCAL_URL_CODE]);
 
-/** The content field a finding names (Diagnostic.at), on its element as it is now; an image's at its description. */
+/**
+ * The content field a finding names (Diagnostic.at), on its element as it is now: an image with no description at its
+ * description, one with no picture at its picker.
+ */
 function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {
   if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner) return null;
   // A code component's local address may be in a project component's design, which Component Studio opens.

@@ -3840,8 +3840,9 @@ export function unfilledImages(state: ProjectState, tree: NodeTree): UnfilledIma
           : undefined;
       const list = scope.list && def ? def.properties[scope.list] : undefined;
       const title = list?.type === 'list' && list.titleField ? scope.item?.[list.titleField] : undefined;
-      // The field a placement fills it from, when it is the tree's own placement's.
-      const f = scope.instance ? placementField(n.image, scope) : null;
+      // The field a placement fills it from, when it is the tree's own placement's: not a row a collection or the
+      // pages fill, which the Inspector shows as the list's connection rather than an item to open.
+      const f = scope.instance && !fromRow(n.image, scope) ? placementField(n.image, scope) : null;
       const field = f && fieldSchema(state, tree, reportId, f)?.type === 'image' ? f : null;
       // Told apart by the placements, the design's node and the items it is shown for, those of a list around the
       // design it is in (a card placed in each item) included.

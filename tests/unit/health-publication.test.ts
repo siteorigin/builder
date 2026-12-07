@@ -13,7 +13,7 @@ import { blocksSaving, diagnosticKey, stopsExportOnly, validateState, type Diagn
 import { isSampleFinding } from '@pipeline/sample-content';
 import { describeDraftLink, publicationPlan, unfilledImages } from '@generator/checks';
 import { draftLinksStop } from '../../src/main/export';
-import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
+import { destinationForDiagnostic, diagnosticTarget } from '../../src/renderer/src/lib/destinations';
 import { healthNotes } from '@shared/export-summary';
 import { sampleContactMatches } from '@shared/find-content';
 import { healthDiagnostics, sampleDiagnostics, sampleGroups, sampleKindOf } from '../../src/renderer/src/lib/sample-review';
@@ -260,6 +260,112 @@ describe('images the published website shows as empty placeholder boxes', () => 
     );
     expect(new Set(found.map((d) => d.site)).size).toBe(3);
     void P;
+  });
+});
+
+describe('where an image with no picture is chosen from (#4112)', () => {
+  const unfilled = (s: ProjectState, nodeId: string) => of(s, 'IMAGE_UNFILLED').filter((d) => d.nodeId === nodeId);
+
+  it('is the section’s image field, its picker focused', () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    const home: OwnerRef = { kind: 'page', id: empty.site.homePageId };
+    const placed = Object.values(empty.pages[home.id].nodes).find(
+      (n) => n.kind === 'instance' && empty.components[n.definitionId]?.componentId === 'hero.split'
+    )!;
+    const [hero] = unfilled(empty, placed.id);
+    expect(destinationForDiagnostic(empty, hero)).toEqual({ kind: 'prop', owner: home, nodeId: placed.id, prop: 'image' });
+  });
+
+  it('is a design section’s image field', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, {
+      type: 'node.insert',
+      newNodeId: 'n_hero',
+      owner: home,
+      parentId: null,
+      definitionId: projectDesign(s, SPLIT_HERO).id
+    });
+    const [hero] = unfilled(t, 'n_hero');
+    expect(destinationForDiagnostic(t, hero)).toEqual({ kind: 'prop', owner: home, nodeId: 'n_hero', prop: 'image' });
+  });
+
+  it('is each gallery item’s own image field', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const rows = ['it_dock', 'it_pier'].map((id, i) => ({ id, image: { assetId: null, alt: '' }, caption: `Photo ${i + 1}` }));
+    const t = run(
+      s,
+      { type: 'node.insert', newNodeId: 'n_gallery', owner: home, parentId: null, componentId: 'media.gallery' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_gallery', prop: 'images', value: rows }
+    );
+    expect(unfilled(t, 'n_gallery').map((d) => destinationForDiagnostic(t, d))).toEqual(
+      rows.map((r) => ({ kind: 'prop', owner: home, nodeId: 'n_gallery', prop: 'images', itemId: r.id, field: 'image' }))
+    );
+  });
+
+  /** A Team whose people each show their portrait, picture or not. */
+  const SHOWN: DesignSpec = {
+    ...TEAM,
+    componentId: 'project.team-shown',
+    name: 'Team shown',
+    build: (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.repeat('members', 'people', [
+          b.el('member', 'div', { name: 'Person' }, [
+            b.image('portrait', item('portrait'), { name: 'Portrait' }),
+            b.text('name', 'h3', item('name'), { name: 'Name' })
+          ])
+        ])
+      ])
+  };
+
+  it('is each item’s field of a design that repeats a list', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id });
+    const people = (t.pages[home.id].nodes.n_team as InstanceNode).props.people as Array<{ id: string }>;
+    expect(people).toHaveLength(3);
+    expect(unfilled(t, 'n_team').map((d) => destinationForDiagnostic(t, d))).toEqual(
+      people.map((p) => ({ kind: 'prop', owner: home, nodeId: 'n_team', prop: 'people', itemId: p.id, field: 'portrait' }))
+    );
+  });
+
+  it('is the section itself for a list a collection fills, whose rows are its entries', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(
+      s,
+      { type: 'collection.create', collectionId: 'staff' },
+      { type: 'entry.create', collectionId: 'staff', entryId: 'en_ines', title: 'Ines Moreau', publishedAt: '2026-01-12', draft: false },
+      { type: 'node.insert', newNodeId: 'n_team', owner: home, parentId: null, definitionId: projectDesign(s, SHOWN).id },
+      {
+        type: 'instance.setListSource',
+        owner: home,
+        nodeId: 'n_team',
+        prop: 'people',
+        source: { query: { collectionId: 'staff' }, fields: { name: 'title' } }
+      }
+    );
+    // The entry's row shows the portrait's empty default, and the Inspector shows the connection, not that row.
+    const found = unfilled(t, 'n_team');
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('for “Ines Moreau”');
+    expect(found[0].site!.split(/[|/]/)).toContain('en_ines');
+    expect(found[0].at).toBeUndefined();
+    expect(destinationForDiagnostic(t, found[0])).toBeNull();
+    expect(diagnosticTarget(t, found[0])).toEqual({ owner: home, instancePath: [], nodeId: 'n_team' });
+  });
+
+  it('is the element itself for a plain Image element, which has no field to fill', () => {
+    const s = createStarterState('blank', 'Studio', true);
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const t = run(s, { type: 'node.insert', newNodeId: 'n_photo', owner: home, parentId: null, primitive: 'image' });
+    const [photo] = unfilled(t, 'n_photo');
+    expect(photo).toBeDefined();
+    expect(photo.at).toBeUndefined();
+    expect(destinationForDiagnostic(t, photo)).toBeNull();
+    expect(diagnosticTarget(t, photo)).toEqual({ owner: home, instancePath: [], nodeId: 'n_photo' });
   });
 });
 
