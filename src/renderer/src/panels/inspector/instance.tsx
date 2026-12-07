@@ -476,8 +476,10 @@ export function InstanceInspector({
     );
   const styledImage = styledPicture && !styledList ? { ...styledPicture, box: styledRef! } : (styledPicture ?? undefined);
   // Per part, so the heading and the Part menu show changes on every part, not only the one being edited.
-  const partChanges = partChangeCounts(Object.keys(def.parts), node.overrides);
+  const partChanges = partChangeCounts(['root', ...Object.keys(def.parts).filter((p) => p !== 'root')], node.overrides);
   const overrides = Object.values(partChanges).reduce((a, b) => a + b, 0);
+  // A managed placement's Style section edits the root alone, so its heading counts the root alone.
+  const rootOverrides = partChanges.root ?? 0;
   const selectPart = (p: string) => selectAndFocus({ owner, instancePath: [node.id], nodeId: def.parts[p].nodeId, partId: p });
   const editEverywhere = () => setState({ modal: { kind: 'edit-definition', ref: selection } });
   const makeUnique = () => setState({ modal: { kind: 'make-unique', owner, nodeId: node.id, definitionId: def.id } });
@@ -1154,7 +1156,13 @@ export function InstanceInspector({
         </Section>
       )}
       {def.kind === 'managed' && (
-        <Section title="Style" id="style" defaultOpen={false} level={LEVEL} scope={overrides ? `${whole} · ${changes(overrides)}` : whole}>
+        <Section
+          title="Style"
+          id="style"
+          defaultOpen={false}
+          level={LEVEL}
+          scope={rootOverrides ? `${whole} · ${changes(rootOverrides)}` : whole}
+        >
           {rootCode && <CodeImportantNote name={rootCode.name} props={codeImportantProps(rootCode)} />}
           {partIds.length > 0 && (
             <div className="insp-parts" role="group" aria-label="Style one part instead">
