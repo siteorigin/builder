@@ -40,6 +40,8 @@ export interface Network {
   /** How long a hop may take to send its headers, and may stay silent: HEADERS_MS and IDLE_MS when unsaid. */
   headersMs?: number;
   idleMs?: number;
+  /** How long this network's NAT64 translator is waited for: PROBE_MS when unsaid. */
+  probeMs?: number;
 }
 
 const MAX_REDIRECTS = 5;
@@ -110,7 +112,7 @@ function codeOf(e: unknown): Refusal {
 export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFetchCheck } {
   /** This network's translator's answers for NAT64_PROBE, or none when it gives none in time. */
   const probe = async (signal: AbortSignal): Promise<string[]> => {
-    const found = await until(net.lookup(NAT64_PROBE, signal), AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)])).catch(
+    const found = await until(net.lookup(NAT64_PROBE, signal), AbortSignal.any([signal, AbortSignal.timeout(net.probeMs ?? PROBE_MS)])).catch(
       () => [] as Array<{ address: string }>
     );
     signal.throwIfAborted();

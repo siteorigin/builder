@@ -31,6 +31,7 @@ export interface TestNetworkOptions {
   limits?: Partial<Limits>;
   headersMs?: number;
   idleMs?: number;
+  probeMs?: number;
 }
 
 export interface TestNetwork {
@@ -60,6 +61,7 @@ export function testNetwork(opts: TestNetworkOptions = {}): TestNetwork {
     limiter: createLimiter({ ...LIMITS, ...opts.limits }),
     headersMs: opts.headersMs,
     idleMs: opts.idleMs,
+    probeMs: opts.probeMs,
     request: (_url, options) => {
       const host = String(options.host);
       const port = Number(options.port);
