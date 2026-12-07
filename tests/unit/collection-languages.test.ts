@@ -375,12 +375,11 @@ describe('collections and entries linked as translations', () => {
     expect(generateProject(s).get(LAYOUT)).toContain('"/ar/news/open-studio"');
   });
 
-  it('marks each language switcher link with the language it leads to, and a direction where that runs the other way (#4161)', () => {
+  it('marks each language switcher link with the language it leads to and the way it is written (#4161)', () => {
     const { s } = linked();
     const sw = languageSwitch(s, new Set())!;
-    // From the English page to the Arabic one: right to left against a left-to-right page.
     expect(sw.routes['/blog/open-studio']).toMatchObject([{ lang: 'ar', dir: 'rtl' }]);
-    // From the Arabic page back to English: left to right against a right-to-left page.
+    // Always its own direction, whatever the page it sits on runs.
     expect(sw.routes['/ar/news/open-studio']).toMatchObject([{ lang: 'en', dir: 'ltr' }]);
     expect(sw.homes.ar[0]).toMatchObject({ lang: 'en', dir: 'ltr' });
     expect(sw.homes.en[0]).toMatchObject({ lang: 'ar', dir: 'rtl' });

@@ -1,5 +1,5 @@
 import type { PageDoc, ProjectState } from '@shared/types';
-import { collectionLanguage, directionIn, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, languageDirection, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
@@ -21,8 +21,11 @@ export interface SwitcherLink {
   link: { href: string };
   /** The language the link leads to, so a reader and a crawler know it (Language of Parts, WCAG 3.1.2). */
   lang: string;
-  /** Set only where that language runs the other way from the page the link is on. */
-  dir?: 'ltr' | 'rtl';
+  /**
+   * The way that language is written. Always set: the link's name is in that language and the header it sits in
+   * inherits whatever direction the page, the site's override or a shared header gives, so the name says its own.
+   */
+  dir: 'ltr' | 'rtl';
   sub?: false;
 }
 
@@ -103,24 +106,21 @@ export function languageSwitch(
     ids.set(key, id);
     return id;
   };
-  const link = (key: string, to: { route: string; language: string }, own: string): SwitcherLink => {
-    const dir = directionIn(state.site, to.language);
-    return {
-      id: idFor(key),
-      label: nativeLanguageName(to.language),
-      link: { href: to.route },
-      lang: to.language,
-      ...(dir !== directionIn(state.site, own) ? { dir } : {}),
-      sub: false
-    };
-  };
+  const link = (key: string, to: { route: string; language: string }): SwitcherLink => ({
+    id: idFor(key),
+    label: nativeLanguageName(to.language),
+    link: { href: to.route },
+    lang: to.language,
+    dir: languageDirection(to.language),
+    sub: false
+  });
   /** The links from a page in the language keyed `own`, to `direct` (its versions, by language key) or to Home. */
   const linksFrom = (own: string, direct: ReadonlyMap<string, { route: string; language: string }>) => {
     const out: SwitcherLink[] = [];
     for (const key of languages.keys()) {
       if (key === own) continue;
       const to = direct.get(key) ?? homes.get(key);
-      if (to) out.push(link(key, to, own));
+      if (to) out.push(link(key, to));
     }
     return out;
   };
