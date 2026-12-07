@@ -71,11 +71,13 @@ try {
   assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', ...layouts]);
   assert.deepEqual(await startsWith.locator('optgroup').evaluateAll((g) => g.map((x) => x.label)), ['Foundation layouts']);
   assert.equal(await startsWith.inputValue(), 'foundation/intro');
-  assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction\.$/);
+  // The layout is named for its one section, so the note doesn't name it again, and says the page starts with the title
+  // alone, as the layout leaves its introduction empty (#4053).
+  assert.equal(await form.locator('#pages-add-starter-note').innerText(), 'The page title on its own, ready for the sections you add.');
   await startsWith.selectOption('foundation/services');
-  assert.match(
+  assert.equal(
     await form.locator('#pages-add-starter-note').innerText(),
-    /Page introduction, Services grid, Text section\.$/,
+    'An introduction, a grid of services and a passage of text on a soft background. Starts with Page introduction, Services grid and Text section.',
     'the note names the theme’s sections'
   );
   assert.equal(await navBox.isChecked(), true, 'a top-level page joins the header menu');

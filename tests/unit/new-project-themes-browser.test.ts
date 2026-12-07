@@ -10,6 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme, type ThemePack } from '@catalogue/index';
+import { kitSheetPages, sheetPreviewFile } from '@catalogue/kit-sheets';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://new-project-themes.test';
@@ -30,12 +31,26 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(NewProjectModal, { onClose: () => undefined })));"
 ].join('\n');
 
-/** The preload bridge: what the form asks for on opening, answered; anything else answers nothing. */
+/**
+ * The preload bridge: what the form asks for on opening, answered; anything else answers nothing. The theme
+ * thumbnails asked for are kept in `window.__previews`, by file; with `window.__drawPreviews` set to 'hold' none is
+ * answered, and with it true each is answered
+ * with a picture that names its file, a dark band across a light ground.
+ */
 const BRIDGE = `
   const answers = { 'dialogs.defaultProjectsFolder': '/Users/test/Sites', 'projects.websiteTools': 'local', 'app.info': { dev: false } };
+  window.__previews = [];
+  const picture = (file) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><desc>' + file + '</desc><rect width="320" height="200" fill="#eeeeee"/><rect y="40" width="320" height="80" fill="#222222"/></svg>');
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null))
+    apply: (_, __, args) => {
+      if (path === 'app.packPreview') {
+        window.__previews.push(args[1]);
+        if (window.__drawPreviews === 'hold') return new Promise(() => {});
+        if (window.__drawPreviews) return Promise.resolve(picture(args[1]));
+      }
+      return path === 'on' ? () => undefined : Promise.resolve(answers[path] ?? null);
+    }
   });
   window.builder = any('');
 `;
@@ -131,7 +146,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     await browser?.close();
   }, 60_000);
 
-  async function open(height = 700, themes = six, motion: 'reduce' | 'no-preference' = 'reduce') {
+  async function open(height = 700, themes = six, motion: 'reduce' | 'no-preference' = 'reduce', draw: boolean | 'hold' = false) {
     context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: motion });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -141,7 +156,7 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>window.__drawPreviews = ${JSON.stringify(draw)};${BRIDGE}window.__packs = ${themes};</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -330,5 +345,65 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
   it('keeps the previews whole on a tall window', async () => {
     await open(1000);
     expect((await measure()).art).toBe(300);
+  });
+
+  it('draws a kit’s sections in the style chosen, not only the page around them (#4053)', async () => {
+    await open(700, one, 'reduce', true);
+    const foundation = getTheme('foundation');
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
+    // The thumbnails the kit's sheets show in `variation`, as the pack drew them, in the order they are drawn.
+    const shots = (variation?: string) =>
+      kitSheetPages(foundation, kit).flatMap((p) =>
+        p.sections.map((s) => sheetPreviewFile(foundation.previews?.[s.componentId], s, variation)!)
+      );
+    // What the kit's card draws: the file each of its pictures was answered for, and whether it is still loading.
+    const drawn = () =>
+      page.evaluate<{ files: string[]; loading: boolean }>(`(() => {
+        const art = document.querySelector('.starter-card[aria-labelledby="starter-${kit.id}-name"] .starter-art');
+        const files = [...art.querySelectorAll('.sheet-shot img')].map((i) => decodeURIComponent(i.src).split('<desc>')[1]?.split('</desc>')[0]);
+        return { files, loading: art.hasAttribute('data-loading') };
+      })()`);
+    await expect.poll(drawn).toEqual({ files: shots(), loading: false });
+    // Foundation's own look draws none drawn in a style variation.
+    expect(shots().filter((f) => /^previews\/[a-z0-9-]+_/.test(f))).toEqual([]);
+    for (const v of foundation.styleVariations!) {
+      const want = shots(v.id);
+      // Every one of the sheet's sections has its own thumbnail in the style.
+      expect(
+        want.every((f) => f.startsWith(`previews/${v.id}_`)),
+        JSON.stringify(want)
+      ).toBe(true);
+      await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: v.name, exact: true }).click();
+      await expect.poll(drawn).toEqual({ files: want, loading: false });
+    }
+    // Back to the theme's own look.
+    await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: 'Foundation default', exact: true }).click();
+    await expect.poll(drawn).toEqual({ files: shots(), loading: false });
+  });
+
+  it('stops waiting on a theme’s thumbnails once another theme takes its place (#4053)', async () => {
+    const foundation = getTheme('foundation');
+    const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
+    // The same kit with Home alone: the side sheets Foundation was still drawing go, and nothing stands in for them.
+    const short = {
+      ...foundation,
+      id: 'short',
+      name: 'Short',
+      components: [],
+      baseCss: '',
+      styleVariations: [],
+      siteKits: [{ ...kit, pages: kit.pages.slice(0, 1) }],
+      defaults: { ...foundation.defaults, siteKit: kit.id }
+    };
+    // No thumbnail arrives until Foundation's sheets are gone.
+    await open(700, json([foundation, short]), 'reduce', 'hold');
+    const art = page.locator(`.starter-card[aria-labelledby="starter-${kit.id}-name"] .starter-art`);
+    expect(await art.locator('.sheet.side').count()).toBeGreaterThan(0);
+    await expect.poll(() => art.getAttribute('data-loading')).toBe('');
+    await page.evaluate('window.__drawPreviews = true');
+    await card('Short').click();
+    await expect.poll(() => art.getAttribute('data-theme')).toBe('short');
+    await expect.poll(() => art.locator('.sheet.side').count()).toBe(0);
+    await expect.poll(() => art.getAttribute('data-loading')).toBeNull();
   });
 });
