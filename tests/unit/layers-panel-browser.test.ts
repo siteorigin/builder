@@ -484,7 +484,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
         tree.rootIds.push(id);
       }
       const owner = { kind: 'page', id: window.home };
-      window.store.setState({ snapshot: { ...snapshot, state, revision: 2 }, selection: null, layerSet: { owner, ids: [...tree.rootIds], anchor: first } });
+      window.store.setState({ snapshot: { ...snapshot, state, revision: 2 }, selection: { owner, instancePath: [], nodeId: first }, layerSet: { owner, ids: [...tree.rootIds], anchor: first } });
     })()`);
     const noun = page.locator('.layers-picked-noun');
     await noun.waitFor();
