@@ -26,6 +26,7 @@ import {
   getState,
   inspectorFocusRequest,
   leaveSeoView,
+  ownSince,
   saveLocal,
   setState,
   toast,
@@ -137,7 +138,7 @@ import { contentMode } from './content-mode';
 import { inspectUnlessAi, placedPanel, rightSideKey } from './right-rail';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
-import { partDelete } from './part-delete';
+import { partDelete, sameField, type PartOffer } from './part-delete';
 
 export type { InsertSpec, Primitive } from '@shared/insert-search';
 
@@ -182,18 +183,21 @@ const deleting = new Set<string>();
 
 /**
  * Delete one part of a placed section (#3356): the optional property it shows is emptied, one change and one Undo, and
- * its section is selected, whose fields still offer it, empty. One that can't be deleted says why. `seen`: what a menu
- * offered to delete (partDeletable); a part that has changed since is refused, to be looked at again. `inLayers`: asked
- * for from a Layers menu, which holds the focus until it closes and gives it back to the part's row.
+ * its section is selected, whose fields still offer it, empty. One that can't be deleted says why. `offer`: what a menu
+ * offered to delete (partOffer); a part changed since by anything but the author's own edits is refused, to be looked at
+ * again. Edits of the author's own still on their way go first (briefly): text typed on the canvas, handed back as the
+ * menu took the focus, is saved before the part goes, so one Undo brings it back as typed (#4099). `inLayers`: asked for
+ * from a Layers menu, which holds the focus until it closes and gives it back to the part's row.
  */
-export async function deletePart(ref: ElementRef | null = getState().selection, seen: string | null = null, inLayers = false) {
+export async function deletePart(ref: ElementRef | null = getState().selection, offer: PartOffer | null = null, inLayers = false) {
   const s = getState();
-  let snap = s.snapshot;
-  if (!snap || !ref) return;
-  const opening = snap.workspaceKey;
+  if (!s.snapshot || !ref) return;
+  const opening = s.snapshot.workspaceKey;
   const key = [opening, refKey(ref)].join('\n');
   if (deleting.has(key)) return;
   deleting.add(key);
+  // Taken before this deletion is followed, so it never waits on itself.
+  const earlier = appliesLanded();
   const follow = inLayers || focusInLayers();
   const watch = followChange(opening);
   const here = (k: string | undefined) => k === opening && getState().snapshot?.workspaceKey === opening;
@@ -205,14 +209,27 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
     toast(message, 'error');
   };
   try {
-    for (let tries = 0; ; tries++) {
+    await within(earlier, EARLIER_MS);
+    let snap = getState().snapshot;
+    // Every earlier edit waited for to the end, once: one the project shows already may not have been answered yet.
+    let waited = false;
+    for (let tries = 0; snap && here(snap.workspaceKey); tries++) {
       const found = partDelete({ ...getState(), snapshot: snap }, ref);
       if (!found) return;
       if ('why' in found) return giveUp(found.why);
       const name = refLabel(snap.state, ref);
       const changed = `${name} changed before it could be deleted. Check it, then delete it again.`;
-      if (seen !== null && found.seen !== seen) return giveUp(changed);
-      seen = found.seen;
+      // The same field, changed since it was offered only by the author's own saves (text typed on the canvas, landing as
+      // the menu opened): what they see is what they chose. Anything else is theirs to look at again.
+      if (offer && found.seen !== offer.seen && !(sameField(found.seen, offer.seen) && ownSince(opening, offer.revision, snap.revision))) {
+        if (waited) return giveUp(changed);
+        waited = true;
+        await earlier;
+        snap = getState().snapshot;
+        tries--;
+        continue;
+      }
+      offer = { seen: found.seen, revision: snap.revision };
       // One that has moved on meanwhile (another save on its way) is planned again on the project's own copy.
       if (!done) trackApply(new Promise<ApplyOutcome>((d) => (done = d)));
       const r = await commitOps([found.op], found.label, undefined, snap.revision, { replanStale: true });

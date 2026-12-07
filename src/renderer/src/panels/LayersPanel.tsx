@@ -77,7 +77,7 @@ import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
-import { partDeletable } from '../lib/part-delete';
+import { partOffer } from '../lib/part-delete';
 import {
   askAiAbout,
   asPlanned,
@@ -1338,7 +1338,7 @@ export function LayersPanel() {
     const on = shown.selection;
     if (ref.partId && on?.itemPath?.length && selectionKeysOf(on).bare === refKey(ref)) ref = { ...ref, itemPath: on.itemPath };
     setState({ selection: ref });
-    const partSeen = partDeletable(shown, ref);
+    const partOffered = partOffer(shown, ref);
     const tree = treeFor(st, ref.owner);
     if (!tree) return;
     const node = tree.nodes[ref.instancePath[0] ?? ref.nodeId];
@@ -1573,8 +1573,8 @@ export function LayersPanel() {
         // A part of a placed section goes when it shows an optional property (#3356).
         editable && !fixed
           ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }]
-          : partSeen !== null
-            ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref, partSeen, true) }]
+          : partOffered !== null
+            ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref, partOffered, true) }]
             : []
       ])
     ];

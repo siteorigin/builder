@@ -2595,7 +2595,7 @@ export function provideEditing(apply: ApplyOperations): void {
 }
 
 /** Whether every revision after `from`, up to and including `to`, is one of this window's own saves. */
-function ownSince(opening: string, from: number, to: number): boolean {
+export function ownSince(opening: string, from: number, to: number): boolean {
   const seen = ownRevisions.get(opening);
   if (!seen || to <= from) return false;
   for (let r = from + 1; r <= to; r++) if (!seen.includes(r)) return false;

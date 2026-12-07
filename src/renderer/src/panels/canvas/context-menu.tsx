@@ -23,7 +23,7 @@ import { sameRef } from '@shared/types';
 import { getState, setState } from '../../store';
 import { repeatAsListTarget } from '../../lib/repeat-as-list';
 import { createComponentTarget, refExists, resolveRef, withoutSlot } from '@shared/model';
-import { partDeletable } from '../../lib/part-delete';
+import { partOffer } from '../../lib/part-delete';
 import {
   askAiAbout,
   deletePart,
@@ -132,7 +132,7 @@ export function openCanvasContextMenu(
   const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
   // A live session's viewer or copy editor is offered only what its role can use (#2778).
   const shown = getState();
-  const partSeen = partDeletable(shown, ref);
+  const partOffered = partOffer(shown, ref);
   // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
   // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
   const fromEntry = contentJumpsOffered(shown)
@@ -249,10 +249,10 @@ export function openCanvasContextMenu(
                 : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
             ]
           : // A part of a placed section that shows an optional property (#3356).
-            partSeen !== null
+            partOffered !== null
             ? [
                 { separator: true },
-                { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: live(ref, () => deletePart(ref, partSeen)) }
+                { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: live(ref, () => deletePart(ref, partOffered)) }
               ]
             : [])
       ],

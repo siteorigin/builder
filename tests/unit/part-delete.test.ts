@@ -19,7 +19,9 @@ import { ProjectSession } from '../../src/main/project/session';
  */
 
 let session: ProjectSession;
-const opening = 'opening#parts';
+/** Each test's own opening of its project: what this window saved in one never counts as its own in the next. */
+let opening = 'opening#parts';
+let openings = 0;
 const bridge = {
   project: {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
@@ -50,14 +52,20 @@ interface EditorState {
   toasts: Array<{ text: string; kind: string; action?: unknown }>;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+  commitDraft: <T>(base: ProjectSnapshot | null, commit: () => T, text?: string | null) => T;
+};
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
   deleteLayers: () => Promise<void>;
-  deletePart: (ref: ElementRef, seen?: string | null) => Promise<void>;
+  deletePart: (ref: ElementRef, offer?: { seen: string; revision: number } | null) => Promise<void>;
+  commitText: (ref: ElementRef, text: string, snapshot?: ProjectSnapshot | null) => Promise<'restore' | void>;
 };
 const remote = (await load('@shared/remote-snapshot')) as { remoteOpening: (joinId: string) => string };
 const parts = (await load('../../src/renderer/src/lib/part-delete')) as {
   partDeletable: (s: EditorState, ref: ElementRef) => string | null;
+  partOffer: (s: EditorState, ref: ElementRef) => { seen: string; revision: number } | null;
   partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null;
 };
 
@@ -174,6 +182,7 @@ function project(): ProjectState {
 
 const dirs: string[] = [];
 beforeEach(async () => {
+  opening = `opening#parts-${++openings}`;
   const dir = mkdtempSync(join(tmpdir(), 'so-part-delete-'));
   dirs.push(dir);
   session = await ProjectSession.create(dir, project());
@@ -305,7 +314,7 @@ describe('deleting an optional part of a placed section (#3356)', () => {
 
   it('refuses a part that changed since its menu opened, and plans again when only something else did', async () => {
     const ref = part('cards', 'heading');
-    const seen = parts.partDeletable(store.getState(), ref);
+    const seen = parts.partOffer(store.getState(), ref);
     await session.apply(
       { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'New words' }] },
       { label: 'Edit', source: 'user' }
@@ -322,6 +331,103 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     await actions.deletePart(ref);
     expect(nodeOf('cards').props.heading).toBe('');
     expect(nodeOf('hero').props.eyebrow).toBe('Other');
+  });
+
+  it('deletes a part whose own inline edit lands as its menu is chosen, which one Undo brings back as typed (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    // Typing began on the page, and the menu offered Delete before the canvas handed the text back.
+    const base = store.getState().snapshot;
+    const offer = parts.partOffer(store.getState(), ref);
+    // Handed back as the canvas lost focus to the menu: the author's own edit.
+    await store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+    store.setState({ toasts: [] });
+    const entries = session.historyInfo().entries.length;
+    await actions.deletePart(ref, offer);
+    expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Deleted Heading/) });
+    expect(nodeOf('cards').props.heading).toBe('');
+    expect(session.historyInfo().entries).toHaveLength(entries + 1);
+    await session.undo();
+    refresh(null);
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+  });
+
+  it('saves the author’s own text still on its way before the part goes, so one Undo brings it back as typed (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const base = store.getState().snapshot;
+    const offer = parts.partOffer(store.getState(), ref);
+    // The text handed back is still on its way to the project as Delete is chosen.
+    const apply = bridge.project.apply;
+    const sent: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    bridge.project.apply = async (batch, opts = {}) => {
+      sent.push(opts.label ?? '');
+      if (sent.length === 1) await held;
+      return apply(batch, opts);
+    };
+    try {
+      const typed = store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+      const deleted = actions.deletePart(ref, offer);
+      await new Promise((r) => setTimeout(r, 20));
+      // Nothing is deleted before the text lands.
+      expect(sent).toHaveLength(1);
+      release();
+      await Promise.all([typed, deleted]);
+    } finally {
+      bridge.project.apply = apply;
+    }
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatch(/^Delete Heading/);
+    expect(nodeOf('cards').props.heading).toBe('');
+    expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Deleted Heading/) });
+    await session.undo();
+    refresh(null);
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+  });
+
+  it('waits to the end for the author’s own text the project shows already before saying the part changed (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const base = store.getState().snapshot;
+    const offer = parts.partOffer(store.getState(), ref);
+    // The project shows the text typed, and its answer is slow to come back: longer than an edit waits for earlier ones.
+    const apply = bridge.project.apply;
+    let release!: () => void;
+    const answered = new Promise<void>((r) => (release = r));
+    bridge.project.apply = async (batch, opts = {}) => {
+      const r = await apply(batch, opts);
+      bridge.project.apply = apply;
+      await answered;
+      return r;
+    };
+    try {
+      const typed = store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+      const deleted = actions.deletePart(ref, offer);
+      await new Promise((r) => setTimeout(r, 1700));
+      expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+      release();
+      await Promise.all([typed, deleted]);
+    } finally {
+      bridge.project.apply = apply;
+    }
+    expect(nodeOf('cards').props.heading).toBe('');
+    expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Deleted Heading/) });
+  });
+
+  it('still refuses a part changed by someone else after its own inline edit landed (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const base = store.getState().snapshot;
+    const seen = parts.partOffer(store.getState(), ref);
+    await store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+    // Another window, or the file saved outside the app, changes it after: never this window's own.
+    await session.apply(
+      { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'From elsewhere' }] },
+      { label: 'Edit', source: 'user' }
+    );
+    refresh(null);
+    await actions.deletePart(ref, seen);
+    expect(nodeOf('cards').props.heading).toBe('From elsewhere');
+    expect(lastToast()?.text).toMatch(/changed before it could be deleted/);
   });
 
   it('leaves a card’s picture and words that follow its linked page, whatever that page has for them now', async () => {
