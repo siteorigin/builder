@@ -30,7 +30,8 @@ import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api } from '../store';
 import { Spinner } from './ui';
 import { Tooltip } from './Tooltip';
-import { codeIntel, dismissCodeIntel, intelFindings, quietHover, type CodeIntelAsker } from './code-intel';
+import { codeIntel, dismissCodeIntel, dismissCompletion, quietHover, type CodeIntelAsker } from './code-intel';
+import { intelFindings } from '../lib/code-intel';
 
 const highlight = HighlightStyle.define([
   { tag: [t.tagName, t.angleBracket], color: 'var(--cm-tag)' },
@@ -561,8 +562,9 @@ export function CodeEditor({
           {
             key: 'Escape',
             run: (v: EditorView) => {
-              // An open diagnostic or type is dismissed first, so Escape never acts on code it is covering. (An open
-              // completion list closes before this runs: its keys come first.)
+              // What code intelligence has open is put away first (#4628), the completion list before anything, so
+              // Escape never acts on code it is covering; then an open diagnostic or type.
+              if (dismissCompletion(v)) return true;
               if (hasHoverTooltips(v.state)) {
                 v.dispatch({ effects: [closeHoverTooltips, quietHover] });
                 return true;

@@ -10,6 +10,10 @@
  */
 import {
   autocompletion,
+  closeCompletion,
+  completionKeymap,
+  completionStatus,
+  currentCompletions,
   insertCompletionText,
   pickedCompletion,
   type Completion,
@@ -17,17 +21,17 @@ import {
   type CompletionResult
 } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
-import { StateEffect, StateField, type Extension, type Text, type Transaction } from '@codemirror/state';
-import { EditorView, ViewPlugin, hoverTooltip, showTooltip, type Tooltip, type ViewUpdate } from '@codemirror/view';
+import { Prec, StateEffect, StateField, type Extension, type Transaction } from '@codemirror/state';
+import { EditorView, ViewPlugin, hoverTooltip, keymap, showTooltip, type Tooltip, type ViewUpdate } from '@codemirror/view';
 import {
   MAX_CODE_INTEL_TEXT,
   type CodeIntelAnswer,
   type CodeIntelCompletion,
-  type CodeIntelDiagnostic,
   type CodeIntelQuestion,
   type CodeIntelReply,
   type CodeIntelSignature
 } from '@shared/code-intel';
+import { activeParameter, completionDetail } from '../lib/code-intel';
 
 /** Asks the language service about the file the editor holds. */
 export type CodeIntelAsker = (question: CodeIntelQuestion) => Promise<CodeIntelReply>;
@@ -84,27 +88,6 @@ const COMPLETION_TYPES: Record<string, string> = {
   alias: 'namespace',
   script: 'namespace'
 };
-
-/** TypeScript's kinds as a person reads them beside the name. */
-const KIND_WORDS: Record<string, string> = {
-  var: 'variable',
-  'local var': 'variable',
-  using: 'variable',
-  'await using': 'variable',
-  'local function': 'function',
-  'local class': 'class',
-  'primitive type': 'type',
-  'external module name': 'module',
-  script: 'module',
-  'JSX attribute': 'attribute'
-};
-
-/** What a completion is, in words: its kind, and that it is deprecated when it is. */
-export function completionDetail(entry: Pick<CodeIntelCompletion, 'kind' | 'kindModifiers'>): string {
-  const kind = KIND_WORDS[entry.kind] ?? entry.kind;
-  const deprecated = (entry.kindModifiers ?? '').split(',').includes('deprecated');
-  return deprecated ? `${kind}, deprecated` : kind;
-}
 
 /** Places where nothing is asked as a person types: comments always, strings and numbers unless asked for. */
 const COMMENTS = new Set(['LineComment', 'BlockComment']);
@@ -257,14 +240,6 @@ interface SignatureShown {
 
 const showSignature = StateEffect.define<{ pos: number; from: number; to: number; signature: CodeIntelSignature } | null>();
 
-/** Which overload, and which of its parameters the caret is on: a variadic one's last parameter takes the rest. */
-export function activeParameter(signature: CodeIntelSignature) {
-  const item = signature.items[Math.min(Math.max(0, signature.selectedItem), signature.items.length - 1)];
-  const last = item.parameters.length - 1;
-  const index = item.isVariadic ? Math.min(signature.argumentIndex, last) : signature.argumentIndex;
-  return { item, parameter: index >= 0 ? item.parameters[index] : undefined };
-}
-
 /** The signature's line with the parameter being written picked out, and that parameter's and the call's documentation. */
 export function signatureDom(signature: CodeIntelSignature): HTMLElement {
   const { item, parameter } = activeParameter(signature);
@@ -408,7 +383,24 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
  */
 export function codeIntel(ask: () => CodeIntelAsker | undefined): Extension {
   const quiet = { on: false };
-  return [autocompletion({ override: [completionSource(ask)], icons: true }), hover(ask, quiet), signatureHelp(ask)];
+  return [
+    autocompletion({ override: [completionSource(ask)], defaultKeymap: false }),
+    // The list's own keys but Escape, which the editor's Escape handles in its order (dismissCompletion).
+    Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Escape'))),
+    hover(ask, quiet),
+    signatureHelp(ask)
+  ];
+}
+
+/**
+ * Escape: closes the completion list. True when the list was on screen, so the key is spent on that. One still being
+ * asked for, with nothing on screen yet, is called off without spending the key on it.
+ */
+export function dismissCompletion(view: EditorView): boolean {
+  if (!completionStatus(view.state)) return false;
+  const shown = currentCompletions(view.state).length > 0;
+  closeCompletion(view);
+  return shown;
 }
 
 /**
@@ -424,26 +416,3 @@ export function dismissCodeIntel(view: EditorView): boolean {
 
 /** The effect that keeps a hover from opening again until the pointer moves, for an Escape that closes one. */
 export const quietHover = hush.of(null);
-
-/** A diagnostic as the editor marks it: where in the text, and how bad. Suggestions and messages are not shown. */
-export interface IntelFinding {
-  from: number;
-  to: number;
-  message: string;
-  severity: 'error' | 'warning';
-}
-
-/**
- * TypeScript's diagnostics as marks on `doc`, the text they were found in: an exact span, across lines if need be,
- * clamped to the text; a problem with the file as a whole at its start.
- */
-export function intelFindings(doc: Text, diagnostics: CodeIntelDiagnostic[]): IntelFinding[] {
-  const out: IntelFinding[] = [];
-  for (const d of diagnostics) {
-    if (d.severity !== 'error' && d.severity !== 'warning') continue;
-    const from = d.span ? Math.min(Math.max(0, d.span.start), doc.length) : 0;
-    const to = d.span ? Math.min(Math.max(from, d.span.start + d.span.length), doc.length) : 0;
-    out.push({ from, to, message: d.message, severity: d.severity });
-  }
-  return out;
-}
