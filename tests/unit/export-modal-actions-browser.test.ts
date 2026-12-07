@@ -7163,8 +7163,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         setup: `window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];`
       });
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
-      await change();
-      await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
       await host().getByRole('button', { name: 'Disconnect' }).click();
       await answerDisconnect(page, 'Disconnect');
       await expect
@@ -7177,8 +7175,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const said = await page.getByTestId('publish-target').innerText();
       expect(said).not.toContain('no longer connected');
       expect(said).toContain('Publishes to studio-site on Cloudflare');
+      // Its own site, marked as the one it publishes to, with nothing offered to replace it, under the account connected.
+      await change();
       await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
-      // Its own site, marked as the one it publishes to, with nothing offered to replace it.
       await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
       expect(await row('studio-site.pages.dev').getByRole('button', { name: SITE_ACTION, includeHidden: true }).count()).toBe(0);
     });

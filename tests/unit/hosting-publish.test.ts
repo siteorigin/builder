@@ -842,7 +842,7 @@ describe('connections and sign-ins (#2629)', () => {
       ok: true,
       binding: { id: binding.id, connectionId: own!.id, siteId: binding.siteId }
     });
-    expect(await publish(c, 'p3')).toMatchObject({ ok: true });
+    expect(await publish(c, 'p3', undefined, true)).toMatchObject({ ok: true });
     expect(host.deploys.map((d) => [d.token, d.siteId])).toEqual([
       [TOKEN, binding.siteId],
       [TOKEN, binding.siteId]
