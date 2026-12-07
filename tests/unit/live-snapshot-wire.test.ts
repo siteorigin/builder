@@ -49,7 +49,14 @@ describe('encodeWith', () => {
     payload: null,
     ...(guestId ? { guestId } : {})
   });
-  const response: HostToRelay = { type: 'rpc:response', guestId: 'g1', requestId: 'q1', method: 'project.snapshot', ok: true, result: null };
+  const response: HostToRelay = {
+    type: 'rpc:response',
+    guestId: 'g1',
+    requestId: 'q1',
+    method: 'project.snapshot',
+    ok: true,
+    result: null
+  };
 
   it('writes the frame encodeFrame writes, without writing the value again or reading it back', () => {
     const value = { kind: 'snapshot', snapshot: SNAPSHOT };
@@ -69,7 +76,10 @@ describe('encodeWith', () => {
       expect(spliced[i]).toEqual(expected[i]);
       expect(expected[i].ok).toBe(true);
       // And read as the relay reads it.
-      expect(parseFrame('host-to-relay', (spliced[i] as { frame: string }).frame)).toEqual({ ok: true, frame: { ...frame, [field]: value } });
+      expect(parseFrame('host-to-relay', (spliced[i] as { frame: string }).frame)).toEqual({
+        ok: true,
+        frame: { ...frame, [field]: value }
+      });
     }
   });
 
@@ -88,9 +98,10 @@ describe('encodeWith', () => {
     // A longer guest ID leaves less room for the same value.
     expect(encodeWith(event('g12'), 'payload', fits, room)).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     // Its own fields are checked as any frame's: an event about one guest alone goes to no one unnamed.
-    expect(
-      encodeWith({ type: 'rpc:event', event: 'ai:turn', payload: null } as HostToRelay, 'payload', '{}', 2)
-    ).toMatchObject({ ok: false, error: { code: 'INVALID' } });
+    expect(encodeWith({ type: 'rpc:event', event: 'ai:turn', payload: null } as HostToRelay, 'payload', '{}', 2)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID' }
+    });
   });
 });
 

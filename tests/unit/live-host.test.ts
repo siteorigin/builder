@@ -956,18 +956,21 @@ describe('guests’ editor calls', () => {
       return original.apply(JSON, args);
     }) as typeof JSON.stringify);
     const parts = (requestId: string | null) =>
-      until(() => {
-        const found = socket.sent.flatMap((f) =>
-          requestId === null
-            ? f.type === 'rpc:event' && f.event === 'project:changed'
-              ? [f.payload as { count: number }]
-              : []
-            : f.type === 'rpc:response' && f.requestId === requestId && f.ok
-              ? [f.result as { count: number }]
-              : []
-        );
-        return found.length && found.length === found[0].count ? found : undefined;
-      }, `every part of ${requestId ?? 'the change'}`);
+      until(
+        () => {
+          const found = socket.sent.flatMap((f) =>
+            requestId === null
+              ? f.type === 'rpc:event' && f.event === 'project:changed'
+                ? [f.payload as { count: number }]
+                : []
+              : f.type === 'rpc:response' && f.requestId === requestId && f.ok
+                ? [f.result as { count: number }]
+                : []
+          );
+          return found.length && found.length === found[0].count ? found : undefined;
+        },
+        `every part of ${requestId ?? 'the change'}`
+      );
     const whole = (found: unknown[]) => {
       const assembly = SnapshotAssembly.start(found[0])!;
       return (found.map((part) => assembly.add(part)).at(-1) as { value: unknown }).value;
@@ -992,7 +995,8 @@ describe('guests’ editor calls', () => {
       );
       h.manager.editorChanged();
       await until(
-        () => socket.sent.some((f) => f.type === 'rpc:event' && (f.payload as { snapshot?: { revision?: number } }).snapshot?.revision === 11),
+        () =>
+          socket.sent.some((f) => f.type === 'rpc:event' && (f.payload as { snapshot?: { revision?: number } }).snapshot?.revision === 11),
         'the change sent whole'
       );
       expect(written).toBe(2);
