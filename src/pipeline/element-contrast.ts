@@ -60,7 +60,9 @@ import { itemHeadingFor } from '@shared/item-heading';
  * - Over a background picture, the overlay is what the text sits on: a solid one is checked as a colour; a see-through
  *   one could show any part of the picture, so the text is checked against every colour it can make of one, from it
  *   over black to it over white, and is said to need checking when any may be hard to read. A picture with no overlay, or a gradient one, can't be measured,
- *   so its text is said to need checking rather than passed.
+ *   so its text is said to need checking rather than passed. Text no strength of its overlay makes readable (dark text
+ *   under one that darkens the picture) is told to change colour instead (#4089); a Centered hero over a darkened
+ *   picture is read in the Dark tone it shows (generator/photo-tone.ts).
  * - Only what is known for certain is measured, since a wrong warning is worse than a missed one. The page starts
  *   with the theme's text colour on its page background; inside a placed code component, whose own markup and
  *   stylesheet may paint anything, nothing is known until an element of the page sets a colour or a background again.

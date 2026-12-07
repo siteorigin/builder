@@ -74,7 +74,8 @@ function TileWidthInput({
 /**
  * Overlays to start from: a colour or gradient over the picture, so text on top stays readable. Stored as its `scrim`.
  * Fading toward the page's background follows its colour into the dark palette, where the text turns light too, so
- * the site's own text stays readable on it in both (offered only on a site with that colour).
+ * the site's own text stays readable on it in both (offered only on a site with that colour). A darkening one behind a
+ * Centered hero shows the hero in its Dark tone, so its words turn light (generator/photo-tone.ts, #4089).
  */
 export const SCRIM_PRESETS: Array<{ value: string; label: string }> = [
   { value: 'rgba(0, 0, 0, 0.45)', label: 'Darken' },
