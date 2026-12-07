@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Component, Copy, Trash2 } from 'lucide-react';
 import type { ProjectState, OwnerRef, GraphNode, ElementRef, ElementNode, ImageNode, TextNode } from '@shared/types';
 import { isRowLoop, isEntryListLoop, isBinding, styleScopeKey } from '@shared/types';
-import { styleSetFor } from '@shared/styles';
+import { ownStatesOf, styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
 import type { EditOperation } from '@shared/ops';
@@ -328,6 +328,7 @@ export function PrimitiveInspector({
             gridChild={isGridChild(state, selection, scope)}
             measured
             grouped={inGroupAt(state, owner, node.id)}
+            ownStates={ownStatesOf(node)}
             tokens={tokens}
             image={
               node.kind === 'image'

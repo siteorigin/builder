@@ -107,6 +107,18 @@ async function bandMenu(trigger, name) {
     .click();
 }
 const stateRadio = (name) => ({ click: () => bandMenu('.style-state-trigger', name) });
+/** Container width shows outside a query container only once More style options asks for it (#4047). */
+async function showContainer() {
+  const more = dock.locator('.style-scope-more').first();
+  if (!(await more.count())) return;
+  await more.click();
+  await win.waitForTimeout(250);
+  await win
+    .getByRole('menuitem', { name: /^Style by container width/ })
+    .first()
+    .click();
+  await win.waitForTimeout(250);
+}
 async function clearSelection() {
   await win.mouse.click(700, 2990);
   for (let i = 0; i < 4; i++) await win.keyboard.press('Escape');
@@ -168,7 +180,8 @@ await shot('section-hover', ['.style-state-trigger.on[data-state="hover"]'], LIG
 await stateRadio('Default').click();
 await pause(300);
 
-// A container width chosen.
+// A container width chosen, shown first where it is hidden.
+await showContainer();
 await bandMenu('.style-container-trigger', 'Narrow container');
 await pause(400);
 await openStyle('style');
