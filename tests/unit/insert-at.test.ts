@@ -539,11 +539,11 @@ describe('a column layout comes with its empty columns, in one change (#514)', (
       const { state } = apply(p.state, ops);
       expect((home(state).nodes[p.intro] as InstanceNode).slots?.content).toEqual(['n_columns']);
       const { grid, columns } = made(state, 'n_columns');
-      // One column above the other on phones and tablets, as any Grid starts; side by side on desktop.
+      // One column above the other on phones, as any Grid starts; two to a row on tablets; all side by side on desktop.
       expect(grid).toMatchObject({
         kind: 'element',
         name: 'Columns',
-        styles: { base: { layout: 'grid', columns: 1 }, desktop: { columns: n } }
+        styles: { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: n } }
       });
       expect(new Set(grid.children).size).toBe(n);
       expect(columns.map((c) => c.name)).toEqual(Array.from({ length: n }, (_, i) => `Column ${i + 1}`));
@@ -759,9 +759,9 @@ describe('the uneven layout starters come with their empty cells, in one change 
       expect(insertSelection(ops, 'n_starter')).toBe(grid.children[0]);
     });
 
-  it('bento: three columns on desktop, a featured tile two wide and a tall tile two high filling them, one column below desktop', () => {
+  it('bento: three columns on desktop, a featured tile two wide and a tall tile two high filling them, one column on phones and two on tablets', () => {
     const { grid, cells, rule } = inserted('bento');
-    expect(grid.styles).toMatchObject({ base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } });
+    expect(grid.styles).toMatchObject({ base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 3 } });
     const [featured, tall, third, fourth] = cells;
     expect([featured.styles?.desktop, tall.styles?.desktop, third.styles?.desktop, fourth.styles?.desktop]).toEqual([
       { columnSpan: '2' },
@@ -777,8 +777,8 @@ describe('the uneven layout starters come with their empty cells, in one change 
     expect(rule(tall.id, DESKTOP)).toContain('grid-row: span 2 / span 2');
     for (const media of [null, PHONE, TABLET_UP, TABLET])
       for (const c of cells) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
-    // Tablets keep the one column: nothing for the grid between phone and desktop.
-    for (const media of [TABLET_UP, TABLET]) expect(rule(grid.id, media)).toBe('');
+    // Tablets go two to a row, with the spans left to desktop.
+    expect(rule(grid.id, TABLET)).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
   });
 
   for (const starter of ['sidebar', 'split'] as const)
