@@ -53,6 +53,16 @@ describe('page language marks', () => {
     expect(found('nan')).toContain('nan');
   });
 
+  it('finds a language by its own name, as the language fields and the website’s selector write it', () => {
+    const marks = pageLanguageMarks(site('en', { id: 'ch', language: 'de-CH' }, { id: 'zh', language: 'zh-Hant' }))!;
+    const found = (query: string) =>
+      [...marks].filter(([, m]) => query.split(' ').every((word) => languageFound(m, word))).map(([id]) => id);
+    expect(found('Deutsch (Schweiz)')).toEqual(['ch']);
+    expect(found(new Intl.DisplayNames(['de-CH'], { type: 'language', languageDisplay: 'standard' }).of('de-CH')!)).toEqual(['ch']);
+    expect(found('中文')).toEqual(['zh']);
+    expect(found(new Intl.DisplayNames(['zh-Hant'], { type: 'language', languageDisplay: 'standard' }).of('zh-Hant')!)).toEqual(['zh']);
+  });
+
   it('finds a language by its code or name, without taking one language for another', () => {
     const marks = pageLanguageMarks(
       site(

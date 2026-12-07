@@ -12,7 +12,7 @@ import {
 import { showsNothing } from '@shared/not-found';
 import { NOT_FOUND_TEXT_KEYS, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
-import { languageName } from './VisitorText';
+import { languageName, ownLanguageName } from '../lib/language-name';
 
 /**
  * Site details' closed heading: where the site lives (its public address's host, without "www.", and the folder it is
@@ -171,16 +171,6 @@ const NAMED_LANGUAGES = [
   'la'
 ];
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
-
-/** A language's name in itself ("Español", "日本語"), or null when the system has none. */
-export function ownLanguageName(code: string): string | null {
-  try {
-    const name = new Intl.DisplayNames([code], { type: 'language', languageDisplay: 'standard' }).of(code);
-    return name && name.toLowerCase() !== code.toLowerCase() ? name : null;
-  } catch {
-    return null;
-  }
-}
 
 /** The names a language answers to: its English name, then its own (when it differs). */
 const namesOf = (code: string): string[] => {

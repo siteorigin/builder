@@ -3,8 +3,8 @@
  */
 import { languageKey, pageLanguage, translationGroup } from '@shared/languages';
 import type { ProjectState } from '@shared/types';
-import { ownLanguageName } from '@generator/language-selector';
-import { languageName } from '../lib/language-name';
+import { ownLanguageName as selectorName } from '@generator/language-selector';
+import { languageName, ownLanguageName } from '../lib/language-name';
 
 export interface PageLanguageMark {
   /** The page's code as the row shows it: "EN", "ES", "EN-GB". */
@@ -52,7 +52,8 @@ export function pageLanguageMarks(state: Pick<ProjectState, 'site' | 'pages'>): 
         code: code.toUpperCase(),
         name,
         codes: [...new Set([code.toLowerCase(), key])],
-        words: wordsOf(`${name} ${ownLanguageName(code)}`)
+        // Its own name as the language fields suggest it, and as the website's language selector writes it.
+        words: wordsOf(`${name} ${ownLanguageName(code) ?? ''} ${selectorName(code)}`)
       };
       named.set(code, language);
     }

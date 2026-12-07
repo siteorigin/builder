@@ -254,14 +254,21 @@
     transform: translateY(-50%);
   }
   /* The page's language, at the end of the title line so the codes line up down the list. The title gives way to it down
-     to a few characters, then the code is cut, and its tooltip names the language. */
+     to a few characters; with less room than that (a deep page, a narrow panel) the mark goes under the title. A long
+     code is cut, and its tooltip names the language. */
+  .page-head:has(> .page-language) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 20px;
+  }
+  /* Grows to its text and no further, so a folded section's count stays beside it. */
   .page-head:has(> .page-language) > .page-title {
-    flex-shrink: 10000;
-    min-width: 4ch;
+    flex: 1 1 4ch;
+    max-width: max-content;
   }
   .page-language.badge {
-    flex: 0 1 auto;
-    min-width: 30px;
+    flex: none;
+    max-width: 100%;
     overflow: hidden;
     height: 16px;
     margin-inline-start: auto;
