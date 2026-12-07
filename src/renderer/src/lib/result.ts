@@ -461,6 +461,25 @@ const safeExists = (state: ProjectState, ref: ElementRef) => {
   }
 };
 
+/** A summary that only repeats its outcome ("Stopped.") says what happened to the site instead. */
+export function summaryOf(r: NonNullable<ChatMessage['result']>) {
+  // A transcript is read back from disk: a result without its list of changes made none.
+  const changed = Array.isArray(r.changes) && r.changes.length > 0;
+  if (r.ask && r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
+    return 'You stopped this question. It could not change anything.';
+  if (r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim()))
+    return changed ? 'You stopped this request. Its changes were undone.' : 'You stopped this request before it changed anything.';
+  // A failed edit that changed nothing says so, unless its own words already do.
+  if (r.status === 'failed' && !r.ask && !changed && !saysUnchanged(r.summary)) {
+    const words = r.summary.trim();
+    const unchanged = 'Nothing on your site was changed.';
+    // Before words that hold a code fence, closed or not, so the code cannot take it in.
+    if (/```|~~~/.test(words)) return `${unchanged}\n\n${words}`;
+    return `${words} ${unchanged}`;
+  }
+  return r.summary;
+}
+
 /** Whether a summary already says the site was left alone, in any of the wordings the run or the chat uses. */
 export function saysUnchanged(summary: string): boolean {
   return /restored|unchanged|not changed|no changes|nothing (?:in|on) (?:the|your) (?:site|project)(?: was| has been) changed|nothing (?:was|has been) changed/i.test(

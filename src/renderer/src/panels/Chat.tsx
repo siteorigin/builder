@@ -9,6 +9,7 @@ import {
   CircleHelp,
   Clock,
   Component,
+  Copy,
   Cpu,
   FileText,
   Globe,
@@ -217,7 +218,9 @@ import {
   StripParts,
   previousUser
 } from './chat/turn';
-import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, type Reveal } from './chat/layout';
+import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
+import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
+import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
 import { UserMessage, AssistantMessage } from './chat/Messages';
@@ -440,6 +443,59 @@ export function Chat() {
   // The local server or model failed the last time anything asked it: Chat says so instead of offering starters.
   const notReady = configured && provider?.id === 'local' && provider.check && !provider.check.ok ? provider.check : null;
   const msgs = conversation?.messages ?? [];
+  // Find in this conversation (#4541): its words stay while the bar is closed, and are searched again when it reopens.
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const findInput = useRef<HTMLInputElement>(null);
+  const chatRoot = useRef<HTMLDivElement>(null);
+  /** Where focus was when Find opened, given back when it closes. */
+  const findReturn = useRef<HTMLElement | null>(null);
+  const findMatch = useMemo(() => (findOpen ? transcriptMatcher(findQuery) : null), [findOpen, findQuery]);
+  // Find taking the reader to a match is the reader's own scrolling: the log stops following its end and stays there.
+  const findHits = useTranscriptFind(logRef, findMatch, conversation?.id, () => {
+    following.current = false;
+    jumping.current = false;
+    opened.current = null;
+  });
+  // Another conversation starts without Find.
+  useEffect(() => setFindOpen(false), [conversation?.id]);
+  const openFind = () => {
+    if (!findOpen) findReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFindOpen(true);
+    requestAnimationFrame(() => {
+      findInput.current?.focus();
+      findInput.current?.select();
+    });
+  };
+  const closeFind = () => {
+    setFindOpen(false);
+    const back = findReturn.current;
+    findReturn.current = null;
+    // Once the disclosures Find held open have folded again: what focus was on may have gone with them.
+    requestAnimationFrame(() => {
+      if (back?.isConnected && back.offsetParent) back.focus();
+      if (!back || document.activeElement !== back) logRef.current?.focus();
+    });
+  };
+  /**
+   * Cmd/Ctrl+F with focus anywhere in the AI column (its heading and notes too) finds in the conversation;
+   * Shift+Cmd/Ctrl+F stays Find and replace. Heard on the column itself, before the editor's own shortcuts (Edit with AI
+   * can be bound to it), which never see it.
+   */
+  const findKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  findKey.current = (e) => {
+    if (!isFindKey(e, api.platform === 'darwin') || e.defaultPrevented || e.isComposing || !conversation || !msgs.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openFind();
+  };
+  useEffect(() => {
+    const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => findKey.current(e);
+    at.addEventListener('keydown', onKey);
+    return () => at.removeEventListener('keydown', onKey);
+  }, []);
   /** A request is running, in this thread or another: the next message waits for it to end. */
   const running = busy;
   /** ...and it is this thread's. */
@@ -2578,24 +2634,52 @@ export function Chat() {
       menu.close();
     }
   }, [runKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The conversation open now, copied as Markdown (#4541): what was asked and answered in order, attachments by name. */
+  const copyChat = () => {
+    const c = getState().conversation;
+    if (!c?.messages.length) return;
+    void Promise.resolve()
+      .then(() => {
+        const { markdown, truncated } = transcriptMarkdown(c, getState().snapshot?.history);
+        return (navigator.clipboard?.writeText(markdown) ?? Promise.reject(new Error('No clipboard'))).then(() => truncated);
+      })
+      .then(
+        (truncated) =>
+          toast(
+            truncated
+              ? 'Copied the start of the conversation as Markdown. It is too long to copy whole.'
+              : 'Copied the conversation as Markdown.',
+            truncated ? 'info' : 'success'
+          ),
+        () => toast('Could not copy the conversation. Try again.', 'error')
+      );
+  };
   const openHistory = async (el: HTMLElement) => {
     const listed = await api.ai.conversations().catch((e: Error) => {
       if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
       return null;
     });
-    if (!listed || !stillOpen()) return;
-    const { list } = listed;
+    if (!stillOpen()) return;
+    // A list that could not be read still leaves the conversation open now to copy.
+    const list = listed?.list ?? [];
+    if (!listed && !getState().conversation?.messages.length) return;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(
-      getState().chatDrafts,
-      list.map((c) => c.id),
-      getState().conversation?.id,
-      getState().chatImages,
-      getState().chatTextFiles,
-      getState().chatCopiedComponent,
-      getState().chatScreenshots
-    );
-    if (!list.length && !unsent.length) return toast('No earlier conversations yet.', 'info');
+    // Without the list, which drafts belong to saved conversations is unknown: none is offered.
+    const unsent = !listed
+      ? []
+      : unsentDrafts(
+          getState().chatDrafts,
+          list.map((c) => c.id),
+          getState().conversation?.id,
+          getState().chatImages,
+          getState().chatTextFiles,
+          getState().chatCopiedComponent,
+          getState().chatScreenshots
+        );
+    // The conversation open now, as it is at the moment of the copy: a reply still arriving is copied as far as it has come.
+    const current = getState().conversation;
+    const copyable = !!current?.messages.length;
+    if (!list.length && !unsent.length && !copyable) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
     menu.openAt(
@@ -2644,7 +2728,8 @@ export function Chat() {
               }))
             ]
           : []),
-        { separator: true },
+        ...(list.length || unsent.length ? [{ separator: true }] : []),
+        ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => copyChat() }] : []),
         ...(list.length
           ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
           : []),
@@ -2914,7 +2999,7 @@ export function Chat() {
   ) : null;
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
-    <div className={`chat${asking ? ' asking' : ''}`}>
+    <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
       {/* Shown with or without a provider, so earlier conversations stay reachable after one is removed. */}
       {conversation && (
         <div className="chat-head">
@@ -2958,6 +3043,18 @@ export function Chat() {
         />
       )}
       <div className="chat-body">
+        {findOpen && (
+          <TranscriptFindBar
+            input={findInput}
+            query={findQuery}
+            onQuery={setFindQuery}
+            count={findHits.count}
+            active={findHits.active}
+            onNext={findHits.next}
+            onPrevious={findHits.previous}
+            onClose={closeFind}
+          />
+        )}
         <div
           className="chat-log"
           ref={logRef}
@@ -3233,37 +3330,39 @@ export function Chat() {
             </div>
           )}
           <RevealContext.Provider value={reveal}>
-            {msgs.map((m, i) =>
-              m.role === 'user' ? (
-                <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
-              ) : (
-                <AssistantMessage
-                  key={m.id}
-                  m={m}
-                  modelChanged={modelShown.has(m.id)}
-                  live={m.runId === activeRunId && runHere}
-                  awaiting={waiting}
-                  undoable={m.id === undoableId}
-                  reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
-                  latest={i === msgs.length - 1}
-                  // Edit and try again puts a request back in the box, which waits until the current run is over.
-                  canCompose={configured && !pending && !sending}
-                  asking={asking}
-                  onUndo={onUndoTurn}
-                  onReview={onReviewTurn}
-                  continueNote={configured && notice ? noticeId : undefined}
-                  onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
-                  // Continue sends the request it carries on with that request's own reach: said on the button when it is
-                  // the whole site and the composer, beside it, now says less.
-                  continueLabel={
-                    m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
-                      ? 'Continue whole-site edit'
-                      : undefined
-                  }
-                  onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
-                />
-              )
-            )}
+            <FindContext.Provider value={findMatch}>
+              {msgs.map((m, i) =>
+                m.role === 'user' ? (
+                  <UserMessage key={m.id} m={m} previous={previousRequest[i]} />
+                ) : (
+                  <AssistantMessage
+                    key={m.id}
+                    m={m}
+                    modelChanged={modelShown.has(m.id)}
+                    live={m.runId === activeRunId && runHere}
+                    awaiting={waiting}
+                    undoable={m.id === undoableId}
+                    reviewEntry={reviewEntryId(m, history, m.id === undoableId)}
+                    latest={i === msgs.length - 1}
+                    // Edit and try again puts a request back in the box, which waits until the current run is over.
+                    canCompose={configured && !pending && !sending}
+                    asking={asking}
+                    onUndo={onUndoTurn}
+                    onReview={onReviewTurn}
+                    continueNote={configured && notice ? noticeId : undefined}
+                    onContinue={m.id === resumable && !sending && configured ? onContinueTurn : undefined}
+                    // Continue sends the request it carries on with that request's own reach: said on the button when it is
+                    // the whole site and the composer, beside it, now says less.
+                    continueLabel={
+                      m.id === resumable && scopeValue !== 'site' && scopeValue !== 'wide' && continuesSite(m, previousUser(msgs, i))
+                        ? 'Continue whole-site edit'
+                        : undefined
+                    }
+                    onRetry={m.id === retryable && !sending && configured ? onRetryTurn : undefined}
+                  />
+                )
+              )}
+            </FindContext.Provider>
           </RevealContext.Provider>
         </div>
         {/* Its own row under the log rather than over it, so it never covers the turn being read. */}

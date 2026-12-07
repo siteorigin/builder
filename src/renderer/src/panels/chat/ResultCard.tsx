@@ -41,7 +41,8 @@ import { TurnPictures } from '../../components/TurnPictures';
 import { CopyText } from '../../components/CopyText';
 import { summaryOf, outcome, TokenCount } from './turn';
 import { putRequestBack } from './putBack';
-import { useRevealOnOpen } from './layout';
+import { useFindOpens, useRevealOnOpen } from './layout';
+import { plainMarkdown } from './transcript';
 import { Md } from './Markdown';
 import { Locations, openChange } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
@@ -87,10 +88,10 @@ export function ResultCard({
   const pictured = picturedEntryId(m, history);
   const r = turn.result;
   const devMode = useStore((s) => !!s.settings?.developerMode);
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
   const stepsId = useId();
   const stepsToggle = useRef<HTMLButtonElement>(null);
-  useRevealOnOpen(open, stepsToggle);
+  useRevealOnOpen(opened, stepsToggle);
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
   // Make it my own (#3478): the design the turn kept, shown beside the original while both are still here.
@@ -143,10 +144,26 @@ export function ResultCard({
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
-  const [showReport, setShowReport] = useState(false);
+  const [reportOpened, setShowReport] = useState(false);
   const reportToggle = useRef<HTMLButtonElement>(null);
   // The report opens under its toggle, in the card's body, with what follows it there.
-  useRevealOnOpen(showReport, reportToggle, (t) => t.parentElement);
+  useRevealOnOpen(reportOpened, reportToggle, (t) => t.parentElement);
+  // Find in the transcript opens the steps, and an undone turn's report, while they hold what it looks for (#4541).
+  const stepsFound = useFindOpens(() => [...steps.flatMap((a) => [a.label, a.detail]), ...passes]);
+  const reportFound = useFindOpens(() =>
+    reverted
+      ? [
+          resultText,
+          plainMarkdown(resultText),
+          ...issues,
+          ...unverified,
+          ...locations.flatMap((l) => l.path),
+          ...r.changes.map((c) => changeText(c).label)
+        ]
+      : []
+  );
+  const open = opened || stepsFound;
+  const showReport = reportOpened || reportFound;
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
   // Once project history holds a turn as undone, that is its outcome; what it reported stays below as its record. Its
   // check counts are left off the header, since they describe changes that are no longer there.

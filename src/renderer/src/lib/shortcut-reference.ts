@@ -53,7 +53,10 @@ export type ShortcutId =
   | 'pickDown'
   | 'collapseRow'
   | 'expandRow'
-  | 'clearSearch';
+  | 'clearSearch'
+  | 'findInChat'
+  | 'findNext'
+  | 'findPrevious';
 
 /** A row as it is written, once, the Mac way: `hints` are read in each platform's words by `shortcutLabel`. */
 interface RowSource {
@@ -171,6 +174,15 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         row('Move a page up or down', ['⇧⌘↑', '⇧⌘↓']),
         each('Collapse or expand subpages', ['←', '→'], ['collapseRow', 'expandRow']),
         named('clearSearch', 'Clear a find or search', ['Esc'])
+      ]
+    },
+    {
+      title: 'AI conversation',
+      rows: [
+        { ...named('findInChat', 'Find in the conversation', ['⌘F']), ai: true },
+        { ...named('findNext', 'Next match', ['↵']), ai: true },
+        { ...named('findPrevious', 'Previous match', ['⇧↵']), ai: true },
+        { ...row('Close find', ['Esc']), ai: true }
       ]
     },
     {
