@@ -71,11 +71,12 @@ try {
   assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', ...layouts]);
   assert.deepEqual(await startsWith.locator('optgroup').evaluateAll((g) => g.map((x) => x.label)), ['Foundation layouts']);
   assert.equal(await startsWith.inputValue(), 'foundation/intro');
-  assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction\.$/);
+  // The layout is named for its one section, so the note doesn't name it again (#4053).
+  assert.doesNotMatch(await form.locator('#pages-add-starter-note').innerText(), /Page introduction\.$/);
   await startsWith.selectOption('foundation/services');
   assert.match(
     await form.locator('#pages-add-starter-note').innerText(),
-    /Page introduction, Services grid, Text section\.$/,
+    /Sections: Page introduction, Services grid and Text section\.$/,
     'the note names the theme’s sections'
   );
   assert.equal(await navBox.isChecked(), true, 'a top-level page joins the header menu');
