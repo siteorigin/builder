@@ -283,7 +283,8 @@ export function specPlace(state: ProjectState, at: InsertAt | null, spec: Insert
 export function inlineRefusal(state: ProjectState, at: InsertAt | null, spec: InsertSpec): string | null {
   const tree = at?.parentId ? treeFor(state, at.owner) : undefined;
   const parent = at?.parentId ? own(tree?.nodes, at.parentId) : undefined;
-  if (!at || !parent || spec.primitive === 'slot') return null;
+  // A basic element is known inline or not without reading where the place renders, which every tile asks.
+  if (!at || !parent || spec.primitive === 'slot' || (spec.primitive && INLINE_PRIMITIVES.has(spec.primitive))) return null;
   const slot = parent.kind === 'instance' ? (at.slot ?? slotFor(state, parent.definitionId)) : undefined;
   const holder = inlineHolder(state, at.owner, parent.id, slot);
   if (!holder || specInline(state, spec)) return null;

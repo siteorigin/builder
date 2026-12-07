@@ -230,8 +230,8 @@ describe('a block from the command menu with a Badge selected (#4135)', () => {
     const section = out.results[0].nodeId as string;
     out = applyOperations(out.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'badge' }]);
     const badge: ElementRef = { owner, instancePath: [], nodeId: out.results[0].nodeId as string };
-    expect(insertLanding(out.state, owner, badge, { primitive: 'grid', columns: 2 })).toEqual({ where: 'after Badge' });
-    expect(insertLanding(out.state, owner, badge, { componentId: 'block.feature' })).toEqual({ where: 'after Badge' });
+    expect(insertLanding(out.state, owner, badge, { primitive: 'grid', columns: 2 })).toEqual({ where: 'after Badge in Section' });
+    expect(insertLanding(out.state, owner, badge, { componentId: 'block.feature' })).toEqual({ where: 'after Badge in Section' });
     expect(insertLanding(out.state, owner, badge, { primitive: 'button' })).toEqual({ where: 'inside Badge' });
     // In a design whose root is the Badge there is no beside: said before it is chosen.
     const made = applyOperations(out.state, [{ type: 'component.createFromNode', owner, nodeId: badge.nodeId, name: 'Pill' }]);
