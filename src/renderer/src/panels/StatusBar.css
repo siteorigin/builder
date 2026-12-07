@@ -3,7 +3,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 0 12px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 12px;
     font-size: 12px;
     color: var(--text-2);
     background: var(--panel);
@@ -46,7 +47,8 @@
     gap: 6px;
     min-width: 0;
     height: 24px;
-    padding: 0 2px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 2px;
   }
   .post-read-status > .spinner {
     flex: none;
@@ -183,7 +185,7 @@
   /* Project health: each severity has its own glyph and words. Problems (and a failed preview) rest on a soft red
      ground with a full ring, so a blocker stands apart from a warning before anything is hovered; warnings stay text. */
   .status-bar .problems .tally ~ .tally {
-    margin-left: 5px;
+    margin-inline-start: 5px;
   }
   .status-bar .problems .tally {
     display: inline-flex;
@@ -265,7 +267,7 @@
   .status-bar > button .go {
     width: 11px;
     height: 11px;
-    margin-left: -2px;
+    margin-inline-start: -2px;
     color: var(--text-3);
   }
   .status-sep {
@@ -360,7 +362,8 @@
   }
   .version-line {
     display: block;
-    padding: 0 12px 0 calc(12px + var(--indent, 0ch));
+    padding-block: 0;
+    padding-inline: calc(12px + var(--indent, 0ch)) 12px;
     text-indent: calc(-1 * var(--indent, 0ch));
   }
   .version-line.changed {
@@ -379,7 +382,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    margin-left: -4px;
+    margin-inline-start: -4px;
     padding: 0 4px;
     height: 18px;
     border: 0;
@@ -427,7 +430,7 @@
     display: inline;
     width: 11px;
     height: 11px;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     vertical-align: -1px;
     color: var(--text-3);
   }
@@ -558,7 +561,7 @@
   .health-jump svg.health-jump-go {
     width: 12px;
     height: 12px;
-    margin-right: -2px;
+    margin-inline-end: -2px;
     color: var(--text-3);
   }
   .health-jump:hover svg.health-jump-go {
@@ -935,7 +938,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-    padding-left: 20px;
+    padding-inline-start: 20px;
   }
   .health-details pre {
     display: flex;
@@ -959,7 +962,7 @@
   /* One block per log line: a long line wraps under its own start, never as if it were a new line. */
   .health-log-line {
     display: block;
-    padding-left: 2ch;
+    padding-inline-start: 2ch;
     text-indent: -2ch;
   }
   .health-terms {
@@ -1007,10 +1010,10 @@
     max-width: 100%;
   }
   .seo-filters .select + label {
-    margin-left: 6px;
+    margin-inline-start: 6px;
   }
   .seo-showing {
-    margin-left: auto;
+    margin-inline-start: auto;
     font-variant-numeric: tabular-nums;
   }
   /* One item about several elements of a page: the sections it is in, each leading to its own. */
@@ -1022,7 +1025,7 @@
     margin-top: -2px;
   }
   .health-places-label {
-    margin-right: 2px;
+    margin-inline-end: 2px;
     font-size: 12px;
     color: var(--text-2);
   }
@@ -1146,12 +1149,13 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 14px 4px 6px;
+    padding-block: 4px;
+    padding-inline: 6px 14px;
     background: var(--panel);
   }
   /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
   .health-samples > .health-group-head > .btn {
-    margin-right: 14px;
+    margin-inline-end: 14px;
   }
   .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head {
     border-bottom: 1px solid var(--border);
@@ -1175,7 +1179,7 @@
     color: var(--text);
     font-size: 13px;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
   }
   .sample-area-toggle:hover {
     background: var(--hover);
@@ -1202,7 +1206,8 @@
   }
   .sample-section > h5 {
     margin: 0;
-    padding: 8px 14px 0 42px;
+    padding-block: 8px 0;
+    padding-inline: 42px 14px;
     font-size: 12px;
     font-weight: 600;
     line-height: 18px;
@@ -1268,7 +1273,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    margin-right: auto;
+    margin-inline-end: auto;
     font-size: 12px;
     color: var(--text-2);
   }

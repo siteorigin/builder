@@ -46,7 +46,7 @@
     color: inherit;
     font: inherit;
     font-weight: inherit;
-    text-align: left;
+    text-align: start;
     text-decoration-color: color-mix(in srgb, currentColor 65%, transparent);
   }
   .link-btn.import-summary-jump:hover {
@@ -131,7 +131,8 @@
   }
   .import-review-group.import-disclosure > summary {
     display: inline-flex;
-    margin: 0 0 0 -4px;
+    margin-block: 0;
+    margin-inline: -4px 0;
   }
   .import-review-heading svg {
     flex: none;
@@ -273,7 +274,8 @@
   /* ---------- Name lists: two columns while names fit, one when they don't ---------- */
   .import-names {
     margin: 0;
-    padding: 0 0 0 20px;
+    padding-block: 0;
+    padding-inline: 20px 0;
     list-style: none;
     columns: 2 220px;
     column-gap: 24px;
@@ -311,7 +313,7 @@
   }
   .post-import-notes {
     margin: 6px 0 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     font-size: 13px;
     line-height: 1.45;
     color: var(--text);
@@ -375,7 +377,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-align: right;
+    text-align: end;
   }
   /* With no details switch to show it whole, an address wraps rather than being cut. */
   .post-import-lines.wrap .import-review-meta {
@@ -384,7 +386,7 @@
     overflow-wrap: anywhere;
   }
   .post-import-missing ul {
-    padding-left: 20px;
+    padding-inline-start: 20px;
   }
   /* ---------- Before you import: every choice, each option with what it does said before it is chosen ---------- */
   .post-import-choices {
@@ -439,7 +441,7 @@
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    padding-left: 24px;
+    padding-inline-start: 24px;
     font-size: 12px;
     line-height: 1.45;
     color: var(--text-2);
@@ -471,7 +473,8 @@
   }
   .post-import-wpmenu-items {
     margin: 0;
-    padding: 0 0 0 24px;
+    padding-block: 0;
+    padding-inline: 24px 0;
     list-style: none;
     font-size: 12px;
     line-height: 1.6;
@@ -489,7 +492,7 @@
   /* Chosen, an option that puts the export over what is here says so in reading ink, beside the warning mark, which
      hangs in the indent so the words do not move. */
   .post-import-option.warn .post-import-option-note {
-    padding-left: 2px;
+    padding-inline-start: 2px;
     gap: 9px;
     color: var(--text);
   }
@@ -539,7 +542,7 @@
     margin: 0;
   }
   .post-import-missing .import-names {
-    padding-left: 18px;
+    padding-inline-start: 18px;
     list-style: disc;
   }
   .post-import-missing .import-names li::marker {
@@ -569,7 +572,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* Copy list keeps its width whichever it says, so nothing moves under the pointer. */
   .post-import-copy {
@@ -622,7 +625,7 @@
     margin: 0;
     overflow: visible;
     white-space: normal;
-    text-align: left;
+    text-align: start;
     overflow-wrap: anywhere;
   }
   @container (max-width: 520px) {
@@ -631,7 +634,7 @@
     }
     .post-import-line .import-review-meta {
       max-width: 100%;
-      text-align: left;
+      text-align: start;
       white-space: normal;
       overflow-wrap: anywhere;
     }

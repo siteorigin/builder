@@ -28,7 +28,7 @@
     padding: 48px 12px 10px;
     overflow: hidden;
     background: var(--panel);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
   }
   /* The mark's centre on the icon line and the name on the text line, the size of a row, set like a window's title. */
   .brand {
@@ -38,7 +38,7 @@
     gap: 6px;
     height: 32px;
     margin-bottom: 10px;
-    padding-left: 4px;
+    padding-inline-start: 4px;
   }
   .brand-mark {
     display: grid;
@@ -361,7 +361,7 @@
   }
   .recent-filter > svg {
     position: absolute;
-    left: 9px;
+    inset-inline-start: 9px;
     top: 50%;
     width: 14px;
     height: 14px;
@@ -371,8 +371,8 @@
   }
   /* A hint cut short by a narrow column ends in an ellipsis rather than mid-word. */
   .recent-filter .input {
-    padding-left: 29px;
-    padding-right: 32px;
+    padding-inline-start: 29px;
+    padding-inline-end: 32px;
     text-overflow: ellipsis;
   }
   .recent-filter .input::-webkit-search-cancel-button {
@@ -391,7 +391,7 @@
   }
   .recent-filter .clear {
     position: absolute;
-    right: 3px;
+    inset-inline-end: 3px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--text-3);
@@ -409,7 +409,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 14px 14px 18px;
+    padding-block: 14px;
+    padding-inline: 18px 14px;
     border-radius: var(--r-md);
     background: var(--raised);
     color: var(--text-2);
@@ -447,7 +448,7 @@
     align-items: center;
     gap: 6px;
     margin: 0 0 6px;
-    padding-left: 16px;
+    padding-inline-start: 16px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -487,8 +488,9 @@
     border: 0;
     background: transparent;
     overflow: hidden;
-    text-align: left;
-    padding: 9px calc(var(--tools) + 12px) 9px 16px;
+    text-align: start;
+    padding-block: 9px;
+    padding-inline: 16px calc(var(--tools) + 12px);
     transition:
       box-shadow 160ms,
       transform 160ms,
@@ -613,7 +615,7 @@
   /* The rows' dates: one column, right-aligned against the buttons, figures of one width. */
   .recent-card > .when {
     min-width: 84px;
-    text-align: right;
+    text-align: end;
     font-size: 12px;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
@@ -661,7 +663,7 @@
   .recent-tools {
     position: absolute;
     top: 50%;
-    right: 12px;
+    inset-inline-end: 12px;
     display: flex;
     gap: 4px;
     transform: translateY(-50%);
@@ -728,7 +730,8 @@
     column-gap: 20px;
     border-radius: var(--r-md);
     background: var(--raised);
-    padding: 14px calc(var(--tools) + 12px) 14px 14px;
+    padding-block: 14px;
+    padding-inline: 14px calc(var(--tools) + 12px);
     box-shadow: var(--card-ring);
   }
   .recent-item.latest {
@@ -862,7 +865,7 @@
      of its own from the words. */
   .recent-item.latest .recent-go {
     position: absolute;
-    right: 12px;
+    inset-inline-end: 12px;
     bottom: 12px;
   }
   /* The card's arrow, in the column where the rows' dates end, shown only under the pointer or the keyboard: at rest
@@ -909,13 +912,13 @@
     .recent-card {
       grid-template-columns: 36px minmax(0, 1fr);
       row-gap: 2px;
-      padding-right: 12px;
+      padding-inline-end: 12px;
     }
     .recent-card > .when {
       grid-column: 1 / -1;
       min-width: 0;
-      padding-right: calc(var(--tools) - 8px);
-      text-align: left;
+      padding-inline-end: calc(var(--tools) - 8px);
+      text-align: start;
       line-height: 28px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -942,7 +945,8 @@
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
       align-items: start;
-      padding: 14px 16px 16px 14px;
+      padding-block: 14px 16px;
+      padding-inline: 14px 16px;
     }
   }
 
@@ -991,7 +995,7 @@
     box-shadow: 0 0 0 1px var(--accent);
   }
   .recent-card > .when .recent-enter {
-    margin-right: 8px;
+    margin-inline-end: 8px;
     padding: 0 5px;
     line-height: 16px;
     font-size: 11px;
@@ -1147,8 +1151,8 @@
   .sketch-bar b {
     flex: 1;
     height: 1.2em;
-    margin-left: 1em;
-    margin-right: 3.4em;
+    margin-inline-start: 1em;
+    margin-inline-end: 3.4em;
     border-radius: var(--r-xs);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--border);
@@ -1174,7 +1178,7 @@
     color: var(--site-muted);
   }
   .sketch-nav .logo {
-    margin-right: auto;
+    margin-inline-end: auto;
     font-family: var(--site-display);
     font-size: 1.3em;
     font-weight: 600;
@@ -1211,12 +1215,15 @@
     position: relative;
     padding: 0.3em 0.45em;
     margin: 0 -0.45em 0.3em;
-    border-radius: 0 2px 2px;
+    border-start-start-radius: 0;
+    border-start-end-radius: 2px;
+    border-end-end-radius: 2px;
+    border-end-start-radius: 2px;
     box-shadow: 0 0 0 1.5px var(--select);
   }
   .sketch-tag {
     position: absolute;
-    left: -1.5px;
+    inset-inline-start: -1.5px;
     bottom: calc(100% + 1.5px);
     padding: 0 0.55em;
     border-radius: 3px 3px 0 0;
@@ -1240,13 +1247,13 @@
     display: inline-block;
     width: max(1.5px, 0.06em);
     height: 0.95em;
-    margin-left: 0.04em;
+    margin-inline-start: 0.04em;
     vertical-align: -0.12em;
     background: var(--select);
   }
   .sketch-pointer {
     position: absolute;
-    right: -0.9em;
+    inset-inline-end: -0.9em;
     bottom: -1.2em;
     width: 1.6em;
     height: 2.2em;
@@ -1370,8 +1377,8 @@
     content: '';
     position: fixed;
     top: 0;
-    left: var(--welcome-rail);
-    right: 0;
+    inset-inline-start: var(--welcome-rail);
+    inset-inline-end: 0;
     height: 44px;
     -webkit-app-region: drag;
   }
@@ -1379,7 +1386,7 @@
   .welcome-main .appearance-toggle {
     position: fixed;
     top: 7px;
-    right: calc(16px + var(--chrome-end, 0px));
+    right: calc(16px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
     -webkit-app-region: no-drag;
   }
   /* Installed theme packs that could not be loaded: a neutral note, as Site styles gives it, folded (ui.tsx Disclosure). */
@@ -1401,7 +1408,7 @@
     color: var(--text);
     font-size: 12px;
     line-height: 1.45;
-    text-align: left;
+    text-align: start;
     overflow-wrap: anywhere;
   }
   .welcome-dev-themes .welcome-packs-icon {
@@ -1419,7 +1426,7 @@
   }
   .welcome-packs ul {
     margin: 0;
-    padding-left: 34px;
+    padding-inline-start: 34px;
     max-height: 160px;
     overflow: auto;
   }

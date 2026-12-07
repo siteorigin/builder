@@ -9,7 +9,8 @@
     column-gap: 12px;
     row-gap: 6px;
     min-height: 40px;
-    padding: 6px 10px 6px 14px;
+    padding-block: 6px;
+    padding-inline: 14px 10px;
     background: color-mix(in srgb, var(--plum) 11%, var(--panel));
     border-bottom: 1px solid color-mix(in srgb, var(--plum) 40%, transparent);
     color: var(--text);
@@ -19,7 +20,7 @@
     flex: 1 1 320px;
     min-width: 0;
     margin: 0;
-    padding-left: 24px;
+    padding-inline-start: 24px;
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
@@ -31,7 +32,8 @@
     align-self: center;
     width: 16px;
     height: 16px;
-    margin: 0 -2px 0 -24px;
+    margin-block: 0;
+    margin-inline: -24px -2px;
     color: var(--plum);
     flex: none;
   }
@@ -73,7 +75,7 @@
      variants, a code component's properties, UI states). Groups wrap whole, so a narrow window splits the row between kinds, not inside one. */
   .studio-controls {
     flex: 0 0 calc(100% - 24px);
-    margin-left: 24px;
+    margin-inline-start: 24px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -102,14 +104,14 @@
   :is(.studio-caption, .studio-group) + .studio-group::before {
     content: '';
     position: absolute;
-    left: -14px;
+    inset-inline-start: -14px;
     top: 4px;
     bottom: 4px;
     width: 1px;
     background: var(--border-strong);
   }
   .studio-caption + .studio-group::before {
-    left: -11px;
+    inset-inline-start: -11px;
   }
   .studio-control {
     display: flex;
@@ -161,7 +163,7 @@
   .studio-reset-slot {
     display: inline-flex;
     width: 16px;
-    margin-left: -4px;
+    margin-inline-start: -4px;
   }
   .studio-reset-slot .reset-dot {
     margin: -4px;

@@ -32,7 +32,14 @@
     --start-need: calc(536px + var(--chrome-start, 68px));
   }
   .toolbar.mac .toolbar-start {
-    padding-left: var(--chrome-start, 68px);
+    padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
+  }
+  /* Right to left the start column is at the window's right, so the end column, at its left, clears the traffic lights. */
+  .toolbar.mac:dir(rtl) .toolbar-start {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+  }
+  .toolbar.mac:dir(rtl) .toolbar-end {
+    padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
   }
   /* Off macOS the menu button takes the bar's start, and on Windows the caption buttons its end (WindowMenuButton.tsx,
      lib/window-chrome.ts), and the bar keeps its 12px edge beyond them (the menu button, 10px in and 28px wide, then
@@ -43,15 +50,24 @@
     --start-need: calc(536px + var(--chrome-start, 0px));
   }
   .toolbar:not(.mac):not([data-tier='overflow']) .toolbar-start {
-    padding-left: var(--chrome-start, 0px);
+    padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .toolbar:not(.mac):not([data-tier='overflow']) .toolbar-end {
-    padding-right: var(--chrome-end, 0px);
+    padding-right: var(--chrome-end, 0px); /* physical: clear of the window’s own controls */
+  }
+  /* Right to left the columns swap edges, and the room for the window's controls goes with the edge. */
+  .toolbar:not(.mac):not([data-tier='overflow']):dir(rtl) .toolbar-start {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+    padding-right: var(--chrome-end, 0px); /* physical: clear of the window’s own controls */
+  }
+  .toolbar:not(.mac):not([data-tier='overflow']):dir(rtl) .toolbar-end {
+    padding-right: 0; /* physical: clear of the window’s own controls */
+    padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .toolbar:not(.mac)[data-tier='overflow'] {
     --start-need: 536px;
-    padding-left: calc(12px + var(--chrome-start, 0px));
-    padding-right: calc(12px + var(--chrome-end, 0px));
+    padding-left: calc(12px + var(--chrome-start, 0px)); /* physical: clear of the window’s own controls */
+    padding-right: calc(12px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
   }
   /* The caption buttons keep their height as the editor zooms out, so the bar is never shorter than they are and nothing
      below it runs under them (env(): the overlay's height in this page's pixels, on Windows only). */
@@ -96,7 +112,7 @@
     margin-inline: auto;
   }
   .toolbar[data-tier='overflow'] .toolbar-end {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* One 28px rail: every control in the bar (switcher, status, segments, field, zoom, toggles, Export) shares a height
      and a centre line. */
@@ -297,7 +313,8 @@
     flex: none;
     width: 28px;
     height: 28px;
-    margin: 0 4px 0 0;
+    margin-block: 0;
+    margin-inline: 0 4px;
     padding: 0;
     border: 0;
     border-radius: var(--r-sm);
@@ -352,7 +369,7 @@
      inside each, and in the centre Zoom keeps 5px of air past its chevron (.zoom-btn), so the Mode tray, whose edge is
      ink, stands 6px further off. Either way the rule reads as a midpoint (11 or 12px of clear space each side). */
   .toolbar-center .toolbar-divider {
-    margin-right: 6px;
+    margin-inline-end: 6px;
   }
   /* The Project and Page crumbs (#2888), two menus side by side, with the separator between them. Never narrower than
      their parts at their floors: the Project menu (padding 8, the project name's 48, a 4px gap and its 12px chevron),
@@ -375,7 +392,8 @@
     gap: 4px;
     min-width: 0;
     height: 28px;
-    padding: 0 4px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 4px;
     border-radius: var(--r-sm);
     border: 0;
     background: transparent;
@@ -384,7 +402,7 @@
     transition: background 120ms;
   }
   .toolbar-project {
-    padding-right: 2px;
+    padding-inline-end: 2px;
   }
   button:is(.toolbar-project, .toolbar-page):hover {
     background: color-mix(in srgb, var(--text) 10%, transparent);
@@ -584,7 +602,8 @@
     color: var(--accent-text);
   }
   .save-state:is(.ask, .wait, .error) {
-    padding: 0 6px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 6px;
     font-weight: 600;
   }
   .save-state.ask {
@@ -616,7 +635,7 @@
   .save-state .go {
     width: 12px;
     height: 12px;
-    margin-left: -1px;
+    margin-inline-start: -1px;
   }
   /* The quiet AI states lead to the AI panel too; their chevron is the faintest cue that they go somewhere. */
   .save-state.ai .go {
@@ -660,12 +679,13 @@
     min-width: calc(1ch + 3px);
     max-width: calc(4ch + 3px);
     height: 26px;
-    padding: 0 3px 0 0;
+    padding-block: 0;
+    padding-inline: 0 3px;
     border: 0;
     background: transparent;
     color: var(--text);
     font-weight: 500;
-    text-align: right;
+    text-align: end;
     font-variant-numeric: tabular-nums;
     outline: none;
     user-select: text;
@@ -709,7 +729,7 @@
   .width-error {
     position: absolute;
     top: calc(100% + 8px);
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     transform: translateX(-50%);
     display: flex;
     align-items: center;
@@ -740,7 +760,8 @@
     flex: none;
     height: 28px;
     gap: 3px;
-    padding: 0 5px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 5px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
@@ -763,7 +784,7 @@
     content: '';
     position: absolute;
     top: 3px;
-    right: 3px;
+    inset-inline-end: 3px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -821,8 +842,9 @@
   }
   .toolbar .export-btn {
     height: 28px;
-    margin-left: 2px;
-    padding: 0 12px 0 10px;
+    margin-inline-start: 2px;
+    padding-block: 0;
+    padding-inline: 10px 12px;
   }
   /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
   .toolbar .export-btn {
@@ -831,7 +853,7 @@
   .toolbar .export-unexported-dot {
     position: absolute;
     top: 4px;
-    right: 4px;
+    inset-inline-end: 4px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -852,11 +874,12 @@
     border-radius: var(--r-sm);
     background: none;
     color: var(--text-2);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .toolbar .publish-state[data-menu] {
-    padding: 0 6px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 6px;
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--border-control);
   }

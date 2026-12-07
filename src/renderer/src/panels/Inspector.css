@@ -130,7 +130,7 @@
   }
   /* Icon buttons carry their own padding; pull them in so the glyphs line up with the panel's right edge. */
   .insp-actions:has(> .icon-btn:last-child) {
-    margin-right: -4px;
+    margin-inline-end: -4px;
   }
   /* Scope notes say who a change affects. Each scope has its own hue, icon and words. */
   .insp-scope {
@@ -204,7 +204,7 @@
   }
   .insp-problems .insp-more {
     align-self: flex-start;
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
   .insp-scope.danger {
     padding: 7px 10px;
@@ -224,18 +224,19 @@
     flex: 1 1 calc(100% - 20px);
   }
   .insp-scope:is(.shared, .definition, .danger) > :is(.insp-mini-row, .insp-mini) {
-    margin: 0 -4px -3px auto;
+    margin-block: 0 -3px;
+    margin-inline: auto -4px;
   }
   .insp .section-body {
     gap: 12px;
   }
   /* Section scopes line up with the controls' right edge (the shared row adds room for actions this panel never uses). */
   .insp .section > .row {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   /* A section's name stays on one line; its state summary is what gives way. */
   .insp .section-head {
-    padding-right: 14px;
+    padding-inline-end: 14px;
     white-space: nowrap;
   }
   .insp .section-head svg.chev {
@@ -252,7 +253,7 @@
   /* A closed section's state summary gives way before the section's name does. */
   .insp .section-head .scope {
     min-width: 0;
-    padding-left: 8px;
+    padding-inline-start: 8px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -262,7 +263,8 @@
     align-items: center;
     gap: 2px;
     flex: none;
-    margin: -3px -6px -3px auto;
+    margin-block: -3px;
+    margin-inline: auto -6px;
   }
   .insp-mini {
     display: inline-flex;
@@ -327,7 +329,7 @@
   }
   .contract-bind > .insp-mini {
     align-self: flex-start;
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
   .contract-bind-line {
     display: flex;
@@ -337,7 +339,7 @@
     font-size: 12px;
   }
   .contract-bind-line > .faint {
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   .contract-box {
     display: flex;
@@ -430,7 +432,7 @@
     align-items: center;
     gap: 8px;
     min-height: 24px;
-    margin-left: auto;
+    margin-inline-start: auto;
     font-size: 12px;
     color: var(--text-2);
   }
@@ -442,7 +444,8 @@
   }
   .contract-fields > .contract-list {
     gap: 4px;
-    margin: 0 0 2px 20px;
+    margin-block: 0 2px;
+    margin-inline: 20px 0;
   }
   /* A design's default table (DefaultTableField), with its sample switch under it. */
   .default-table {
@@ -453,7 +456,7 @@
   }
   .default-table > .contract-required {
     align-self: flex-start;
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .contract-field {
     display: flex;
@@ -514,14 +517,15 @@
   }
   /* Clear deletes at once (Undo is in its toast): red ink, at the far end from Move out. */
   .placed-slot .contract-actions > .btn-danger {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .slot-content {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 1px;
-    margin: 0 0 0 -6px;
+    margin-block: 0;
+    margin-inline: -6px 0;
     padding: 0;
     list-style: none;
   }
@@ -566,11 +570,11 @@
     width: auto;
   }
   .contract-add > .contract-add-end {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .contract-uses > ul {
     margin: 0;
-    padding-left: 34px;
+    padding-inline-start: 34px;
   }
   .contract-preview .insert-live {
     max-width: 100%;
@@ -609,7 +613,8 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 1px;
-    margin: 0 0 0 -6px;
+    margin-block: 0;
+    margin-inline: -6px 0;
     padding: 0;
     list-style: none;
   }
@@ -655,8 +660,8 @@
     flex-direction: column;
     gap: 8px;
     margin-top: 8px;
-    padding-left: 10px;
-    border-left: 2px solid var(--border);
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border);
   }
   /* A page's translations: each row one thing, the page (its title, and its language and status under it) and Unlink. */
   .insp-translations {
@@ -679,13 +684,13 @@
     align-items: flex-start;
     flex: 1 1 auto;
     min-width: 0;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     padding: 4px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
-    text-align: left;
+    text-align: start;
   }
   .insp-translation:hover {
     background: var(--hover);
@@ -711,7 +716,7 @@
     width: 100%;
     overflow: hidden;
     white-space: nowrap;
-    text-align: left;
+    text-align: start;
   }
   /* Open, it is pressed in, as a button that owns a popover is. */
   .insp-inside[aria-expanded='true'] {
@@ -737,11 +742,13 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px;
-    margin: -2px 0 0 -6px;
+    margin-block: -2px 0;
+    margin-inline: -6px 0;
     font-size: 12px;
   }
   .insp-parts > .faint {
-    padding: 0 4px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 4px;
   }
   .insp-inline-btn,
   .insp-add,
@@ -832,7 +839,7 @@
     color: var(--text-2);
   }
   .insp-group-title {
-    float: left;
+    float: inline-start;
     width: 100%;
     margin: 0;
     padding: 0;
@@ -995,7 +1002,7 @@
     min-height: 26px;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
   }
   /* A list and the button beside it that types an ID instead. */
   .insp-link-pair {
@@ -1024,7 +1031,7 @@
     flex: none;
     align-self: flex-start;
     gap: 4px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     padding-inline: 6px;
     color: var(--text-2);
   }
@@ -1088,7 +1095,7 @@
     gap: 6px;
     width: 100%;
     min-width: 0;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .insp-page-btn .insp-page-title {
@@ -1120,7 +1127,7 @@
   }
   .insp-page-search svg {
     position: absolute;
-    left: 8px;
+    inset-inline-start: 8px;
     top: 6px;
     width: 14px;
     height: 14px;
@@ -1129,7 +1136,7 @@
   }
   .insp-page-search .input {
     width: 100%;
-    padding-left: 28px;
+    padding-inline-start: 28px;
   }
   .insp-page-list:not([hidden]) {
     position: relative;
@@ -1148,7 +1155,8 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 4px 26px 4px 8px;
+    padding-block: 4px;
+    padding-inline: 8px 26px;
     border-radius: var(--r-sm);
     font-size: 12px;
     line-height: 16px;
@@ -1188,7 +1196,7 @@
   }
   .insp-page-check {
     position: absolute;
-    right: 8px;
+    inset-inline-end: 8px;
     top: 6px;
     width: 14px;
     height: 14px;
@@ -1201,7 +1209,7 @@
     align-items: flex-start;
     gap: 6px;
     min-height: 24px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     padding: 0 6px;
     border-radius: var(--r-sm);
     font-size: 12px;
@@ -1241,11 +1249,12 @@
   .insp-link-more-state {
     flex: 1 1 auto;
     min-width: 0;
-    text-align: right;
+    text-align: end;
     color: var(--text-3);
   }
   .insp-link-more .link-rels {
-    padding: 4px 0 0 14px;
+    padding-block: 4px 0;
+    padding-inline: 14px 0;
   }
   /* An entrance's advanced options: the house fold under the Entrance field, saying what is set beside its name. */
   .insp-entrance-more > .disclosure-trigger {
@@ -1602,7 +1611,7 @@
     background: none;
     color: var(--text-2);
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     min-width: 0;
   }
@@ -1742,7 +1751,7 @@
     flex-wrap: wrap;
   }
   .insp-pick-room {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .insp-pick-fix {
     display: flex;
@@ -1763,7 +1772,7 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
-    text-align: right;
+    text-align: end;
     font-variant-numeric: tabular-nums;
   }
   /* Logos and transparent pictures shown whole sit on the same neutral checker as in Assets, in every image picker and its preview. */
@@ -1792,7 +1801,7 @@
   .insp-pick-num {
     position: absolute;
     top: 6px;
-    left: 6px;
+    inset-inline-start: 6px;
     min-width: 20px;
     height: 20px;
     padding: 0 5px;
@@ -1822,7 +1831,8 @@
     align-items: center;
     gap: 6px;
     min-height: 30px;
-    padding: 3px 2px 3px 4px;
+    padding-block: 3px;
+    padding-inline: 4px 2px;
     border-radius: var(--r-sm);
     font-size: 12px;
     color: var(--text);
@@ -1848,7 +1858,8 @@
     align-items: center;
     gap: 3px;
     min-height: 18px;
-    padding: 0 6px 0 4px;
+    padding-block: 0;
+    padding-inline: 4px 6px;
     border-radius: var(--r-sm);
     background: var(--red-soft);
     color: var(--red-ink);
@@ -1912,10 +1923,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 8px 0 3px;
+    padding-block: 0;
+    padding-inline: 3px 8px;
     background: var(--raised);
     color: var(--text);
-    text-align: left;
+    text-align: start;
     user-select: none;
   }
   .insp-icon-swatch {
@@ -1978,7 +1990,8 @@
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 4px 8px 8px;
+    padding-block: 0 8px;
+    padding-inline: 8px 4px;
     scrollbar-gutter: stable;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
@@ -2037,7 +2050,7 @@
     height: 36px;
     padding: 0 9px;
     font-size: 13px;
-    text-align: left;
+    text-align: start;
   }
   .insp-icon-tile:focus-visible {
     outline: 2px solid var(--focus);
@@ -2088,7 +2101,8 @@
     align-items: center;
     gap: 8px;
     min-height: 34px;
-    padding: 0 12px 0 19px;
+    padding-block: 0;
+    padding-inline: 19px 12px;
     transition: box-shadow 120ms;
     border-top: 1px solid var(--border);
     font-size: 12px;
@@ -2173,7 +2187,7 @@
     min-height: 28px;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
     overflow-wrap: anywhere;
   }
   .action-grid .btn svg {
@@ -2204,7 +2218,7 @@
     border-radius: var(--r-md);
     background: var(--raised);
     box-shadow: var(--card-ring);
-    text-align: left;
+    text-align: start;
     transition: box-shadow 140ms;
   }
   .insp-goto:hover {
@@ -2277,7 +2291,7 @@
     min-height: 26px;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
   }
   /* Locked (#2404): the way to unlock it above what it is, which shows as it stands and takes no input. */
   .insp .insp-lock {

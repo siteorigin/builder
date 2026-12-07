@@ -198,7 +198,7 @@
     color: var(--text);
     font: inherit;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
   }
   .publish-popover .publish-popover-body + .publish-popover-row {
     margin-top: 12px;

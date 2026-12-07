@@ -15,7 +15,7 @@
     color: var(--text-2);
   }
   .post-terms-count {
-    margin-left: auto;
+    margin-inline-start: auto;
     font-weight: 400;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
@@ -71,7 +71,8 @@
     align-items: center;
     gap: 2px;
     height: 26px;
-    padding: 0 1px 0 9px;
+    padding-block: 0;
+    padding-inline: 9px 1px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -104,7 +105,7 @@
     min-width: 0;
   }
   .post-terms-add .input.with-icon {
-    padding-left: 26px;
+    padding-inline-start: 26px;
   }
   /* Wide enough for Add and Choose alike, so the field never moves under the caret. */
   .post-terms-add-btn {
@@ -112,7 +113,7 @@
   }
   .post-terms-find {
     position: absolute;
-    left: 8px;
+    inset-inline-start: 8px;
     top: 50%;
     width: 13px;
     height: 13px;
@@ -203,7 +204,8 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 7px 6px 7px 10px;
+    padding-block: 7px;
+    padding-inline: 10px 6px;
     border-radius: var(--r-sm);
   }
   .term-row:hover:not(.editing) {
@@ -237,7 +239,8 @@
   }
   .term-name-input {
     height: 26px;
-    margin: -3px 0 -1px -10px;
+    margin-block: -3px -1px;
+    margin-inline: -10px 0;
     width: calc(100% + 10px);
     font-size: 13px;
     font-weight: 500;
@@ -281,8 +284,9 @@
     max-width: 100%;
     min-width: 0;
     min-height: 24px;
-    margin-left: -6px;
-    padding: 0 6px 0 2px;
+    margin-inline-start: -6px;
+    padding-block: 0;
+    padding-inline: 2px 6px;
     border: 0;
     border-radius: var(--r-xs);
     background: none;
@@ -306,7 +310,7 @@
   }
   .term-describe-value {
     min-width: 0;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-weight: 400;
     color: var(--text-3);
   }

@@ -20,12 +20,12 @@
     gap: 2px;
   }
   .rich-tools-group + .rich-tools-group {
-    margin-left: 9px;
+    margin-inline-start: 9px;
   }
   .rich-tools-group + .rich-tools-group::before {
     content: '';
     position: absolute;
-    left: -5px;
+    inset-inline-start: -5px;
     top: 4px;
     bottom: 4px;
     width: 1px;
@@ -39,11 +39,11 @@
   .rich-tools .icon-btn[aria-pressed='true'][aria-disabled='true']::after {
     content: '';
     position: absolute;
-    left: 50%;
+    inset-inline-start: 50%;
     bottom: 1px;
     width: 4px;
     height: 4px;
-    margin-left: -2px;
+    margin-inline-start: -2px;
     border-radius: 50%;
     background: var(--disabled-ink);
   }
@@ -93,7 +93,8 @@
   .rich-link .input::-webkit-calendar-picker-indicator {
     width: 10px;
     height: 10px;
-    margin: 0 -2px 0 6px;
+    margin-block: 0;
+    margin-inline: 6px -2px;
     padding: 0;
     opacity: 1;
     cursor: pointer;
@@ -121,8 +122,8 @@
     gap: 6px;
   }
   .rich-link-remove {
-    margin-right: auto;
-    padding-left: 6px;
+    margin-inline-end: auto;
+    padding-inline-start: 6px;
   }
   .rich-link-remove svg {
     width: 14px;

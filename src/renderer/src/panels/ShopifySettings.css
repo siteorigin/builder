@@ -137,17 +137,18 @@
   }
   /* A ghost button at the end of a line sits on the card's edge, as the fields above it do: its padding is inside. */
   .shopify-head > .btn-ghost {
-    margin: -4px -8px -4px 0;
+    margin-block: -4px;
+    margin-inline: 0 -8px;
   }
   .shopify-actions > .btn-ghost:last-child {
-    margin-right: -8px;
+    margin-inline-end: -8px;
   }
   .shopify-actions .shopify-cancel {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .shopify-actions > .link-btn,
   .shopify-actions > .shopify-link {
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-size: 12.5px;
   }
   .shopify-link,
@@ -258,13 +259,13 @@
     font-size: 12px;
   }
   .shopify-file-note {
-    margin-left: 8px;
+    margin-inline-start: 8px;
     color: var(--text-3);
     font-size: 12px;
   }
   .shopify-result-text,
   .shopify-remedies {
-    padding-left: 21px;
+    padding-inline-start: 21px;
     color: var(--text);
   }
   .shopify-remedies {
@@ -279,12 +280,12 @@
   /* A working store whose checkout still opens its password page: said plainly, with the warning tint beside it. */
   .shopify-checkout-notice {
     margin-top: 2px;
-    border-left: 2px solid var(--amber);
-    padding-left: 8px;
+    border-inline-start: 2px solid var(--amber);
+    padding-inline-start: 8px;
     color: var(--text);
   }
   .shopify-result .shopify-checkout-notice {
-    margin-left: 21px;
+    margin-inline-start: 21px;
   }
   .shopify-checkout-notice.is-saved {
     margin-top: 6px;
@@ -297,7 +298,7 @@
   .shopify-remedies li::before {
     content: '';
     position: absolute;
-    left: -11px;
+    inset-inline-start: -11px;
     top: 0.62em;
     width: 4px;
     height: 4px;
@@ -407,7 +408,7 @@
     color: var(--text-2);
   }
   .shopify-collections .shopify-catalog-label {
-    margin-right: 4px;
+    margin-inline-end: 4px;
   }
 
   /* The server endpoints (#3603): what they do, the token, then the action, each set apart from the next. The group's
@@ -428,7 +429,7 @@
   .shopify-files,
   .shopify-choices,
   .shopify-unresolved-list {
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
   .shopify-unresolved {
     display: flex;

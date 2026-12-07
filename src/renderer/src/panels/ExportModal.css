@@ -116,7 +116,7 @@
   .export-note-line {
     display: block;
     margin: 0;
-    padding-left: 0.8em;
+    padding-inline-start: 0.8em;
     text-indent: -0.8em;
     overflow-wrap: anywhere;
     text-wrap: pretty;
@@ -129,9 +129,9 @@
   /* A disclosure inside a note or row: its chevron sits on the text edge above it. */
   .export-note-toggle {
     align-self: flex-start;
-    margin-left: -6px;
-    padding-left: 4px;
-    padding-right: 8px;
+    margin-inline-start: -6px;
+    padding-inline-start: 4px;
+    padding-inline-end: 8px;
     gap: 4px;
   }
 
@@ -156,7 +156,8 @@
   .export-blocker > .btn {
     flex: none;
     align-self: flex-start;
-    margin: -2px 0 0 8px;
+    margin-block: -2px 0;
+    margin-inline: 8px 0;
   }
   /* A blocker's text and its disclosure share a row; the list it opens takes the full width below, after it in Tab order. */
   .export-blocker-head {
@@ -178,7 +179,7 @@
     flex: none;
     gap: 4px;
     margin-top: -2px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
   }
   .scope-note.danger.export-blocker,
   .export-failure {
@@ -230,8 +231,9 @@
   .export-samples-list {
     list-style: none;
     margin: 6px 0 0;
-    padding: 0 0 0 10px;
-    border-left: 2px solid var(--border);
+    padding-block: 0;
+    padding-inline: 10px 0;
+    border-inline-start: 2px solid var(--border);
   }
   .export-samples-list[hidden] {
     display: none;
@@ -283,7 +285,8 @@
     flex: none;
     align-self: center;
     gap: 4px;
-    padding: 0 9px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 9px;
     background: transparent;
     border-color: color-mix(in srgb, var(--amber) 35%, var(--border-control));
     box-shadow: none;
@@ -298,7 +301,8 @@
   .export-review-list {
     list-style: none;
     margin: 0;
-    padding: 0 12px 0 34px;
+    padding-block: 0;
+    padding-inline: 34px 12px;
   }
   .export-review-list > li {
     padding: 8px 0;
@@ -330,7 +334,7 @@
     flex: none;
   }
   .export-review-actions .btn-ghost {
-    margin-right: -6px;
+    margin-inline-end: -6px;
   }
   /* Quieter than the export itself: an outline without the lift, still a full 26px target. */
   .export-review-actions .btn:not(.btn-ghost) {
@@ -371,10 +375,11 @@
   .export-samples-places {
     list-style: none;
     margin: 6px 0 0;
-    padding: 0 0 0 10px;
+    padding-block: 0;
+    padding-inline: 10px 0;
     display: flex;
     flex-direction: column;
-    border-left: 2px solid var(--border);
+    border-inline-start: 2px solid var(--border);
     font-size: 12.5px;
   }
   .export-samples-places[hidden] {
@@ -388,7 +393,7 @@
     color: var(--text-2);
   }
   .export-samples-places li .btn {
-    margin-right: -6px;
+    margin-inline-end: -6px;
   }
   .export-samples-kept {
     display: flex;
@@ -447,7 +452,7 @@
   .export-health-mark {
     width: 14px;
     height: 14px;
-    margin-right: 6px;
+    margin-inline-end: 6px;
     vertical-align: -2px;
     color: var(--amber);
   }
@@ -576,7 +581,8 @@
   /* Why a card can't start, directly above the cards (#2752): one compact row, its fix at the end. */
   .export-why {
     align-items: center;
-    padding: 5px 8px 5px 10px;
+    padding-block: 5px;
+    padding-inline: 10px 8px;
     font-size: 12.5px;
   }
   .export-why > svg {
@@ -592,7 +598,8 @@
   }
   .export-choice .export-card {
     align-items: flex-start;
-    padding: 14px 12px 14px 14px;
+    padding-block: 14px;
+    padding-inline: 14px 12px;
   }
   .export-choice .export-card .ico {
     background: var(--active);
@@ -647,7 +654,8 @@
     white-space: nowrap;
   }
   .export-choice .export-card-end.is-ready {
-    padding: 0 4px 0 9px;
+    padding-block: 0;
+    padding-inline: 9px 4px;
     background: var(--raised);
     color: var(--text);
     box-shadow: inset 0 0 0 1px var(--border-control);
@@ -714,14 +722,15 @@
   /* The disclosure sits beside the counts it opens, not on a row of its own. */
   .export-pages-toggle {
     gap: 4px;
-    margin-left: -6px;
-    padding-left: 4px;
+    margin-inline-start: -6px;
+    padding-inline-start: 4px;
   }
   .export-pages-all {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: 10px;
-    padding: 2px 0 2px 16px;
+    padding-block: 2px;
+    padding-inline: 16px 0;
   }
   .export-pages-all[hidden] {
     display: none;
@@ -897,14 +906,14 @@
      glyph in the bullet's place and full ink, as the dialog's Visitors can't reach you yet does before the export. */
   .export-result .export-note-line {
     position: relative;
-    padding-left: 14px;
+    padding-inline-start: 14px;
     text-indent: 0;
     text-wrap: wrap;
   }
   .export-result .export-note-line::before {
     content: '';
     position: absolute;
-    left: 3px;
+    inset-inline-start: 3px;
     top: 0.62em;
     width: 4px;
     height: 4px;
@@ -916,7 +925,7 @@
   }
   .export-result .export-note-line.warn > svg {
     position: absolute;
-    left: -1px;
+    inset-inline-start: -1px;
     top: 0.22em;
     width: 12px;
     height: 12px;
@@ -924,12 +933,12 @@
   }
   .publish-outcome .export-note-line:has(> svg) {
     position: relative;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     text-indent: 0;
   }
   .publish-outcome .export-note-line > svg {
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: 0.2em;
     width: 13px;
     height: 13px;
@@ -983,7 +992,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     direction: rtl;
-    text-align: left;
+    text-align: start;
   }
   .export-path-dir bdi {
     unicode-bidi: isolate;
@@ -1074,7 +1083,7 @@
     margin-top: 4px;
   }
   .export-history-hint {
-    margin-left: 2px;
+    margin-inline-start: 2px;
     color: var(--text-2);
   }
   .export-row-notes-wrap {
@@ -1116,7 +1125,8 @@
   }
   .export-browser-check-list {
     margin: 0;
-    padding: 6px 8px 6px 22px;
+    padding-block: 6px;
+    padding-inline: 22px 8px;
     max-height: 180px;
     overflow: auto;
     border-radius: 6px;
@@ -1145,13 +1155,13 @@
   }
   .export-row-notes .export-note-line {
     position: relative;
-    padding-left: 14px;
+    padding-inline-start: 14px;
     text-indent: 0;
   }
   .export-row-notes .export-note-line::before {
     content: '';
     position: absolute;
-    left: 3px;
+    inset-inline-start: 3px;
     top: 0.62em;
     width: 4px;
     height: 4px;
@@ -1160,7 +1170,7 @@
   }
   /* Folded notes open under their disclosure's label. */
   .export-note-toggle + .export-row-notes {
-    padding-left: 14px;
+    padding-inline-start: 14px;
   }
 
   /* A failed build's report: closed until asked for, copyable either way. */
@@ -1168,11 +1178,12 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 0 12px 10px 34px;
+    padding-block: 0 10px;
+    padding-inline: 34px 12px;
   }
   .build-details .export-details-toggle {
     gap: 4px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
   }
   /* The fix names a page, and a long title wraps inside the button rather than pushing past the card. */
   .build-details .export-fix {
@@ -1181,11 +1192,11 @@
     min-height: 26px;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
   }
   .build-details .row > .export-details-toggle:first-child {
-    margin-left: -6px;
-    padding-left: 4px;
+    margin-inline-start: -6px;
+    padding-inline-start: 4px;
   }
   .export-failure .build-details [role='status'] {
     color: var(--text-2);
@@ -1262,8 +1273,8 @@
   }
   .client-review-toggle {
     gap: 4px;
-    margin-left: -6px;
-    padding-left: 4px;
+    margin-inline-start: -6px;
+    padding-inline-start: 4px;
     font-weight: 600;
   }
   .client-review-toggle:not(:disabled, [aria-disabled='true']) {
@@ -1340,7 +1351,7 @@
     margin-bottom: 4px;
   }
   .client-review-count {
-    margin-left: auto;
+    margin-inline-start: auto;
     color: var(--text-2);
   }
   .client-review-widths {
@@ -1526,7 +1537,7 @@
     background: none;
     color: var(--text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .publish-checks-toggle[aria-expanded='true'] {
@@ -1580,9 +1591,10 @@
     gap: 2px;
     flex: none;
     align-self: center;
-    margin-left: 8px;
+    margin-inline-start: 8px;
     height: 26px;
-    padding: 0 6px 0 10px;
+    padding-block: 0;
+    padding-inline: 10px 6px;
     border-radius: var(--r-sm);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--border-control);
@@ -1658,7 +1670,7 @@
   .export-review.is-flat .export-samples-list {
     margin-top: 0;
     padding: 0;
-    border-left: 0;
+    border-inline-start: 0;
   }
   .export-review.is-flat .export-samples-list > li:first-child {
     border-top: 0;
@@ -1749,12 +1761,12 @@
     display: flex;
     align-items: flex-start;
     gap: 13px;
-    padding-left: 3px;
+    padding-inline-start: 3px;
     font-size: 12px;
     line-height: 1.45;
   }
   .publish-target-progress.is-counted {
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   .publish-target-progress strong {
     font-size: 13px;
@@ -1785,7 +1797,7 @@
     display: none;
   }
   .publish-target-check {
-    margin-left: 30px;
+    margin-inline-start: 30px;
     font-size: 12.5px;
   }
   .publish-target-check .export-note-body {
@@ -1823,7 +1835,7 @@
     color: var(--disabled-ink);
   }
   .publish-target .publish-receipt {
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   /* A site with a server's variables on its host (#2526): each with where it is set, and setting it there. */
   .publish-env {
@@ -2084,7 +2096,8 @@
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-    padding: 0 0 12px 20px;
+    padding-block: 0 12px;
+    padding-inline: 20px 0;
   }
   .publish-domain-body[hidden] {
     display: none;
@@ -2107,9 +2120,10 @@
     table-layout: fixed;
   }
   .publish-domain-records th {
-    padding: 4px 8px 4px 0;
+    padding-block: 4px;
+    padding-inline: 0 8px;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     color: var(--text-2);
     border-bottom: 1px solid var(--border);
   }
@@ -2119,7 +2133,7 @@
   /* Room between a wrapped name's Copy and the next column: it is that name's, not the value's. */
   .publish-domain-records td:nth-child(2),
   .publish-domain-records th:nth-child(2) {
-    padding-right: 18px;
+    padding-inline-end: 18px;
   }
   /* The value has the wider column: a 32-character ownership code stays on one line beside its Copy. */
   .publish-domain-records th:nth-child(2) {
@@ -2130,10 +2144,11 @@
     width: calc(var(--value-ch, 32) * 7.25px + 38px);
   }
   .publish-domain-records :is(th, td):last-child {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .publish-domain-records td {
-    padding: 5px 8px 5px 0;
+    padding-block: 5px;
+    padding-inline: 0 8px;
     vertical-align: top;
     color: var(--text);
     border-bottom: 1px solid var(--border);
@@ -2264,7 +2279,8 @@
     flex-direction: column;
     gap: 2px;
     margin: 0;
-    padding: 0 0 0 19px;
+    padding-block: 0;
+    padding-inline: 19px 0;
     list-style: none;
     font-size: 12px;
     color: var(--text);
@@ -2283,7 +2299,7 @@
     color: var(--text-3);
   }
   .publish-domain-conflict > .publish-domain-hint {
-    padding-left: 19px;
+    padding-inline-start: 19px;
   }
   .publish-domain-warn.is-done > svg {
     color: var(--green);
@@ -2477,7 +2493,7 @@
     border-top: 1px solid var(--border);
   }
   .publish-target .publish-preview .publish-receipt {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
   .publish-preview p {
     margin: 0;
@@ -2811,7 +2827,7 @@
   }
   /* Disconnect's words sit on the right edge the fields below end at, as the sites list's Check again does. */
   .host-panel-head > .btn-ghost {
-    margin-right: -6px;
+    margin-inline-end: -6px;
     color: var(--text-2);
     font-weight: 500;
   }
@@ -2950,11 +2966,11 @@
   .host-panel-affix > .input {
     flex: 1;
     min-width: 0;
-    padding-right: 92px;
+    padding-inline-end: 92px;
   }
   .host-panel-suffix {
     position: absolute;
-    right: 10px;
+    inset-inline-end: 10px;
     font-size: 12.5px;
     color: var(--text-2);
     pointer-events: none;
@@ -2965,7 +2981,7 @@
   }
   .host-panel-more > :not(summary) {
     margin-top: 6px;
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
   .host-panel-actions {
     display: flex;
@@ -3058,7 +3074,7 @@
     color: var(--text);
   }
   .host-panel-list-head .btn-ghost {
-    margin-right: -6px;
+    margin-inline-end: -6px;
   }
   .host-panel-sites {
     display: flex;
@@ -3391,7 +3407,7 @@
     align-items: flex-start;
     gap: 6px;
     margin-top: 4px;
-    padding-left: 0;
+    padding-inline-start: 0;
     text-indent: 0;
   }
   .publish-receipt-copied {
@@ -3414,13 +3430,13 @@
   }
   .publish-notes .export-note-line {
     position: relative;
-    padding-left: 14px;
+    padding-inline-start: 14px;
     text-indent: 0;
   }
   .publish-notes .export-note-line::before {
     content: '';
     position: absolute;
-    left: 3px;
+    inset-inline-start: 3px;
     top: 0.62em;
     width: 4px;
     height: 4px;

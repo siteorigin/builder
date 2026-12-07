@@ -29,7 +29,7 @@
         max(0, var(--drop-depth, 0) - var(--layers-cap)) * var(--layers-indent-deep)
     );
     gap: 6px;
-    padding-left: var(--inset);
+    padding-inline-start: var(--inset);
   }
   /* Opaque selection fills (the tint over the panel), so the branch guides stop at the selected row. */
   .layers-tree .layer-row.selected {
@@ -124,7 +124,7 @@
   /* An unnamed text or button reads as its words; a heading's level leads them, small and quiet. An empty one, or one
      that shows a component setting, keeps its type with the words after it. */
   .layers-tree .layer-level {
-    margin-right: 5px;
+    margin-inline-end: 5px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-3);
@@ -173,7 +173,8 @@
   /* (The eye's own rules make it a grid; its face runs in one row.) */
   .layers-tree .layer-eye.with-sizes {
     width: auto;
-    padding: 0 6px 0 5px;
+    padding-block: 0;
+    padding-inline: 5px 6px;
     grid-auto-flow: column;
     align-items: center;
     gap: 3px;
@@ -197,7 +198,7 @@
   /* The eye sits 3px from the options button: two full 24px targets, not a 6px gutter between them. */
   .layers-tree .layer-eye {
     flex: none;
-    margin-right: -3px;
+    margin-inline-end: -3px;
     color: var(--text-3);
     display: none;
   }
@@ -263,7 +264,7 @@
   .layers-tree .layer-row.is-custom .layer-kind::after {
     content: '';
     position: absolute;
-    right: -2px;
+    inset-inline-end: -2px;
     top: -2px;
     width: 5px;
     height: 5px;
@@ -299,7 +300,7 @@
     position: absolute;
     top: 0;
     bottom: -1px;
-    left: calc(
+    inset-inline-start: calc(
       var(--layers-pad) + min(var(--g), var(--layers-cap)) * var(--layers-indent) + max(0, var(--g) - var(--layers-cap)) *
         var(--layers-indent-deep) + 4px
     );
@@ -325,7 +326,8 @@
   /* A heading inside a branch ("Parts", "Hidden by Grid") starts at the chevron column of the rows it heads, as the
      panel's own group labels do, so it never reads as one of them. */
   .layers-sublabel {
-    padding: 6px 8px 2px calc(var(--inset) + 2px);
+    padding-block: 6px 2px;
+    padding-inline: calc(var(--inset) + 2px) 8px;
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
@@ -366,7 +368,7 @@
   }
   .layers-tree .layer-slot-empty {
     flex: none;
-    padding-right: 6px;
+    padding-inline-end: 6px;
     font-size: 12px;
     font-style: italic;
     color: var(--text-3);
@@ -418,7 +420,7 @@
   .layers-drag-badge {
     position: fixed;
     top: -100px;
-    left: -100px;
+    left: -100px; /* physical: placed in screen coordinates */
     padding: 4px 9px;
     border-radius: var(--r-sm);
     background: var(--accent-fill);
@@ -436,14 +438,14 @@
   }
   .layers-tree .inline-edit {
     height: 24px;
-    margin-left: -3px;
+    margin-inline-start: -3px;
     padding: 0 5px;
     font-weight: 400;
   }
   .layers-tree .layer-row.drop-before::before,
   .layers-tree .layer-row.drop-after::after {
-    left: calc(var(--drop-inset) - 1px);
-    right: 6px;
+    inset-inline-start: calc(var(--drop-inset) - 1px);
+    inset-inline-end: 6px;
     height: 8px;
     border-radius: 0;
     background:
@@ -495,7 +497,7 @@
   .layers-tree .layer-drop-tag {
     position: absolute;
     top: -8px;
-    right: 8px;
+    inset-inline-end: 8px;
     max-inline-size: 60%;
     height: 16px;
     display: inline-flex;
@@ -520,7 +522,7 @@
      A row with a size tag keeps its name when pointed at: hiding is in its menu. */
   /* In Layers the empty state lines up with the Header and Footer glyphs above and below it. */
   .layers-tree .layers-empty {
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   .layers-tree {
     container: layers / inline-size;
@@ -542,10 +544,10 @@
     }
     /* The 4px gap is already tight: no pull towards the options button. */
     .layers-tree .layer-eye {
-      margin-right: 0;
+      margin-inline-end: 0;
     }
     .layers-tree .layers-empty {
-      padding-left: 24px;
+      padding-inline-start: 24px;
     }
     /* The rows start 4px further out: the group labels keep their glyphs over the rows' chevrons. */
     .layers-tree .list-section {
@@ -570,7 +572,8 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-    padding: 4px 14px 12px 33px;
+    padding-block: 4px 12px;
+    padding-inline: 33px 14px;
   }
   .layers-empty p {
     margin: 0;
@@ -587,7 +590,8 @@
   }
   /* Layers or the page's heading outline. */
   .layers-views {
-    padding: 0 10px 8px 14px;
+    padding-block: 0 8px;
+    padding-inline: 14px 10px;
     flex: none;
     border-bottom: 1px solid transparent;
   }
@@ -620,7 +624,8 @@
     gap: 2px;
     min-height: 30px;
     margin: 6px 6px 8px;
-    padding: 2px 3px 2px 8px;
+    padding-block: 2px;
+    padding-inline: 8px 3px;
     flex: none;
     border-radius: var(--r-sm);
     background: var(--accent-soft);
@@ -656,12 +661,13 @@
   /* Actions is a button at rest (a raised face and the control edge), not a second word beside the count. */
   .layers-picked-actions {
     flex: none;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     display: inline-flex;
     align-items: center;
     gap: 3px;
     height: 24px;
-    padding: 0 6px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -708,7 +714,7 @@
   }
   .status-bar .crumbs-count {
     flex: none;
-    margin-left: 6px;
+    margin-inline-start: 6px;
     padding: 0 6px;
     border-radius: var(--r-sm);
     background: var(--accent-soft);
@@ -729,16 +735,19 @@
      right inset, ends where it ends. */
   .outline-view {
     container: outline / inline-size;
-    padding: 0 0 12px 10px;
+    padding-block: 0 12px;
+    padding-inline: 10px 0;
   }
   .outline-summary {
-    padding: 0 0 8px 4px;
+    padding-block: 0 8px;
+    padding-inline: 4px 0;
   }
   .outline-summary:empty {
     padding: 0;
   }
   .outline-held {
-    margin: 0 0 8px 4px;
+    margin-block: 0 8px;
+    margin-inline: 4px 0;
   }
   /* The summary's one action: a small button the width of its words, on a line of its own under them. */
   .outline-summary-action {
@@ -863,7 +872,8 @@
     align-items: flex-start;
     gap: var(--row-gap);
     min-height: 30px;
-    padding: 5px var(--row-pad) 5px calc(var(--row-pad) + var(--indent));
+    padding-block: 5px;
+    padding-inline: calc(var(--row-pad) + var(--indent)) var(--row-pad);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -965,7 +975,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 6px;
-    padding: 6px 0 10px calc(var(--row-pad) + 18px + var(--row-gap) + var(--indent));
+    padding-block: 6px 10px;
+    padding-inline: calc(var(--row-pad) + 18px + var(--row-gap) + var(--indent)) 0;
   }
   .outline-next[hidden] {
     display: none;
@@ -1018,7 +1029,7 @@
   .panel-head .layers-subject-head {
     display: flex;
     min-width: 0;
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
   .layers-subject {
     display: inline-flex;
@@ -1027,7 +1038,8 @@
     min-width: 0;
     max-width: 100%;
     height: 28px;
-    padding: 0 4px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 4px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;

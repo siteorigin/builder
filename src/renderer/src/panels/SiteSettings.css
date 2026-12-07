@@ -117,7 +117,7 @@
     color: var(--text);
   }
   .ssv-scroll .ssv-group .section > .row {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .ssv-scroll .ssv-group .section-head {
     height: 48px;
@@ -130,15 +130,15 @@
     background: var(--hover);
   }
   .ssv-scroll .ssv-group .section-head[aria-expanded='true'] {
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
   /* The fold's mark at the row's end, after what the section is set to, so every card's title starts on one edge. */
   .ssv-scroll .ssv-group .section-head svg.chev {
     order: 2;
     width: 14px;
     height: 14px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* At the row's end it points down to open and up to close, as a fold does, not right as a row that leads elsewhere. */
   .ssv-scroll .ssv-group .section-head[aria-expanded='false'] svg.chev {
@@ -149,15 +149,15 @@
   }
   .ssv-scroll .ssv-group .section-head .scope {
     order: 1;
-    margin-left: auto;
-    padding-left: 12px;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
   }
   .ssv-scroll .ssv-group .section-head .scope + svg.chev,
   .ssv-scroll .ssv-group .section-head:has(.scope) svg.chev {
-    margin-left: 10px;
+    margin-inline-start: 10px;
   }
   /* What it is set to is for the closed card: open, the fields below say it. */
   .ssv-scroll .ssv-group .section-head[aria-expanded='true'] .scope {
@@ -304,7 +304,7 @@
     font: inherit;
     font-size: 13px;
     line-height: 18px;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     outline-offset: -2px;
   }

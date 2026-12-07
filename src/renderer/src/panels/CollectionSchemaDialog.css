@@ -12,7 +12,7 @@
   /* The body's scrollbar sits in a reserved gutter, slim and inset as Settings' is, so the content's right edge lines
      up with Close whether or not it scrolls, and a field brought into view by focus clears the fixed head and foot. */
   .modal-body:has(> .cs) {
-    padding-right: 8px;
+    padding-inline-end: 8px;
     scrollbar-gutter: stable;
     scroll-padding-block: 16px;
   }
@@ -56,7 +56,7 @@
   }
   /* A setting that only applies while the one above it is on sits under it, inset. */
   .cs-sub {
-    padding-left: 20px;
+    padding-inline-start: 20px;
   }
   .cs-row {
     display: grid;
@@ -96,7 +96,8 @@
     flex: 1 1 0;
     min-width: 0;
     max-width: 72ch;
-    margin: 0 auto 0 0;
+    margin-block: 0;
+    margin-inline: 0 auto;
   }
   .modal-foot:has(> .cs-error) > .grow {
     display: none;
@@ -134,7 +135,8 @@
     align-items: center;
     gap: 4px;
     min-width: 0;
-    padding: 4px 6px 4px 4px;
+    padding-block: 4px;
+    padding-inline: 4px 6px;
   }
   /* The fold is the whole line up to the move buttons, in columns that line up down the list and under the list's
      head: chevron, name (the most room), kind with what it is set to, then the name layouts read it by. */
@@ -148,7 +150,8 @@
   .cs-fields-head {
     display: grid;
     margin-bottom: -4px;
-    padding: 0 calc(1px + 6px + 4px + 50px + 8px) 0 calc(1px + 4px + 6px);
+    padding-block: 0;
+    padding-inline: calc(1px + 4px + 6px) calc(1px + 6px + 4px + 50px + 8px);
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
@@ -159,13 +162,14 @@
     align-items: center;
     min-width: 0;
     min-height: 32px;
-    padding: 6px 8px 6px 6px;
+    padding-block: 6px;
+    padding-inline: 6px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font-size: 13px;
-    text-align: left;
+    text-align: start;
     cursor: default;
   }
   .cs-field-toggle:hover {
@@ -253,13 +257,14 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin: -2px -4px -4px 0;
+    margin-block: -2px -4px;
+    margin-inline: 0 -4px;
   }
   .cs-field-foot > .cs-remove {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .cs-check-why {
-    margin-left: -4px;
+    margin-inline-start: -4px;
     color: var(--text-3);
   }
   /* A neutral hover keeps the red label above 4.5:1, as the property editor's Remove does. */
@@ -316,7 +321,7 @@
   /* An Add inside a field is a quiet line whose glyph starts at the edge of the inputs above it. */
   .cs-add-inline {
     align-self: flex-start;
-    margin-left: -12px;
+    margin-inline-start: -12px;
   }
 
   /* A list field's rows (ListCells): what a row is called, then each field a row fills in, as rows under hairlines
@@ -374,7 +379,7 @@
     height: 30px;
   }
   .cs-cell-remove {
-    margin-left: 12px;
+    margin-inline-start: 12px;
   }
 
   /* The groupings: one row each, its name as wide as a field's label, then its remove button. */

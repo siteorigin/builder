@@ -250,12 +250,13 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
-    padding: 8px 24px 8px 8px;
+    padding-block: 8px;
+    padding-inline: 8px 24px;
     border-radius: var(--r-md);
     border: 1px solid var(--border-control);
     background: var(--raised);
     color: var(--text);
-    text-align: left;
+    text-align: start;
     transition:
       border-color 120ms,
       box-shadow 120ms;
@@ -339,7 +340,7 @@
   .theme-card .mark {
     position: absolute;
     top: 8px;
-    right: 8px;
+    inset-inline-end: 8px;
     width: 14px;
     height: 14px;
     display: grid;
@@ -397,7 +398,7 @@
     white-space: nowrap;
   }
   .np-theme-note .np-theme-sep {
-    margin-right: 8px;
+    margin-inline-end: 8px;
   }
   .np-theme-note .np-theme-name {
     color: var(--text-2);
@@ -421,7 +422,7 @@
     border: 1px solid var(--border-control);
     background: var(--raised);
     color: var(--text);
-    text-align: left;
+    text-align: start;
     overflow: hidden;
     transition:
       border-color 120ms,
@@ -510,7 +511,7 @@
     font-weight: 600;
   }
   .starter-card .blurb {
-    padding-left: 24px;
+    padding-inline-start: 24px;
     font-size: 13px;
     line-height: 18px;
     color: var(--text-2);
@@ -593,7 +594,7 @@
   .starter-art .sheet-nav {
     display: flex;
     gap: 0.6em;
-    margin-left: auto;
+    margin-inline-start: auto;
     flex: none;
     color: var(--site-muted, var(--text-2));
     font-family: var(--site-body, inherit);
@@ -674,7 +675,7 @@
   /* The reserved gutter (--np-gutter, measured by the form) comes out of the body's right padding, so the form lines up
      with the header and the footer's buttons. */
   .modal-body:has(> .new-project-form) {
-    padding-right: max(0px, calc(18px - var(--np-gutter, 0px)));
+    padding-inline-end: max(0px, calc(18px - var(--np-gutter, 0px)));
   }
   /* The previews give back the height of a problem and of a wrapped destination at every window size, up to their
      ceiling as well as below it, so the dialog keeps its height and Create its place while a name is typed. */
@@ -756,7 +757,8 @@
     align-items: center;
     gap: 6px;
     height: 26px;
-    padding: 0 9px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 9px;
     border: 1px solid var(--border);
     border-radius: 13px;
     background: var(--raised);
@@ -788,7 +790,7 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
   }
   .np-swatches i + i {
-    margin-left: -4px;
+    margin-inline-start: -4px;
   }
   @media (max-height: 740px) {
     .np-option {
@@ -890,7 +892,7 @@
   .progress-step:not(:last-child)::before {
     content: '';
     position: absolute;
-    left: 9px;
+    inset-inline-start: 9px;
     top: 24px;
     bottom: 4px;
     width: 2px;
@@ -977,7 +979,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    margin-right: auto;
+    margin-inline-end: auto;
     font-size: 12px;
     color: var(--text-2);
   }
@@ -1039,7 +1041,7 @@
     color: var(--text-2);
   }
   .unpack-count > .elapsed {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* A long project name wraps its title: the icon and Close stay level with its first line. */
   .modal:has(> .modal-body > .unpack-body) > .modal-head {
@@ -1080,7 +1082,7 @@
     flex-wrap: wrap;
   }
   .modal-foot .damaged-remove {
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   .damaged-versions {
     margin: 0;
@@ -1198,7 +1200,7 @@
   }
   .trust-summary ul {
     margin: 0;
-    padding-left: 20px;
+    padding-inline-start: 20px;
   }
   .trust-summary .trust-summary-partial {
     font-size: 12px;

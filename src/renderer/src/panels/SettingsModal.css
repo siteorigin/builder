@@ -45,7 +45,8 @@
     flex: 1 1 auto;
     gap: 12px;
     min-height: 0;
-    padding: 18px 10px 20px 20px;
+    padding-block: 18px 20px;
+    padding-inline: 20px 10px;
     overflow-y: auto;
     scrollbar-gutter: stable;
     scroll-padding-block: 16px;
@@ -167,7 +168,7 @@
   }
   .settings-shortcut-table caption {
     caption-side: top;
-    text-align: left;
+    text-align: start;
     padding: 0 2px 6px;
     font-weight: 600;
     color: var(--text-2);
@@ -180,12 +181,12 @@
     border-top: 1px solid var(--border);
   }
   .settings-shortcut-table th[scope='row'] {
-    text-align: left;
+    text-align: start;
     font-weight: 400;
     color: var(--text);
   }
   .settings-shortcut-table td {
-    text-align: right;
+    text-align: end;
     white-space: nowrap;
     color: var(--text-2);
   }
@@ -304,12 +305,13 @@
     gap: 10px;
     width: 100%;
     min-height: 46px;
-    padding: 8px 14px 8px 12px;
+    padding-block: 8px;
+    padding-inline: 12px 14px;
     border: 0;
     background: none;
     font: inherit;
     color: var(--text);
-    text-align: left;
+    text-align: start;
     outline-offset: -2px;
     cursor: default;
   }
@@ -317,12 +319,12 @@
     background: var(--hover);
   }
   .settings-provider-row:first-child > .settings-provider-toggle {
-    border-top-left-radius: calc(var(--r-md) - 1px);
-    border-top-right-radius: calc(var(--r-md) - 1px);
+    border-start-start-radius: calc(var(--r-md) - 1px);
+    border-start-end-radius: calc(var(--r-md) - 1px);
   }
   .settings-provider-row:last-child:not(.open) > .settings-provider-toggle {
-    border-bottom-left-radius: calc(var(--r-md) - 1px);
-    border-bottom-right-radius: calc(var(--r-md) - 1px);
+    border-end-start-radius: calc(var(--r-md) - 1px);
+    border-end-end-radius: calc(var(--r-md) - 1px);
   }
   .settings-provider-icon {
     display: grid;
@@ -453,7 +455,7 @@
   }
   .settings-status.choice .settings-status-actions {
     flex-wrap: wrap;
-    margin-left: 44px;
+    margin-inline-start: 44px;
   }
   .settings-status.ready .settings-status-icon {
     background: var(--green-soft);
@@ -477,7 +479,8 @@
     align-items: center;
     gap: 8px;
     min-height: 40px;
-    padding: 6px 6px 6px 12px;
+    padding-block: 6px;
+    padding-inline: 12px 6px;
     border-radius: var(--r-sm);
     background: var(--panel-2);
   }
@@ -533,7 +536,8 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 9px 12px 10px 10px;
+    padding-block: 9px 10px;
+    padding-inline: 10px 12px;
     border-radius: var(--r-sm);
     background: var(--red-soft);
     font-size: 12px;
@@ -634,7 +638,7 @@
     border-radius: 0;
   }
   .settings-advanced-flag {
-    margin-left: auto;
+    margin-inline-start: auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -782,7 +786,7 @@
   }
   .my-dev-refused {
     margin: 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     display: grid;
     gap: 4px;
     font-size: 12px;

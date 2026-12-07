@@ -68,11 +68,18 @@
   }
   .sk-toolbar[data-tier='overflow'] .sk-toolbar-end {
     min-width: 276px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* Clear of the traffic lights by the bar's 12px, wherever the window says they end (Toolbar.css). */
   .sk-toolbar.mac .sk-toolbar-start {
-    padding-left: var(--chrome-start, 68px);
+    padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
+  }
+  /* Right to left the start column is at the window's right, so the end column, at its left, clears the traffic lights. */
+  .sk-toolbar.mac:dir(rtl) .sk-toolbar-start {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+  }
+  .sk-toolbar.mac:dir(rtl) .sk-toolbar-end {
+    padding-left: var(--chrome-start, 68px); /* physical: clear of the window’s own controls */
   }
   /* The window's chrome off macOS, kept free as the toolbar keeps it (Toolbar.css). */
   .sk-toolbar:not(.mac) {
@@ -84,15 +91,24 @@
     --sk-rest: calc(608px + var(--chrome-end, 0px));
   }
   .sk-toolbar:not(.mac):not([data-tier='overflow']) .sk-toolbar-start {
-    padding-left: var(--chrome-start, 0px);
+    padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .sk-toolbar:not(.mac):not([data-tier='overflow']) .sk-toolbar-end {
-    padding-right: var(--chrome-end, 0px);
+    padding-right: var(--chrome-end, 0px); /* physical: clear of the window’s own controls */
+  }
+  /* Right to left the columns swap edges, and the room for the window's controls goes with the edge. */
+  .sk-toolbar:not(.mac):not([data-tier='overflow']):dir(rtl) .sk-toolbar-start {
+    padding-left: 0; /* physical: clear of the window’s own controls */
+    padding-right: var(--chrome-end, 0px); /* physical: clear of the window’s own controls */
+  }
+  .sk-toolbar:not(.mac):not([data-tier='overflow']):dir(rtl) .sk-toolbar-end {
+    padding-right: 0; /* physical: clear of the window’s own controls */
+    padding-left: var(--chrome-start, 0px); /* physical: clear of the window’s own controls */
   }
   .sk-toolbar:not(.mac)[data-tier='overflow'] {
     --start-need: 536px;
-    padding-left: calc(12px + var(--chrome-start, 0px));
-    padding-right: calc(12px + var(--chrome-end, 0px));
+    padding-left: calc(12px + var(--chrome-start, 0px)); /* physical: clear of the window’s own controls */
+    padding-right: calc(12px + var(--chrome-end, 0px)); /* physical: clear of the window’s own controls */
   }
   .sk-toolbar-start,
   .sk-toolbar-mid,
@@ -113,7 +129,8 @@
   }
   .sk-toolbar .sk-name {
     min-width: 0;
-    padding: 0 4px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 4px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -162,7 +179,7 @@
     gap: 6px;
     padding: 5px 0 8px;
     background: var(--panel);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
   }
   .sk-rail .sk-rail-btn {
     width: 34px;
@@ -182,8 +199,8 @@
     background: var(--border-strong);
   }
   .sk-rail-right {
-    border-right: 0;
-    border-left: 1px solid var(--border);
+    border-inline-end: 0;
+    border-inline-start: 1px solid var(--border);
   }
   .sk-side,
   .sk-dock {
@@ -194,17 +211,17 @@
     background: var(--panel);
   }
   .sk-side {
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
   }
   .sk-dock {
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
   }
   :where(:root[data-appearance='dark']) {
     .sk-side {
-      border-right-color: var(--border-strong);
+      border-inline-end-color: var(--border-strong);
     }
     .sk-dock {
-      border-left-color: var(--border-strong);
+      border-inline-start-color: var(--border-strong);
     }
   }
   .sk-head {
@@ -212,7 +229,8 @@
     align-items: center;
     gap: 8px;
     height: 44px;
-    padding: 0 10px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 10px;
     flex: none;
     border-bottom: 1px solid var(--border);
   }
@@ -269,7 +287,7 @@
     top: 42px;
     bottom: 28px;
     width: var(--sk-page-w);
-    left: var(--sk-page-x);
+    inset-inline-start: var(--sk-page-x);
     border-radius: var(--r-sm);
     background: white;
     box-shadow:
@@ -598,7 +616,7 @@
     display: none;
     position: absolute;
     top: 8px;
-    left: var(--sk-page-x);
+    inset-inline-start: var(--sk-page-x);
     height: 28px;
     margin: 0;
     align-items: center;

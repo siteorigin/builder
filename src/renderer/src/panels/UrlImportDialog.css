@@ -49,7 +49,7 @@
     border: 0;
     border-radius: var(--r-sm);
     background: none;
-    text-align: left;
+    text-align: start;
     font: inherit;
     font-size: 12px;
     line-height: 1.4;

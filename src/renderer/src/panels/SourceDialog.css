@@ -78,7 +78,7 @@
     min-height: 26px;
   }
   .sd-pairs-head .btn {
-    margin-right: -9px;
+    margin-inline-end: -9px;
   }
   .sd-pair {
     display: grid;
@@ -261,7 +261,7 @@
   }
   .sd-script-ref-list {
     margin: 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -270,7 +270,7 @@
   }
   .sd-script-ref-list ul {
     margin: 2px 0 0;
-    padding-left: 16px;
+    padding-inline-start: 16px;
   }
 
   /* The footer's status line. */
@@ -386,7 +386,8 @@
     grid-template-columns: minmax(0, max-content) minmax(0, 1fr) minmax(0, max-content);
     gap: 4px 12px;
     margin: 0;
-    padding: 0 0 0 22px;
+    padding-block: 0;
+    padding-inline: 22px 0;
     list-style: none;
     font-size: 12px;
     line-height: 1.5;
@@ -409,7 +410,7 @@
   .sd-gap-fix {
     justify-self: end;
     max-width: 100%;
-    text-align: right;
+    text-align: end;
     font-size: 12px;
   }
   .sd-gap-fix code {
@@ -513,7 +514,8 @@
   }
   .sd-fold > summary {
     min-height: 32px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
     border-radius: calc(var(--r-sm) - 1px);
     font-size: 12px;
     font-weight: 600;
@@ -531,15 +533,16 @@
   }
   .sd-fold-name::before {
     content: '·';
-    margin: 0 6px 0 2px;
+    margin-block: 0;
+    margin-inline: 2px 6px;
     color: var(--text-3);
   }
   .sd-fold-note {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-left: auto;
-    padding-left: 12px;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
     font-weight: 500;
     color: var(--text-2);
     white-space: nowrap;
@@ -595,7 +598,7 @@
   .sd-entry th,
   .sd-entry td {
     padding: 4px 8px;
-    text-align: left;
+    text-align: start;
     vertical-align: baseline;
     border-bottom: 1px solid var(--border);
   }
@@ -613,10 +616,10 @@
   }
   .sd-entry th:first-child,
   .sd-entry td:first-child {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
   .sd-fold > .sd-entry th:first-child {
-    padding-left: 10px;
+    padding-inline-start: 10px;
   }
   .sd-entry tbody th {
     width: 34%;

@@ -127,7 +127,8 @@
     align-items: center;
     gap: 10px;
     flex: none;
-    padding: 10px 10px 10px 12px;
+    padding-block: 10px;
+    padding-inline: 12px 10px;
     border: 1px solid var(--border-strong);
     border-radius: var(--r-md);
     background: var(--panel-2);
@@ -255,7 +256,8 @@
     gap: 6px;
     max-width: 260px;
     height: 26px;
-    padding: 0 9px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 9px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -309,7 +311,7 @@
     height: auto;
     min-height: 26px;
     padding-block: 3px;
-    text-align: left;
+    text-align: start;
   }
   .find-jump-item.addressed :is(.find-jump-name, .find-address) {
     overflow: visible;
@@ -333,7 +335,8 @@
     flex-direction: column;
     gap: 8px;
     margin: 0 -18px;
-    padding: 10px 8px 14px 18px;
+    padding-block: 10px 14px;
+    padding-inline: 18px 8px;
     border-top: 1px solid var(--border);
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -398,7 +401,8 @@
     gap: 8px;
     min-height: 36px;
     margin: 0;
-    padding: 4px 10px 4px 12px;
+    padding-block: 4px;
+    padding-inline: 12px 10px;
     font-size: 13px;
     font-weight: 600;
     background: var(--panel-2);
@@ -411,7 +415,8 @@
     display: flex;
     gap: 13px;
     margin: 0;
-    padding: 7px 10px 7px 13px;
+    padding-block: 7px;
+    padding-inline: 13px 10px;
     border-bottom: 1px solid var(--border);
   }
   .find-locked.find-group-note svg {
@@ -440,14 +445,14 @@
     gap: 7px;
     min-width: 0;
     min-height: 28px;
-    margin-left: -6px;
+    margin-inline-start: -6px;
     padding: 0 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
     font: inherit;
-    text-align: left;
+    text-align: start;
   }
   .find-chevron {
     width: 14px;
@@ -483,7 +488,7 @@
   }
   .find-count {
     flex: none;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-2);
@@ -499,7 +504,8 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 5px 10px 5px 12px;
+    padding-block: 5px;
+    padding-inline: 12px 10px;
   }
   .find-match + .find-match {
     border-top: 1px solid var(--border);
@@ -552,7 +558,7 @@
     width: 24px;
     height: 24px;
     flex: none;
-    margin-left: -4px;
+    margin-inline-start: -4px;
   }
   .find-lock {
     color: var(--text-2);
@@ -727,7 +733,7 @@
   .find-foot {
     flex: 1 1 14em;
     min-width: 0;
-    text-align: left;
+    text-align: start;
   }
   /* Zoomed in, the footer's actions wrap under its note rather than run off the dialog. */
   .modal:has(> .modal-body > .find-body) > .modal-foot {

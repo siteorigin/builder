@@ -22,7 +22,8 @@
   .panel-head .asset-add {
     flex: none;
     gap: 5px;
-    padding: 0 9px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 9px;
   }
   .panel-head .asset-add svg {
     width: 14px;
@@ -31,7 +32,8 @@
   .side-panel.narrow .panel-head.asset-head > .btn {
     font-size: 12px;
     gap: 5px;
-    padding: 0 9px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 9px;
   }
   .panel-head .asset-lib {
     flex: none;
@@ -40,14 +42,16 @@
      system fonts (Linux's). Should the words still not fit, the title gives way, never the buttons or the sidebar's edge. */
   .side-panel.narrow .panel-head.asset-head {
     gap: 2px;
-    padding: 0 8px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 8px;
   }
   .side-panel.narrow .panel-head.asset-head > .asset-lib {
     width: 24px;
   }
   .side-panel.narrow .panel-head.asset-head > .btn.asset-add {
     gap: 4px;
-    padding: 0 7px 0 5px;
+    padding-block: 0;
+    padding-inline: 5px 7px;
   }
   .panel-head.asset-head h3 {
     min-width: 0;
@@ -130,7 +134,7 @@
   .asset-sections .dock-tab .asset-tab-warn {
     position: absolute;
     top: 1px;
-    right: 0;
+    inset-inline-end: 0;
     width: 8px;
     height: 8px;
     stroke-width: 2.75;
@@ -278,7 +282,7 @@
     border: 0;
     border-radius: var(--r-sm);
     background: none;
-    text-align: left;
+    text-align: start;
     color: var(--text-2);
   }
   .asset-tile:focus-visible {
@@ -411,7 +415,7 @@
   .asset-picked {
     position: absolute;
     top: 5px;
-    left: 5px;
+    inset-inline-start: 5px;
     display: grid;
     place-items: center;
     width: 20px;
@@ -443,13 +447,14 @@
   .asset-size {
     position: absolute;
     top: 5px;
-    right: 5px;
+    inset-inline-end: 5px;
     display: inline-flex;
     align-items: center;
     gap: 3px;
     max-width: calc(100% - 10px);
     height: 18px;
-    padding: 0 6px 0 4px;
+    padding-block: 0;
+    padding-inline: 4px 6px;
     border-radius: var(--r-sm);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--border-control);
@@ -520,11 +525,12 @@
   }
   .asset-grid.compact .asset-size {
     top: 4px;
-    right: 4px;
+    inset-inline-end: 4px;
     max-width: calc(100% - 8px);
   }
   .asset-grid.compact .asset-size.asset-gone {
-    padding: 0 5px 0 4px;
+    padding-block: 0;
+    padding-inline: 4px 5px;
   }
   .asset-size svg {
     flex: none;
@@ -573,7 +579,8 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: 8px 10px 10px 6px;
+    padding-block: 8px 10px;
+    padding-inline: 6px 10px;
     border-radius: var(--r-sm);
   }
   .font-family-head:hover {
@@ -599,13 +606,14 @@
     gap: 4px;
     min-width: 0;
     min-height: 24px;
-    padding: 1px 4px 1px 0;
+    padding-block: 1px;
+    padding-inline: 0 4px;
     border: 0;
     border-radius: var(--r-xs);
     background: none;
     color: var(--text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     overflow-wrap: break-word;
     max-width: 100%;
   }
@@ -630,7 +638,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 4px;
-    margin: 0 0 0 18px;
+    margin-block: 0;
+    margin-inline: 18px 0;
     font-size: 12px;
     line-height: 18px;
     color: var(--text-2);
@@ -692,7 +701,7 @@
   }
   .font-face-head .font-remove {
     flex: none;
-    margin-right: -4px;
+    margin-inline-end: -4px;
   }
   /* The sample holds its line while its file loads, so the row doesn't jump when it draws. */
   /* Drawn only as the file draws it: a wrong Weight or Style shows, never a faked one. */
@@ -815,7 +824,7 @@
   }
   .font-library-order {
     width: auto;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .font-library-body {
     display: grid;
@@ -838,7 +847,8 @@
     flex: 1;
     list-style: none;
     margin: 0;
-    padding: 0 4px 0 0;
+    padding-block: 0;
+    padding-inline: 0 4px;
     min-height: 0;
     overflow-y: auto;
     display: flex;
@@ -865,7 +875,7 @@
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .font-library-row:hover:not(:disabled) {
@@ -973,8 +983,8 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding-left: 16px;
-    border-left: 1px solid var(--border);
+    padding-inline-start: 16px;
+    border-inline-start: 1px solid var(--border);
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
@@ -1094,11 +1104,11 @@
     width: 100%;
   }
   .font-library-words-field.has-text .input {
-    padding-right: 28px;
+    padding-inline-end: 28px;
   }
   .font-library-words-field .icon-btn {
     position: absolute;
-    right: 1px;
+    inset-inline-end: 1px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--text-3);
@@ -1117,14 +1127,14 @@
       height: auto;
     }
     .font-library-preview {
-      padding-left: 0;
-      border-left: 0;
+      padding-inline-start: 0;
+      border-inline-start: 0;
     }
   }
   /* Removing a used file: the choices are the app's option cards in a fieldset whose legend asks the question. */
   .font-remove-uses {
     margin: -4px 0 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -1165,7 +1175,7 @@
     font-weight: 400;
   }
   .font-remove-option-notes .page-dialog-option-note {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   /* What keeping the family changes for its text: a site-wide change in how it looks, so amber, not the danger red. */
   .font-remove-option .page-dialog-option-note[data-warn] svg {
@@ -1175,7 +1185,8 @@
     display: flex;
     align-items: flex-end;
     gap: 10px;
-    margin: 6px 0 0 24px;
+    margin-block: 6px 0;
+    margin-inline: 24px 0;
   }
   .font-remove-replacement .field {
     flex: 1;
@@ -1183,7 +1194,7 @@
   }
   /* The specimen's slot is kept from the start, so choosing a font never narrows the select under the pointer. */
   .font-remove-replacement:not(:has(.font-remove-sample)) {
-    padding-right: 54px;
+    padding-inline-end: 54px;
   }
   .font-remove-sample {
     display: grid;
@@ -1234,7 +1245,7 @@
     background: none;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
   }
   .doc-toggle:hover {
     background: var(--hover);
@@ -1284,7 +1295,8 @@
     display: inline-block;
     width: 12px;
     height: 12px;
-    margin: 0 4px 0 0;
+    margin-block: 0;
+    margin-inline: 0 4px;
     vertical-align: -2px;
     color: var(--red);
   }
@@ -1579,8 +1591,9 @@
     align-items: center;
     gap: 0;
     min-height: 24px;
-    margin-left: -14px;
-    padding: 0 4px 0 0;
+    margin-inline-start: -14px;
+    padding-block: 0;
+    padding-inline: 0 4px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
@@ -1596,7 +1609,7 @@
     outline-offset: -2px;
   }
   .asset-storage-total {
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-weight: 400;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
@@ -1634,7 +1647,7 @@
     margin: 0;
     color: var(--text);
     font-variant-numeric: tabular-nums;
-    text-align: right;
+    text-align: end;
   }
   .asset-storage-note {
     margin: 2px 0 0;
@@ -1675,14 +1688,16 @@
     font-variant-numeric: tabular-nums;
   }
   .storage-table th {
-    padding: 5px 8px 5px 0;
+    padding-block: 5px;
+    padding-inline: 0 8px;
     font-weight: 400;
-    text-align: left;
+    text-align: start;
   }
   .storage-table td {
     width: 1%;
-    padding: 5px 0 5px 16px;
-    text-align: right;
+    padding-block: 5px;
+    padding-inline: 16px 0;
+    text-align: end;
     white-space: nowrap;
   }
   .storage-table tbody + tbody .storage-group th {
@@ -1734,7 +1749,7 @@
   }
   .storage-steps {
     margin: 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
   .storage-dialog .storage-steps {
     list-style: disc;
@@ -1759,7 +1774,7 @@
   }
   .storage-steps li.more {
     list-style: none;
-    margin-left: -18px;
+    margin-inline-start: -18px;
     color: var(--text-2);
   }
   /* The rest of the steps join the same list: the house disclosure (SettingsModal.css), a chevron that turns. */
@@ -1769,8 +1784,9 @@
     gap: 4px;
     width: fit-content;
     min-height: 24px;
-    margin-left: -4px;
-    padding: 0 6px 0 2px;
+    margin-inline-start: -4px;
+    padding-block: 0;
+    padding-inline: 2px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
@@ -1791,7 +1807,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 0 auto 0 0;
+    margin-block: 0;
+    margin-inline: 0 auto;
     font-size: 13px;
     font-weight: 600;
     color: var(--text);
@@ -1822,7 +1839,8 @@
     align-items: center;
     gap: 8px;
     margin: 0 -14px 8px;
-    padding: 6px 14px 6px 5px;
+    padding-block: 6px;
+    padding-inline: 5px 14px;
     background: var(--panel);
     box-shadow: 0 1px 0 var(--border);
   }
@@ -1953,7 +1971,7 @@
     min-height: 26px;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
     line-height: 16px;
   }
   /* A fact about the file rather than something to do (it records a location): flat, so the notes that ask stand out. */
@@ -2007,7 +2025,8 @@
   }
   .asset-alt-review .asset-alt-text {
     display: block;
-    padding: 0 6px 4px 25px;
+    padding-block: 0 4px;
+    padding-inline: 25px 6px;
     overflow-wrap: anywhere;
     color: var(--text-2);
   }
@@ -2064,7 +2083,7 @@
     border-radius: var(--r-sm);
     background: none;
     font-size: 12px;
-    text-align: left;
+    text-align: start;
     color: var(--text-2);
   }
   button.asset-use:hover {
@@ -2103,13 +2122,13 @@
   }
   .asset-use-hint {
     flex-basis: 100%;
-    padding-left: 19px;
+    padding-inline-start: 19px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
   }
   .asset-use svg.go {
-    margin-left: auto;
+    margin-inline-start: auto;
     color: var(--text-3);
   }
   /* In the details and the alt text check, a place wraps rather than cuts: "Gallery · Image 1: Kitchen" is read in full. */
@@ -2182,7 +2201,8 @@
   }
   .asset-replace-top .asset-detail-top {
     position: static;
-    margin: 0 0 8px 1px;
+    margin-block: 0 8px;
+    margin-inline: 1px 0;
     padding: 0;
     background: none;
     box-shadow: none;

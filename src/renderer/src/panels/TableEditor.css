@@ -34,13 +34,13 @@
     color: var(--text-2);
   }
   .table-editor-heading .insp-add {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .table-editor-actions {
     display: flex;
     align-items: center;
     gap: 4px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* The way to the columns, on the title line before the count, as quiet as Import… and no taller than the line. */
   .table-editor > .field-label .table-jump {
@@ -166,7 +166,7 @@
   .table-grid th,
   .table-grid td {
     padding: 0;
-    text-align: left;
+    text-align: start;
     vertical-align: top;
     font-weight: 400;
   }
@@ -254,7 +254,7 @@
   }
   .table-grid .table-grid-toggle {
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     z-index: 1;
     width: 24px;
     min-width: 24px;
@@ -273,30 +273,30 @@
   /* Its edge is a rule, firmer while columns are scrolled under it; their shade is drawn once, down the whole frame. */
   .table-grid-frame.is-wide .table-grid-row > td:nth-child(2) {
     position: sticky;
-    left: 24px;
+    inset-inline-start: 24px;
     z-index: 1;
     max-width: 112px;
-    padding-right: 8px;
+    padding-inline-end: 8px;
     box-shadow: inset -1px 0 0 var(--border);
   }
   .table-grid-frame.is-wide .table-grid thead th:nth-child(2) {
-    left: 24px;
+    inset-inline-start: 24px;
     z-index: 3;
     max-width: 112px;
-    padding-right: 8px;
+    padding-inline-end: 8px;
     box-shadow: inset -1px 0 0 var(--border);
   }
   .table-grid-frame.is-wide.more-left :is(.table-grid-row > td, .table-grid thead th):nth-child(2) {
     box-shadow: inset -1px 0 0 var(--border-strong);
   }
   .table-grid-frame.is-wide :is(.table-grid-row > td, .table-grid thead th):nth-child(3) {
-    padding-left: 8px;
+    padding-inline-start: 8px;
   }
   .table-grid-frame::before {
     content: '';
     position: absolute;
     top: 0;
-    left: var(--table-first, 24px);
+    inset-inline-start: var(--table-first, 24px);
     bottom: var(--table-bar, 0px);
     z-index: 4;
     width: 10px;
@@ -372,7 +372,7 @@
     content: '';
     position: absolute;
     top: 0;
-    right: var(--table-side, 0px);
+    inset-inline-end: var(--table-side, 0px);
     bottom: var(--table-bar, 0px);
     z-index: 4;
     width: 14px;
@@ -400,7 +400,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 4px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .table-row-actions .btn-sm {
     padding: 0 7px;
@@ -419,7 +419,7 @@
   }
   .table-editor .table-grid .table-grid-form {
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     z-index: 5;
     width: var(--table-view, 100%);
     gap: 10px;
@@ -435,12 +435,13 @@
   /* The empty table's note starts where its first column does. */
   .table-grid-empty {
     position: sticky;
-    left: 0;
+    inset-inline-start: 0;
     z-index: 5;
     width: var(--table-view, 100%);
     background: var(--raised);
     margin: 0;
-    padding: 12px 10px 12px 29px;
+    padding-block: 12px;
+    padding-inline: 29px 10px;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
@@ -472,7 +473,7 @@
   }
   .table-col > .table-wrap {
     flex: 1;
-    margin-right: 2px;
+    margin-inline-end: 2px;
   }
   .table-col > :is(.table-move, .table-remove, .table-col-align) {
     flex: none;
@@ -482,7 +483,7 @@
     width: 24px;
   }
   .table-col > .table-remove {
-    margin-left: 6px;
+    margin-inline-start: 6px;
   }
   /* A column's alignment, beside its name: a menu drawn as the alignment it holds (its words are in the menu and the
      tooltip), so the name keeps most of the row. */
@@ -495,9 +496,13 @@
     width: 100%;
     height: 100%;
     min-height: 0;
-    padding: 0 0 0 26px;
+    padding-block: 0;
+    padding-inline: 26px 0;
     background-position: right 7px center;
     color: transparent;
+  }
+  .table-col-align > .select:dir(rtl) {
+    background-position: left 7px center;
   }
   .table-col-align > .select option {
     color: var(--text);
@@ -505,7 +510,7 @@
   .table-col-align > svg {
     position: absolute;
     top: 6px;
-    left: 8px;
+    inset-inline-start: 8px;
     width: 14px;
     height: 14px;
     color: var(--text);
@@ -516,7 +521,8 @@
   .table-cols-head {
     display: flex;
     gap: 6px;
-    padding: 0 88px 0 20px;
+    padding-block: 0;
+    padding-inline: 20px 88px;
     margin-bottom: -2px;
     font-size: 12px;
     font-weight: 500;
@@ -536,7 +542,7 @@
     text-align: center;
   }
   .table-grid :is(thead th, .table-grid-row > td).is-end {
-    text-align: right;
+    text-align: end;
   }
   .table-cell-hint {
     margin: -2px 0 0;
@@ -556,14 +562,14 @@
   @container (max-width: 270px) {
     .table-grid :is(thead th, .table-grid-row > td):not(.table-grid-toggle) {
       min-width: 36px;
-      padding-left: 3px;
-      padding-right: 3px;
+      padding-inline-start: 3px;
+      padding-inline-end: 3px;
     }
     .table-grid :is(thead th, .table-grid-row > td):last-child:not(:nth-child(2)) {
-      padding-right: 4px;
+      padding-inline-end: 4px;
     }
     .table-grid-empty {
-      padding-left: 27px;
+      padding-inline-start: 27px;
     }
   }
   /* The open row's name is bold: every row's first cell keeps room for its name in bold, so opening one doesn't move

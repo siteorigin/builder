@@ -50,11 +50,11 @@
     outline-offset: -2px;
   }
   .pages-find.has-query .input {
-    padding-right: 30px;
+    padding-inline-end: 30px;
   }
   .pages-find .pages-find-clear {
     position: absolute;
-    right: 3px;
+    inset-inline-end: 3px;
     top: 3px;
     color: var(--text-3);
   }
@@ -98,8 +98,9 @@
     gap: 6px;
     width: auto;
     min-height: 42px;
-    margin-left: calc(var(--lane, 0px) + var(--depth, 0) * var(--pages-indent));
-    padding: 3px 4px 3px var(--pages-pad);
+    margin-inline-start: calc(var(--lane, 0px) + var(--depth, 0) * var(--pages-indent));
+    padding-block: 3px;
+    padding-inline: var(--pages-pad) 4px;
   }
   /* The chevron lane, while any page shown has subpages. */
   .pages-list.lane {
@@ -131,7 +132,7 @@
   .page-fold {
     position: absolute;
     top: 1px;
-    left: -20px;
+    inset-inline-start: -20px;
     width: 24px;
     height: 24px;
     display: inline-grid;
@@ -229,7 +230,7 @@
     gap: 6px;
     min-width: 0;
     height: 20px;
-    padding-right: 26px;
+    padding-inline-end: 26px;
   }
   .page-title {
     min-width: 0;
@@ -246,7 +247,7 @@
   .page-head > .actions {
     position: absolute;
     top: 50%;
-    right: -2px;
+    inset-inline-end: -2px;
     transform: translateY(calc(-50% + 1px));
   }
   .pages-list .page-row.solo .page-head > .actions {
@@ -386,7 +387,7 @@
     position: absolute;
     top: -1px;
     bottom: -1px;
-    left: calc(12px - var(--lane, 0px) + (var(--from, 0) - var(--depth, 0)) * var(--pages-indent));
+    inset-inline-start: calc(12px - var(--lane, 0px) + (var(--from, 0) - var(--depth, 0)) * var(--pages-indent));
     width: calc((var(--to, 1) - var(--from, 0) - 1) * var(--pages-indent) + 1px);
     background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px var(--pages-indent));
     pointer-events: none;
@@ -430,8 +431,8 @@
   }
   .pages-list .page-row.drop-before::before,
   .pages-list .page-row.drop-after::after {
-    left: calc(8px - var(--lane, 0px) + (var(--drop-depth, 0) - var(--depth, 0)) * var(--pages-indent));
-    right: 6px;
+    inset-inline-start: calc(8px - var(--lane, 0px) + (var(--drop-depth, 0) - var(--depth, 0)) * var(--pages-indent));
+    inset-inline-end: 6px;
     height: 8px;
     border-radius: 0;
     background:
@@ -688,7 +689,8 @@
     gap: 0 6px;
     width: 100%;
     min-height: 34px;
-    padding: 7px 12px 7px 14px;
+    padding-block: 7px;
+    padding-inline: 14px 12px;
     border: 0;
     border-bottom: 1px solid var(--border);
     border-radius: 0;
@@ -697,7 +699,7 @@
     font-weight: 600;
     line-height: 18px;
     color: var(--text);
-    text-align: left;
+    text-align: start;
   }
   .pages-group-toggle:hover {
     background: var(--hover);
@@ -722,14 +724,14 @@
   }
   .pages-group-count {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     font-variant-numeric: tabular-nums;
   }
   /* Folded, what is open on the canvas, on a line of its own under the name, in the current page's accent words. */
   .pages-group-current {
     flex-basis: 100%;
     min-width: 0;
-    padding-left: 20px;
+    padding-inline-start: 20px;
     font-size: 12px;
     font-weight: 500;
     line-height: 16px;
@@ -737,7 +739,8 @@
     overflow-wrap: anywhere;
   }
   .pages-collections-note {
-    margin: 2px 8px 4px 28px;
+    margin-block: 2px 4px;
+    margin-inline: 28px 8px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
@@ -755,7 +758,8 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 6px 0 6px 8px;
+    padding-block: 6px;
+    padding-inline: 8px 0;
     border-radius: var(--r-sm);
   }
   .pages-collection-glyph {
@@ -791,7 +795,7 @@
      the row's actions. */
   .pages-collection.has-gear .pages-collection-name::before {
     content: '';
-    float: right;
+    float: inline-end;
     width: 26px;
     height: 20px;
   }
@@ -810,7 +814,7 @@
   .pages-collection-gear {
     position: absolute;
     top: 4px;
-    right: 0;
+    inset-inline-end: 0;
     color: var(--text-3);
   }
   .pages-collection-gear:is(:hover, :focus-visible) {
@@ -820,7 +824,7 @@
   .pages-collection-meta {
     display: flex;
     flex-wrap: wrap;
-    margin-left: -11px;
+    margin-inline-start: -11px;
     clip-path: inset(0 0 0 11px);
     font-size: 12px;
     line-height: 16px;
@@ -830,12 +834,12 @@
   .pages-collection-meta > span {
     position: relative;
     min-width: 0;
-    margin-left: 11px;
+    margin-inline-start: 11px;
   }
   .pages-collection-route::before {
     content: '·' / ', ';
     position: absolute;
-    left: -7px;
+    inset-inline-start: -7px;
   }
   /* A short address moves to a line of its own whole rather than breaking at a hyphen; a long one still wraps. */
   .pages-collection-path {
@@ -847,12 +851,12 @@
      the sidebar (the text is all there for a screen reader). Its "·" is in the line's flow here. */
   .pages-collection-meta.one-line {
     flex-wrap: nowrap;
-    margin-left: 0;
+    margin-inline-start: 0;
     clip-path: none;
   }
   .pages-collection-meta.one-line > span {
     flex: none;
-    margin-left: 0;
+    margin-inline-start: 0;
     white-space: nowrap;
   }
   .pages-collection-meta.one-line > .pages-collection-route {
@@ -929,7 +933,8 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    margin: 8px 0 2px -30px;
+    margin-block: 8px 2px;
+    margin-inline: -30px 0;
     border-radius: var(--r-md);
     background: var(--panel-2);
     border: 1px solid var(--border);
@@ -991,7 +996,7 @@
     color: var(--text);
   }
   .pages-index-context-what {
-    margin-left: 0.3em;
+    margin-inline-start: 0.3em;
     color: var(--text-3);
   }
   @container scroll-state(stuck: top) {
@@ -1076,7 +1081,7 @@
   }
   /* Floated, the legend is one of the group's rows, under the same gap as the rest. */
   .pages-index-group > .pages-collection-browse > legend {
-    float: left;
+    float: inline-start;
     width: 100%;
   }
   .pages-collection-browse > .pages-collection-note {
@@ -1157,7 +1162,7 @@
       min-height: 26px;
       padding-block: 5px;
       white-space: normal;
-      text-align: left;
+      text-align: start;
     }
     .pages-collection-buttons > .btn-ghost > .label {
       white-space: normal;

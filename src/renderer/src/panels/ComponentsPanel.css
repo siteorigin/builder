@@ -41,7 +41,7 @@
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .cmp-updates svg {
@@ -73,7 +73,7 @@
     min-width: 0;
   }
   .cmp-show label {
-    padding-left: 2px;
+    padding-inline-start: 2px;
     font-size: 12px;
     font-weight: 500;
     line-height: 16px;
@@ -117,7 +117,8 @@
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    padding: 0 10px 0 16px;
+    padding-block: 0;
+    padding-inline: 16px 10px;
     background: var(--panel);
   }
   /* Stuck over scrolled rows, a heading draws a hairline and lets the row passing under it fade out, so no sliver of a
@@ -148,7 +149,8 @@
     display: flex;
     align-items: center;
     min-height: 26px;
-    padding: 0 10px 2px 16px;
+    padding-block: 0 2px;
+    padding-inline: 16px 10px;
     background: var(--panel);
     font-size: 12px;
     line-height: 16px;
@@ -172,7 +174,7 @@
   .cmp-source-name {
     flex: 0 1 auto;
     min-width: 0;
-    margin-right: 2px;
+    margin-inline-end: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -192,7 +194,7 @@
     background: none;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .cmp-source-jump svg {
@@ -216,7 +218,7 @@
   .cmp-source .cmp-source-act {
     flex: none;
     height: 24px;
-    margin-left: auto;
+    margin-inline-start: auto;
     padding: 0 6px;
     font-size: 12px;
     font-weight: 500;
@@ -237,7 +239,7 @@
     color: var(--text-3);
   }
   .cmp-section-head .cmp-count {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .cmp-more-head {
     margin-top: 12px;
@@ -258,7 +260,7 @@
     color: var(--text-2);
     font-size: 12px;
     font-weight: 500;
-    text-align: left;
+    text-align: start;
   }
   .cmp-section-toggle:hover {
     background: var(--hover);
@@ -280,7 +282,7 @@
     transform: rotate(90deg);
   }
   .cmp-section-toggle .cmp-count {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   @media (prefers-reduced-motion: reduce) {
     .cmp-section-toggle svg {
@@ -326,11 +328,11 @@
     position: relative;
   }
   .cmp-row[data-depth='1'] {
-    padding-left: 18px;
+    padding-inline-start: 18px;
   }
   .cmp-branch {
     position: absolute;
-    left: -15px;
+    inset-inline-start: -15px;
     top: 11px;
     width: 13px;
     height: 13px;
@@ -349,7 +351,7 @@
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
-    text-align: left;
+    text-align: start;
   }
   .cmp-line:hover .cmp-card {
     background: var(--hover);
@@ -455,7 +457,7 @@
      never sit over the card's words and the row never changes height. A card chosen or focused keeps its words whole. */
   .cmp-acts {
     position: absolute;
-    right: 6px;
+    inset-inline-end: 6px;
     bottom: 1px;
     display: flex;
     gap: 2px;
@@ -469,7 +471,7 @@
     pointer-events: auto;
   }
   .cmp-line:is(:hover, :has(.cmp-acts:focus-within), :has([aria-expanded='true'])) .cmp-reach {
-    padding-right: var(--cmp-acts, 0px);
+    padding-inline-end: var(--cmp-acts, 0px);
   }
   /* A trigger whose menu is up is drawn pressed in (primitives.css): its sunken wash is laid on the panel rather than
      the chosen row's tint, so its ring keeps 3:1 against its face. */
@@ -493,7 +495,7 @@
       pointer-events: auto;
     }
     .cmp-reach {
-      padding-right: var(--cmp-acts, 0px);
+      padding-inline-end: var(--cmp-acts, 0px);
     }
   }
   .cmp-note {
@@ -541,7 +543,8 @@
   }
   /* The selected card's places (#3472), under it at the card's text: each a small link-like button to a placement. */
   .cmp-places {
-    margin: 2px 0 6px 57px;
+    margin-block: 2px 6px;
+    margin-inline: 57px 0;
   }
   .cmp-place-list {
     list-style: none;
@@ -568,7 +571,7 @@
     color: var(--accent-text);
     font-size: 12px;
     font-weight: 500;
-    text-align: left;
+    text-align: start;
   }
   .cmp-place span {
     overflow: hidden;
@@ -596,7 +599,8 @@
     flex-wrap: wrap;
     gap: 4px 12px;
     margin: 0;
-    padding: 7px 12px 7px 16px;
+    padding-block: 7px;
+    padding-inline: 16px 12px;
     border-top: 1px solid var(--border);
     font-size: 12px;
     line-height: 18px;
@@ -628,7 +632,8 @@
     align-items: flex-start;
     gap: 8px;
     margin: 0;
-    padding: 8px 12px 10px 16px;
+    padding-block: 8px 10px;
+    padding-inline: 16px 12px;
     border-top: 1px solid var(--border);
     font-size: 12px;
     line-height: 16px;
@@ -669,21 +674,21 @@
       display: none;
     }
     .cmp-row[data-depth='1'] {
-      padding-left: 16px;
+      padding-inline-start: 16px;
     }
     .cmp-branch {
-      left: -14px;
+      inset-inline-start: -14px;
       top: 8px;
     }
     .cmp-places {
-      margin-left: 6px;
+      margin-inline-start: 6px;
     }
     .cmp-acts {
-      right: 5px;
+      inset-inline-end: 5px;
     }
     /* The copied note gives its glyph's width to its words. */
     .cmp-copied {
-      padding-left: 12px;
+      padding-inline-start: 12px;
     }
     .cmp-copied svg {
       display: none;

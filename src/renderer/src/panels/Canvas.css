@@ -32,7 +32,7 @@
   .frame-box {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     transform-origin: 0 0;
     border-radius: 6px;
     overflow: hidden;
@@ -61,7 +61,7 @@
   .kept-page {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     transform-origin: 0 0;
     border-radius: 6px;
     overflow: hidden;
@@ -120,17 +120,17 @@
     }
   }
   .frame-handle.right {
-    right: -25px;
+    inset-inline-end: -25px;
   }
   .frame-handle.left {
-    left: -25px;
+    inset-inline-start: -25px;
   }
   /* The strip above the page: the same 28px row a parked chip uses, so the two sit on one line. The width label is
      on the right (size, screen size, zoom); the page's own status, while another page opens, on the left. */
   .frame-width-label {
     position: absolute;
     top: -34px;
-    right: 0;
+    inset-inline-end: 0;
     height: 28px;
     display: flex;
     align-items: center;
@@ -159,14 +159,14 @@
   }
   .frame-width-label.measure > span {
     position: absolute;
-    right: 0;
+    inset-inline-end: 0;
     display: inline-flex;
     align-items: center;
   }
   .frame-status {
     position: absolute;
     top: -34px;
-    left: 0;
+    inset-inline-start: 0;
     height: 28px;
     display: inline-flex;
     align-items: center;
@@ -594,17 +594,17 @@
     padding: 3px 8px;
   }
   .ov-space-hud.stacked .hint {
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    border-inline-start: 0;
   }
   .ov-space-hud .hint {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-left: 2px;
-    padding-left: 8px;
-    border-left: 1px solid rgb(255 255 255 / 0.24);
+    margin-inline-start: 2px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid rgb(255 255 255 / 0.24);
   }
   .ov-space-hud .hint.on {
     color: #fff;
@@ -659,9 +659,13 @@
     gap: 4px;
     max-width: 220px;
     height: 20px;
-    padding: 0 6px 0 5px;
+    padding-block: 0;
+    padding-inline: 5px 6px;
     border: 1px solid var(--hover-edge);
-    border-radius: 0 0 var(--r-xs) 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    border-end-end-radius: var(--r-xs);
+    border-end-start-radius: 0;
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
@@ -684,13 +688,22 @@
     line-height: 16px;
   }
   .ov-label.right {
-    border-radius: 0 0 0 var(--r-xs);
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    border-end-start-radius: var(--r-xs);
   }
   .ov-label.pinned {
-    border-radius: 0 var(--r-xs) var(--r-xs) 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: var(--r-xs);
+    border-end-end-radius: var(--r-xs);
+    border-end-start-radius: 0;
   }
   .ov-label.pinned.right {
-    border-radius: var(--r-xs) 0 0 var(--r-xs);
+    border-start-start-radius: var(--r-xs);
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+    border-end-start-radius: var(--r-xs);
   }
   /* Outside its element it is hoverable (WCAG 1.4.13). */
   .ov-label.outside {
@@ -745,7 +758,8 @@
     place-items: center;
     width: 22px;
     height: 22px;
-    margin: -11px 0 0 -11px;
+    margin-block: -11px 0;
+    margin-inline: -11px 0;
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -871,7 +885,7 @@
   }
   .quick-insert .qi-search > svg {
     position: absolute;
-    left: 9px;
+    inset-inline-start: 9px;
     top: 50%;
     translate: 0 -50%;
     width: 15px;
@@ -880,14 +894,14 @@
     pointer-events: none;
   }
   .quick-insert .qi-search .input {
-    padding-left: 31px;
+    padding-inline-start: 31px;
   }
   .quick-insert .qi-search:has(.qi-clear) .input {
-    padding-right: 32px;
+    padding-inline-end: 32px;
   }
   .quick-insert .qi-clear {
     position: absolute;
-    right: 4px;
+    inset-inline-end: 4px;
     top: 50%;
     translate: 0 -50%;
     width: 24px;
@@ -903,8 +917,10 @@
   }
   .quick-insert .qi-list {
     max-height: var(--qi-list-max, 345px);
-    margin: 8px -4px 0 0;
-    padding: 0 3px 0 0;
+    margin-block: 8px 0;
+    margin-inline: 0 -4px;
+    padding-block: 0;
+    padding-inline: 0 3px;
     overflow: hidden auto;
     scrollbar-gutter: stable;
     scroll-padding: 0 0 2px;
@@ -988,7 +1004,7 @@
   /* A section's row carries a sketch of its layout, Insert's own, at a size that keeps every bar a whole pixel. */
   .quick-insert .qi-item.pictured {
     height: 40px;
-    padding-left: 5px;
+    padding-inline-start: 5px;
     gap: 10px;
   }
   .quick-insert .qi-thumb {
@@ -1092,13 +1108,14 @@
     flex: 0 1 auto;
     overflow: hidden;
     height: 24px;
-    padding: 0 6px 0 4px;
+    padding-block: 0;
+    padding-inline: 4px 6px;
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.005em;
   }
   .ov-chip .grip + .name {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
   .ov-chip .name > svg {
     width: 14px;
@@ -1133,7 +1150,7 @@
     max-width: 160px;
     height: 24px;
     overflow: hidden;
-    margin-left: -2px;
+    margin-inline-start: -2px;
     padding: 0 4px;
     border: 0;
     border-radius: var(--r-xs);
@@ -1190,7 +1207,8 @@
     align-items: center;
     gap: 5px;
     height: 24px;
-    padding: 0 8px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 8px;
     border: 0;
     border-radius: var(--r-xs);
     background: none;
@@ -1210,7 +1228,7 @@
     justify-content: center;
   }
   .ov-chip .chip-text kbd {
-    margin-left: 2px;
+    margin-inline-start: 2px;
     font: inherit;
     font-weight: 400;
   }
@@ -1233,7 +1251,7 @@
   }
   /* Editing text: the chip names the edit and its way out, and keeps its colour and place. */
   .ov-chip.editing .chip-text {
-    margin-left: 4px;
+    margin-inline-start: 4px;
   }
   /* Previous and Next item around "2 of 3", read as one control. It never shrinks: the name beside it gives way first. */
   .ov-chip .chip-step {
@@ -1276,13 +1294,14 @@
   .ov-moving {
     position: absolute;
     top: -34px;
-    left: 0;
+    inset-inline-start: 0;
     overflow: hidden;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     height: 28px;
-    padding: 0 10px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 10px;
     border-radius: var(--r-sm);
     background: var(--select);
     color: #fff;
@@ -1398,7 +1417,8 @@
     align-items: center;
     gap: 10px;
     height: 36px;
-    padding: 0 5px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 5px;
     border-radius: var(--r-md);
     background: var(--ink);
     color: var(--on-ink);
@@ -1475,7 +1495,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 8px 6px 12px 14px;
+    padding-block: 8px 12px;
+    padding-inline: 14px 6px;
     font-size: 12px;
     color: var(--text-2);
     container-type: inline-size;
@@ -1515,7 +1536,7 @@
   .form-practice-head .form-practice-lead {
     flex: none;
     max-width: 45%;
-    margin-right: 2px;
+    margin-inline-end: 2px;
     padding: 2px 6px;
     border-radius: var(--r-xs);
     overflow: hidden;
@@ -1531,7 +1552,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-right: 8px;
+    padding-inline-end: 8px;
   }
   .form-practice-body[hidden] {
     display: none;
@@ -1561,7 +1582,7 @@
     font-weight: 500;
   }
   .form-practice-live {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .form-practice-live[aria-disabled='true'] {
     cursor: not-allowed;
@@ -1572,7 +1593,8 @@
     flex-direction: column;
     gap: 3px;
     margin: 0;
-    padding: 0 0 0 20px;
+    padding-block: 0;
+    padding-inline: 20px 0;
     overflow-wrap: anywhere;
   }
   /* A real send is the one consequential act here, so its confirmation is amber rather than the calm accent. */
@@ -1623,7 +1645,8 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin: 0 8px 0 -9px;
+    margin-block: 0;
+    margin-inline: -9px 8px;
     padding: 5px 9px;
     border-radius: var(--r-sm);
   }
@@ -1659,7 +1682,7 @@
     padding-block: 0;
   }
   .form-practice-outcome[data-kind='practice'] .form-practice-lead {
-    margin-right: 6px;
+    margin-inline-end: 6px;
     vertical-align: top;
   }
   .form-practice-outcome[data-kind='practice'] .form-practice-result {
@@ -1667,7 +1690,7 @@
   }
   .form-practice-outcome[data-kind='live'] {
     --tone: var(--accent);
-    margin-left: 0;
+    margin-inline-start: 0;
     border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border));
     background: color-mix(in srgb, var(--tone) 7%, var(--raised));
   }
@@ -1709,7 +1732,7 @@
       justify-content: space-between;
     }
     .form-practice-live {
-      margin-left: 0;
+      margin-inline-start: 0;
     }
     /* Folded, the last result takes a line of its own under the title rather than being cut short. */
     .form-practice-head {
@@ -1720,8 +1743,8 @@
       order: 3;
       flex-basis: 100%;
       max-width: none;
-      margin-left: 17px;
-      padding-left: 6px;
+      margin-inline-start: 17px;
+      padding-inline-start: 6px;
       white-space: normal;
     }
   }
@@ -1740,7 +1763,7 @@
     color: var(--on-ink);
   }
   .preview-pill .pill-step + .pill-step {
-    margin-left: -8px;
+    margin-inline-start: -8px;
   }
   .preview-pill .pill-step:hover:not([aria-disabled='true']) {
     background: color-mix(in srgb, var(--on-ink) 16%, transparent);
@@ -1825,13 +1848,14 @@
     align-items: flex-start;
     gap: 8px;
     min-height: 36px;
-    padding: 4px 4px 4px 10px;
+    padding-block: 4px;
+    padding-inline: 10px 4px;
     font-size: 13px;
     line-height: 20px;
     color: var(--text);
   }
   .canvas-notice:not(:has(.canvas-notice-actions)) {
-    padding-right: 12px;
+    padding-inline-end: 12px;
   }
   .canvas-notice-icon {
     flex: none;
@@ -1865,7 +1889,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 6px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .canvas-notice-actions .btn {
     flex: none;
@@ -1887,7 +1911,8 @@
   /* Its filled answer stands 2px clear of the accent edge all round, so the focus ring reads as a ring and not as a
      thicker edge. The card is 40px then; its height is measured, so the bars above it move with it. */
   .canvas-notice.attention {
-    padding: 6px 6px 6px 10px;
+    padding-block: 6px;
+    padding-inline: 10px 6px;
   }
   /* Once Stop has been pressed there is nothing left to stop the motion with, so the spinner settles after about five
      seconds (7 turns of 700ms; WCAG 2.2.2) and the words say it is still stopping. */
@@ -2041,7 +2066,8 @@
     align-items: flex-start;
     gap: 5px;
     width: max-content;
-    padding: 3px 8px 3px 6px;
+    padding-block: 3px;
+    padding-inline: 6px 8px;
     border-radius: var(--r-xs);
     background: var(--refuse);
     color: #fff;
@@ -2085,7 +2111,8 @@
     gap: 6px;
     max-width: 240px;
     height: 26px;
-    padding: 0 10px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 10px;
     border-radius: var(--r-sm);
     background: var(--select);
     color: #fff;
@@ -2144,7 +2171,8 @@
     align-items: center;
     column-gap: 10px;
     height: 100%;
-    padding: 0 7px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 7px;
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
@@ -2220,7 +2248,8 @@
   }
   .template-strip-done {
     gap: 4px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
   }
   .template-strip-done svg {
     width: 14px;
@@ -2239,7 +2268,7 @@
     .template-strip-busy {
       position: absolute;
       top: 50%;
-      left: 12px;
+      inset-inline-start: 12px;
       width: 16px;
       margin-top: -8px;
     }
@@ -2284,7 +2313,7 @@
     content: '';
     position: absolute;
     top: 50%;
-    left: -5px;
+    inset-inline-start: -5px;
     width: 6px;
     height: 6px;
     margin-top: -5px;
@@ -2297,8 +2326,9 @@
   }
   .ov-drop.vertical::before {
     top: -5px;
-    left: 50%;
-    margin: 0 0 0 -5px;
+    inset-inline-start: 50%;
+    margin-block: 0;
+    margin-inline: -5px 0;
   }
   /* The others in a live session (#768): each collaborator's selection keylined outside its box in their color, white
      either side so it holds on any page and never covers the editor's own outline inside the box; their names in tags
@@ -2367,7 +2397,8 @@
     position: absolute;
     width: 28px;
     height: 28px;
-    margin: -14px 0 0 -14px;
+    margin-block: -14px 0;
+    margin-inline: -14px 0;
     border-radius: 50%;
     box-shadow:
       inset 0 0 0 1px #fff,
@@ -2422,7 +2453,7 @@
   }
   .ov-peer-tags.edge.top,
   .ov-peer-tags.edge.bottom {
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     transform: translateX(-50%);
   }
   .ov-peer-tags.edge {
@@ -2464,7 +2495,7 @@
   .peer-away {
     position: absolute;
     top: 8px;
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     transform: translateX(-50%);
     z-index: 5;
     display: flex;
@@ -2485,7 +2516,8 @@
     align-items: center;
     gap: 8px;
     min-height: 36px;
-    padding: 4px 6px 4px 10px;
+    padding-block: 4px;
+    padding-inline: 10px 6px;
     border-radius: var(--r-md);
     background: var(--raised);
     color: var(--text, var(--ink));

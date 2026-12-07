@@ -176,7 +176,7 @@
     border-radius: var(--r-md);
     border: 0;
     background: var(--raised);
-    text-align: left;
+    text-align: start;
     box-shadow: var(--card-ring);
     transition: box-shadow 140ms;
   }
@@ -268,11 +268,15 @@
   }
   .select {
     appearance: none;
-    padding-right: 26px;
+    padding-inline-end: 26px;
     text-overflow: ellipsis;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%233f4b66' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 9px center;
+  }
+  /* The chevron sits at the end, where the padding leaves it room. */
+  .select:dir(rtl) {
+    background-position: left 9px center;
   }
   /* A disabled select's chevron dims with its label. */
   .select:disabled {
@@ -390,7 +394,7 @@
     min-width: 0;
   }
   .field-head > .field-extra {
-    margin-left: auto;
+    margin-inline-start: auto;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -431,7 +435,7 @@
   .info-bubble {
     position: fixed;
     top: 0;
-    left: 0;
+    left: 0; /* physical: placed in screen coordinates */
     z-index: var(--z-popover);
     width: max-content;
     max-width: min(264px, calc(100vw - 16px));
@@ -527,7 +531,7 @@
     align-items: baseline;
     gap: 3px;
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .tip-key {
     min-width: 18px;
@@ -581,7 +585,7 @@
      inline children such as links flow as normal text) and its control takes a red edge. */
   .field-error {
     position: relative;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     font-size: 12px;
     line-height: 1.4;
     color: var(--red);
@@ -590,7 +594,7 @@
   .field-error::before {
     content: '';
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: 2px;
     width: 13px;
     height: 13px;
@@ -616,14 +620,14 @@
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
-    text-align: right;
+    text-align: end;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     pointer-events: none;
   }
   .field-count.field-error {
     line-height: 1.4;
-    text-align: left;
+    text-align: start;
     color: var(--red);
     white-space: normal;
     pointer-events: auto;
@@ -639,14 +643,14 @@
      wrapped text never enters. */
   .field-counted:not(.box) > .field-count:not(.field-error) {
     position: absolute;
-    right: 9px;
+    inset-inline-end: 9px;
     bottom: 0;
     height: min(100%, 30px);
     display: flex;
     align-items: center;
   }
   .field-counted:not(.box) > :is(.input, .textarea):has(+ .field-count:not(.field-error, .quiet)) {
-    padding-right: calc(var(--count-ch) * 1ch + 18px);
+    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
   }
   /* A line that wraps grows with all its text rather than scrolling, so no scrollbar runs under its count; text over
      the limit, its count under it, scrolls in the usual height. */
@@ -686,7 +690,8 @@
   .field-frame > .field-count {
     flex: none;
     align-self: flex-end;
-    margin: 0 22px 4px 9px;
+    margin-block: 0 4px;
+    margin-inline: 9px 22px;
   }
   .field-frame:has(> .textarea:focus) {
     outline: 2px solid var(--focus);
@@ -717,7 +722,7 @@
   /* A short name's count (DraftInput quietCount) shows only while its field is being edited, so a list of names is
      not a column of counts; near or over the limit it shows as any other. */
   .field-counted:not(.box) > :is(.input, .textarea):focus:has(+ .field-count.quiet) {
-    padding-right: calc(var(--count-ch) * 1ch + 18px);
+    padding-inline-end: calc(var(--count-ch) * 1ch + 18px);
   }
   .field-counted:not(.box) > :is(.input, .textarea):not(:focus) + .field-count.quiet {
     display: none;
@@ -802,8 +807,9 @@
     top: 0;
     left: 0;
     right: 0;
-    padding: 8px 8px 8px 12px;
-    text-align: right;
+    padding-block: 8px;
+    padding-inline: 12px 8px;
+    text-align: end;
     white-space: pre;
   }
   /* The line a check refused: its number and a tint across it, moving with the text. */
@@ -812,7 +818,8 @@
     left: 0;
     right: 0;
     height: var(--code-lh);
-    padding: 0 8px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 8px;
     color: var(--red-ink);
     font-weight: 700;
     background: linear-gradient(var(--red-soft), var(--red-soft)) var(--code-bg);
@@ -834,7 +841,8 @@
     margin: 0;
     min-height: calc(var(--code-rows) * var(--code-lh) + 16px);
     max-height: calc(24 * var(--code-lh) + 16px);
-    padding: 8px 12px 8px 6px;
+    padding-block: 8px;
+    padding-inline: 6px 12px;
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -869,7 +877,8 @@
     align-items: center;
     gap: 8px;
     min-height: 26px;
-    padding: 0 8px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 8px;
     border-top: 1px solid var(--border);
     font-size: 11.5px;
     color: var(--text-2);
@@ -903,7 +912,7 @@
     color: var(--text-2);
   }
   .code-foot > .field-count {
-    margin-left: auto;
+    margin-inline-start: auto;
     font-size: 11.5px;
     color: var(--text-2);
   }
@@ -1075,7 +1084,7 @@
     background: var(--raised);
     color: var(--text);
     font-weight: 400;
-    text-align: left;
+    text-align: start;
     box-shadow: inset 0 0 0 1px var(--border-control);
   }
   .segmented.cards button::before {
@@ -1124,7 +1133,7 @@
     stroke-width: 3;
   }
   .segmented.cards button:has(.seg-card-mark) .seg-card-detail {
-    padding-left: 23px;
+    padding-inline-start: 23px;
   }
   .segmented.cards .seg-card-detail {
     display: block;
@@ -1209,7 +1218,7 @@
     background: var(--raised);
     color: var(--text);
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     transition:
       border-color 120ms,
@@ -1270,7 +1279,7 @@
     position: fixed;
     z-index: var(--z-popover);
     top: 0;
-    left: 0;
+    left: 0; /* physical: placed in screen coordinates */
     box-sizing: border-box;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1350,7 +1359,7 @@
     display: inline-flex;
     align-items: baseline;
     gap: 4px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .option-select-check {
     flex: none;
@@ -1392,7 +1401,7 @@
     content: '';
     position: absolute;
     top: 2px;
-    left: 2px;
+    left: 2px; /* physical: a switch slides the same way in either direction */
     width: 16px;
     height: 16px;
     border-radius: 50%;
@@ -1746,7 +1755,7 @@
     border-bottom: 1px solid var(--border);
   }
   .section > .row {
-    padding-right: 8px;
+    padding-inline-end: 8px;
   }
   .section-head {
     display: flex;
@@ -1754,17 +1763,18 @@
     gap: 6px;
     width: 100%;
     height: 38px;
-    padding: 0 12px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 12px;
     border: 0;
     background: none;
     font-size: 13px;
     font-weight: 600;
     color: var(--text);
-    text-align: left;
+    text-align: start;
     outline-offset: -2px;
   }
   .section-head .scope {
-    margin-left: auto;
+    margin-inline-start: auto;
     font-size: 12px;
     font-weight: 500;
     color: var(--text-3);
@@ -1813,8 +1823,9 @@
     gap: 6px;
     max-width: 100%;
     min-height: 24px;
-    margin-left: -4px;
-    padding: 4px 8px 4px 4px;
+    margin-inline-start: -4px;
+    padding-block: 4px;
+    padding-inline: 4px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
@@ -1822,7 +1833,7 @@
     font-weight: 500;
     line-height: 16px;
     color: var(--text-2);
-    text-align: left;
+    text-align: start;
     list-style: none;
     cursor: default;
   }
@@ -1960,11 +1971,12 @@
     width: 100%;
     min-width: 0;
     height: 30px;
-    padding: 0 10px 0 var(--menu-inset);
+    padding-block: 0;
+    padding-inline: var(--menu-inset) 10px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
-    text-align: left;
+    text-align: start;
     font-size: 13px;
     color: var(--text);
     outline: none;
@@ -2078,7 +2090,7 @@
   }
   .menu .menu-item .kbd {
     flex: none;
-    margin-left: 12px;
+    margin-inline-start: 12px;
     padding: 0;
     border: 0;
     font-size: 12px;
@@ -2094,11 +2106,11 @@
   /* A badge says what an item is (the default); an action, what choosing it does when that leaves the menu. */
   .menu-item .menu-badge {
     flex: none;
-    margin-left: 8px;
+    margin-inline-start: 8px;
   }
   .menu-text .menu-badge {
     height: 18px;
-    margin-left: 8px;
+    margin-inline-start: 8px;
     vertical-align: 1px;
   }
   /* A marked item (MenuItem `marked`): the accent dot its option carries in a tray, after its label, raised to the
@@ -2121,7 +2133,7 @@
   }
   .menu-item .menu-action {
     flex: none;
-    margin-left: 12px;
+    margin-inline-start: 12px;
     font-size: 12px;
     font-weight: 500;
     color: var(--accent-text);
@@ -2150,7 +2162,8 @@
     gap: var(--menu-gap);
     min-width: 0;
     min-height: 30px;
-    padding: 6px 10px 6px var(--menu-inset);
+    padding-block: 6px;
+    padding-inline: var(--menu-inset) 10px;
     font-size: 13px;
     line-height: 18px;
     color: var(--text-2);
@@ -2171,7 +2184,8 @@
     height: 18px;
   }
   .menu-label {
-    padding: 6px 8px 4px var(--menu-inset);
+    padding-block: 6px 4px;
+    padding-inline: var(--menu-inset) 8px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-3);
@@ -2186,7 +2200,7 @@
   }
   /* With a leading slot, group labels line up with the item labels below them. */
   .menu.has-lead .menu-label {
-    padding-left: calc(var(--menu-inset) + var(--menu-lead) + var(--menu-gap));
+    padding-inline-start: calc(var(--menu-inset) + var(--menu-lead) + var(--menu-gap));
   }
   /* A button whose menu is up is drawn pressed in (a sunken fill and a full 3:1 ring), so the menu reads as coming
      from it. useMenu's triggerProps render the attribute. Buttons only: a trigger drawn its own way (the project
@@ -2334,7 +2348,7 @@
   .toasts {
     position: fixed;
     bottom: var(--notices-bottom);
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     transform: translateX(-50%);
     z-index: var(--z-notices);
     display: flex;
@@ -2352,7 +2366,8 @@
        thumb's 9px comes off the right, so the column stays put. It takes the pointer, so its thumb can be dragged. */
     max-height: calc(var(--notices-room, 60vh) + 16px);
     bottom: calc(var(--notices-bottom) - 16px);
-    padding: 0 15px 16px 24px;
+    padding-block: 0 16px;
+    padding-inline: 24px 15px;
     overscroll-behavior: contain;
     pointer-events: auto;
     --notice-shadow: var(--shadow-md);
@@ -2387,7 +2402,7 @@
       var(--shadow-md);
     font-size: 13px;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     pointer-events: auto;
     --focus: var(--notice-focus);
     outline-offset: -4px;
@@ -2417,7 +2432,8 @@
     align-items: flex-start;
     gap: 10px;
     max-width: var(--notice-width);
-    padding: 6px 10px 6px 14px;
+    padding-block: 6px;
+    padding-inline: 14px 10px;
     border-radius: var(--r-md);
     background: var(--notice-fill);
     color: var(--notice-ink);
@@ -2458,7 +2474,8 @@
     place-items: center;
     width: 24px;
     height: 24px;
-    margin: 1px -4px 0 0;
+    margin-block: 1px 0;
+    margin-inline: 0 -4px;
     padding: 0;
     flex: none;
     border: 0;

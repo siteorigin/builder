@@ -73,7 +73,7 @@
     font: inherit;
     font-size: 12px;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
   .studio-board-choose:hover {
@@ -130,7 +130,7 @@
   .studio-board-frame iframe {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     display: block;
     border: 0;
     background: white;

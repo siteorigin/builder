@@ -174,7 +174,7 @@
   .cw-pane-toggle .cw-toggle-alert {
     position: absolute;
     top: 1px;
-    right: 1px;
+    inset-inline-end: 1px;
     width: 12px;
     height: 12px;
     border-radius: 50%;
@@ -201,7 +201,8 @@
     align-items: center;
     gap: 6px;
     height: 34px;
-    padding: 0 6px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 6px;
     border-bottom: 1px solid var(--border);
     font-size: 12px;
     font-weight: 600;
@@ -257,7 +258,7 @@
     background: none;
     color: var(--text);
     font-size: 12.5px;
-    text-align: left;
+    text-align: start;
   }
   .cw-file:hover {
     background: var(--hover);
@@ -359,7 +360,7 @@
     color: var(--text);
     font-family: var(--mono);
     font-size: 12px;
-    text-align: left;
+    text-align: start;
   }
   .cw-path-suggestion svg {
     width: 14px;
@@ -374,7 +375,7 @@
     padding: 0 8px;
   }
   .cw-path-suggestion svg {
-    margin-right: 6px;
+    margin-inline-end: 6px;
   }
   .cw-path-dir {
     min-width: 0;
@@ -447,7 +448,8 @@
     align-items: center;
     gap: 6px;
     height: 34px;
-    padding: 0 4px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 4px;
     border-bottom: 1px solid var(--border);
   }
   .cw-preview-head .icon-btn {
@@ -473,7 +475,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    padding-left: 4px;
+    padding-inline-start: 4px;
   }
   .cw-preview-address > svg {
     width: 14px;
@@ -488,18 +490,19 @@
   }
   /* The editor has edits the preview does not show yet: said in words beside Reload, neutral. */
   .cw-preview-stale {
-    margin-left: 2px;
+    margin-inline-start: 2px;
     white-space: nowrap;
   }
   /* The glyph on the globe's column, the words on the field's edge. */
   .cw-preview-problem {
     flex: none;
     margin: 0;
-    padding: 7px 10px 7px 33px;
+    padding-block: 7px;
+    padding-inline: 33px 10px;
     border-bottom: 1px solid var(--border);
   }
   .cw-preview-problem::before {
-    left: 12px;
+    inset-inline-start: 12px;
     top: 9px;
   }
   .cw-preview-frame {
@@ -526,7 +529,7 @@
     font-size: 12.5px;
     line-height: 1.45;
     color: var(--text-2);
-    text-align: left;
+    text-align: start;
   }
   .cw-preview-note svg {
     width: 16px;
@@ -554,7 +557,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding-right: 6px;
+    padding-inline-end: 6px;
     border-bottom: 1px solid var(--border);
     background: var(--panel-2);
   }
@@ -633,7 +636,8 @@
     inset: auto 8px 8px;
     margin: 0;
     max-width: none;
-    padding: 8px 8px 8px 12px;
+    padding-block: 8px;
+    padding-inline: 12px 8px;
     border-radius: var(--r-sm);
     background: var(--raised);
     box-shadow:
@@ -726,13 +730,14 @@
   }
   /* The tab's mark, the summary's and each problem's sit on one column, 11px in. */
   .cw-checks .tabs {
-    padding: 0 0 0 1px;
+    padding-block: 0;
+    padding-inline: 1px 0;
   }
   .cw-check-head {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding-left: 11px;
+    padding-inline-start: 11px;
   }
   .cw-check-head .btn {
     flex: none;
@@ -780,7 +785,7 @@
     border-top-color: var(--text-2);
   }
   .cw-check-when {
-    margin-left: 2px;
+    margin-inline-start: 2px;
     color: var(--text-3);
   }
   /* As long as its problems, up to the room there is. */
@@ -817,7 +822,7 @@
     color: var(--text);
     font-size: 12.5px;
     line-height: 1.45;
-    text-align: left;
+    text-align: start;
   }
   button.cw-problem:hover {
     background: var(--hover);
@@ -873,14 +878,14 @@
   .cw-check-note {
     flex: none;
     margin: 0;
-    padding-left: 11px;
+    padding-inline-start: 11px;
     font-size: 12px;
     line-height: 1.45;
     color: var(--text-2);
   }
   /* The preview log's own lines sit on the strip's glyph column. */
   .cw-check > .cw-check-summary {
-    padding-left: 11px;
+    padding-inline-start: 11px;
   }
   /* Held as its tabs change: the measured height, and no auto sizing in the way. */
   .cw-checks.held {
@@ -921,7 +926,7 @@
   .cw-log-mark {
     width: 12px;
     height: 12px;
-    margin-right: 6px;
+    margin-inline-end: 6px;
     vertical-align: -1px;
   }
   .cw-log-line.warn {
