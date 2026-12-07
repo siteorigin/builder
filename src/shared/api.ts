@@ -320,7 +320,19 @@ export interface DescribeImageRequest {
   entryId?: string;
   /** Context for the model: the title of what the picture is placed in (the page's own when omitted), and the text around it. */
   context?: { pageTitle?: string; nearbyText?: string };
+  /**
+   * Describe with this provider's model alone (#4266): the one a bulk run named before it started, so a picture never
+   * goes to a provider the author wasn't told of. Without it, the next model is tried when one can't take the picture.
+   */
+  provider?: ProviderId;
 }
+
+/**
+ * The model that would describe a library image now, and its provider (#4266), which a bulk run names before it starts
+ * (a local model `model` names as the server reports it); or why none would.
+ */
+export type DescriberChoice =
+  { ok: true; provider: ProviderId; model: string } | { ok: false; unavailable: DescribeImageUnavailable; message: string };
 
 /** What a model made of a picture: alt text, or the verdict that it looks purely decorative, which a caller only ever offers. */
 export type ImageDescription = { kind: 'alt'; text: string } | { kind: 'decorative' };
@@ -4559,6 +4571,8 @@ export interface BuilderApi {
     describeImage(request: DescribeImageRequest): Promise<DescribeImageResult>;
     /** Cancel the describeImage request with this ID; false when it is not under way. */
     cancelDescribeImage(requestId: string): Promise<boolean>;
+    /** The model and provider that would describe a library image now (#4266), sending nothing; or why none would. */
+    describerChoice(): Promise<DescriberChoice>;
   };
   /**
    * The open project's pinned notes (#770): short feedback left on a page or an element, kept in the project's local

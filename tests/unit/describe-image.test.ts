@@ -760,3 +760,58 @@ describe('stopping a description', () => {
     }
   });
 });
+
+describe('naming the model before a run, and keeping to it (#4266)', () => {
+  it('names the model a description would use, opening it as one would but sending nothing', async () => {
+    const hosted = deps();
+    expect(await createImageDescriber(hosted.d).choose()).toEqual({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
+    expect(hosted.log).toEqual(['facts', 'key:openai', 'open:openai:gpt-6-luna:sk-openai']);
+    expect(hosted.openai.sent).toHaveLength(0);
+    // A local server's first model is named as it reports it.
+    const local = deps({}, { provider: 'local', local: { model: '', server: 'http://127.0.0.1:1' } });
+    expect(await createImageDescriber(local.d).choose()).toEqual({ ok: true, provider: 'local', model: 'qwen3.5:4b' });
+    expect(local.log.some((l) => l.startsWith('copy:'))).toBe(false);
+    // A fine-tuned model that can't see pictures is passed over, as a description would pass it over.
+    const blind = adapter('ALT: x', { vision: false });
+    const passed = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: blind.adapter, model: m }) }, { local: tunedHere });
+    expect(await createImageDescriber(passed.d).choose()).toEqual({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
+    // None: why, as a description would say.
+    const keyless = deps({ key: async () => null });
+    expect(await createImageDescriber(keyless.d).choose()).toEqual({
+      ok: false,
+      unavailable: 'no-key',
+      message: 'Add your OpenAI API key in Settings to describe images.'
+    });
+    const off = deps({ aiOn: () => false });
+    expect(await createImageDescriber(off.d).choose()).toMatchObject({ ok: false, unavailable: 'ai-off' });
+  });
+
+  it('never hands a picture on to a provider the run didn’t name', async () => {
+    // The local model refuses the picture once it is sent: with the run's provider named, OpenAI is never sent it.
+    const refuses = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
+    const pinned = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: refuses.adapter, model: m }) }, { local: tunedHere });
+    expect(await createImageDescriber(pinned.d).describe(target, { only: 'local' })).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+      unavailable: 'local-no-vision'
+    });
+    expect(pinned.openai.sent).toHaveLength(0);
+    expect(pinned.log).not.toContain('key:openai');
+    // Named OpenAI, with the fine-tuned model chosen meanwhile: OpenAI still describes it, never the local model.
+    const openai = deps({ profiles: TUNED }, { local: tunedHere });
+    expect(await createImageDescriber(openai.d).describe(target, { only: 'openai' })).toMatchObject({
+      ok: true,
+      by: { provider: 'openai' }
+    });
+    expect(openai.local.sent).toHaveLength(0);
+    // Settings no longer reach the named provider at all: nothing is sent, and the author is told to start again.
+    const moved = deps({}, { provider: 'anthropic' });
+    expect(await createImageDescriber(moved.d).describe(target, { only: 'openai' })).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      unavailable: 'no-vision-model',
+      message: expect.stringContaining('Start a new run')
+    });
+    expect([moved.openai.sent.length, moved.anthropic.sent.length]).toEqual([0, 0]);
+  });
+});

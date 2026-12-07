@@ -140,7 +140,7 @@ import {
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
-import type { Recipient } from '@shared/turn-model';
+import { PROVIDER_LABELS, type Recipient } from '@shared/turn-model';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
@@ -2930,12 +2930,18 @@ function registerIpc() {
     const target = describeTarget(session.state, session.dir, request);
     if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
     const opening = r.opening;
+    const provider = (request as { provider?: unknown }).provider;
+    const only = typeof provider === 'string' && Object.hasOwn(PROVIDER_LABELS, provider) ? (provider as ProviderId) : undefined;
+    if (provider !== undefined && !only) return { ok: false, reason: 'failed', message: 'That provider isn’t one Builder knows.' };
     return imageDescriber.describe(target, {
       requestId: r.requestId,
+      only,
       current: () => !controller.quitting && controller.session === session && controller.openingKey === opening
     });
   });
   handle('ai:cancelDescribeImage', (requestId: unknown) => typeof requestId === 'string' && imageDescriber.cancel(requestId));
+  // Which model a bulk run of descriptions would use (#4266): it opens the model as a description would, and sends nothing.
+  handle('ai:describerChoice', () => imageDescriber.choose());
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {
