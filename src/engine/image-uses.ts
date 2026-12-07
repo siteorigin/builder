@@ -14,6 +14,7 @@ import { allTrees, subtreeIds } from './tree';
 import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
+import { projectAuthors } from '@shared/authors';
 
 /**
  * A use in a collection entry: its featured image, the image it is shared with, the `n`th picture in its text
@@ -261,6 +262,8 @@ export function useKey(t: ImageUseTarget): string {
       return JSON.stringify(['pageSharing', t.pageId]);
     case 'site':
       return JSON.stringify(['site', t.field]);
+    case 'authorAvatar':
+      return JSON.stringify(['authorAvatar', t.authorId]);
   }
 }
 
@@ -356,6 +359,9 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   if (state.site.favicon === assetId) out.push({ target: { kind: 'site', field: 'favicon' } });
   if (state.site.socialImage === assetId) out.push({ target: { kind: 'site', field: 'socialImage' } });
   if (state.site.identity?.logo === assetId) out.push({ target: { kind: 'site', field: 'logo' } });
+  // Each author's portrait (#4325), retired authors' too.
+  for (const a of Object.values(projectAuthors(state)))
+    if (a.avatar === assetId) out.push({ target: { kind: 'authorAvatar', authorId: a.id } });
   out.push(...entryImageUses(state, assetId));
   return out;
 }

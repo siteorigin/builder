@@ -41,6 +41,10 @@ const REFUSED_OPERATIONS = [
   'task.move',
   'task.remove',
   'task.clearCompleted',
+  // The site's author directory is the host's to keep (#4325): a profile credits a writer and grants no one anything.
+  'author.create',
+  'author.update',
+  'author.remove',
   'source.upsert',
   'source.remove',
   // The site's Shopify connection, and what components chose from it, are tested and saved on the host's computer (#3218).

@@ -2,6 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
 import { isCalendarDate } from '@shared/dates';
+import { projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
@@ -1517,6 +1518,19 @@ function defaultDiagnostics(state: ProjectState): Diagnostic[] {
   picture(state.site.identity?.logo, 'The site’s logo', 'logo');
   for (const p of Object.values(state.pages))
     picture(p.seo?.socialImage, `${p.title}: the page’s sharing image`, 'socialImage', { kind: 'page', id: p.id });
+  // Each author's portrait (#4325): a picture of the library's, so one whose image has gone is a problem too (an AI
+  // turn undone on its own that added it, a library changed outside the app).
+  for (const a of Object.values(projectAuthors(state))) {
+    const what = `${a.name}: the author’s portrait`;
+    if (typeof a.avatar === 'string' && a.avatar && !Object.hasOwn(state.assets.assets, a.avatar))
+      out.push({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        message: `${what} names an image that is not in the library ("${a.avatar}"). Choose another image.`,
+        site: `author:${a.id}`
+      });
+    else picture(a.avatar, what, `author:${a.id}`);
+  }
   return out;
 }
 

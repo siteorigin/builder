@@ -2747,6 +2747,7 @@ describe('saved versions from Chat: after the changes, listed, compared and rest
       components: 0,
       library: false,
       tasks: false,
+      authors: false,
       other: true,
       documents: true,
       files: [],
