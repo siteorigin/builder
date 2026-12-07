@@ -2292,7 +2292,8 @@ export function Canvas() {
         for (const id of requests) measureWaiters.current.delete(id);
         // Another menu asked for meanwhile is the one that opens.
         const now = getState();
-        if (menuAsked.current === asked && now.pageId === page && now.snapshot && refExists(now.snapshot.state, ref)) open(axis ?? 'vertical');
+        if (menuAsked.current === asked && now.pageId === page && now.snapshot && refExists(now.snapshot.state, ref))
+          open(axis ?? 'vertical');
       });
     }
   }
