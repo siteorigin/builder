@@ -266,10 +266,13 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
   // Through safeJoin: a package file that is a link out of the project is refused, never written through (atomicWrite).
   const lockPath = safeJoin(dir, 'package-lock.json');
   const pkgPath = safeJoin(dir, 'package.json');
-  const [lock, pkg] = await stageWrites([
-    { path: lockPath, data: files['package-lock.json'] },
-    { path: pkgPath, data: files['package.json'] }
-  ]);
+  const [lock, pkg] = await stageWrites(
+    [
+      { path: lockPath, data: files['package-lock.json'] },
+      { path: pkgPath, data: files['package.json'] }
+    ],
+    { within: dir }
+  );
   try {
     if (!(await lock.replace(ready))) return false;
     let landed = false;
@@ -287,7 +290,8 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
     try {
       // Only the lock this wrote goes back, checked right before it does: one written meanwhile by someone else is theirs.
       const ours = async () => (await readStrict(lockPath)) === files['package-lock.json'];
-      if (before['package-lock.json'] !== null) await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours });
+      if (before['package-lock.json'] !== null)
+        await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours, within: dir });
       else if (await ours()) await fs.rm(lockPath, { force: true });
     } catch (e) {
       throw new Error(

@@ -311,7 +311,7 @@ async function saveNow(
   let failed: Error | null = null;
   const fenced = await opts.fence(async () => {
     try {
-      replaced = await atomicWrite(found.abs, data, { mode, beforeReplace: still, retryCheck: still });
+      replaced = await atomicWrite(found.abs, data, { mode, beforeReplace: still, retryCheck: still, within: dir });
     } catch (e) {
       // Saved outside the app while its rename waited to be tried again: changed on disk, as a check would have found.
       if (!(e instanceof RenameConflict)) failed = e as Error;

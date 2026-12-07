@@ -228,6 +228,36 @@ describe('canonical conflicts (spec 18.5)', () => {
     expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
   });
 
+  it.skipIf(process.platform === 'win32')(
+    'holds a document an interrupted save may not replace now (read-only), and still opens the project (#4571)',
+    async () => {
+      const { dir, s } = await make();
+      await s.close();
+      const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+      const siteAfter = toJson({ ...JSON.parse(siteBefore), description: 'From the interrupted save' });
+      writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(siteAfter)}.json`), siteAfter);
+      writeFileSync(
+        join(dir, '.siteorigin/journal.json'),
+        JSON.stringify({
+          schemaVersion: SCHEMA_VERSION,
+          writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }],
+          deletes: []
+        })
+      );
+      chmodSync(join(dir, SITE), 0o444);
+      try {
+        const again = await reopen(dir);
+        expect(again.conflicts).toEqual([expect.objectContaining({ path: SITE, reason: expect.stringMatching(/is read-only/) })]);
+        // The documents in use are the interrupted save's, held until the user chooses; the file on disk is as it was.
+        expect(again.state.site.description).toBe('From the interrupted save');
+        expect(readFileSync(join(dir, SITE), 'utf8')).toBe(siteBefore);
+        expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+      } finally {
+        chmodSync(join(dir, SITE), 0o644);
+      }
+    }
+  );
+
   it('recovers a run whose document was deleted outside the app, instead of refusing to open', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_c');

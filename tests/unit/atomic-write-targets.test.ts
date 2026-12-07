@@ -509,6 +509,42 @@ describe('writing several files together (#4571)', () => {
     ).rejects.toMatchObject({ reason: 'same-file', path: join(dir, 'alias', 'page.json') });
     expect(readFileSync(join(dir, 'real', 'page.json'), 'utf8')).toBe('page');
     expect(leftovers(join(dir, 'real'))).toEqual([]);
+    // And two paths to one new file.
+    await expect(
+      stageWrites([
+        { path: join(dir, 'real', 'new.json'), data: 'one' },
+        { path: join(dir, 'alias', 'new.json'), data: 'two' }
+      ])
+    ).rejects.toMatchObject({ reason: 'same-file' });
+    expect(readdirSync(join(dir, 'real')).sort()).toEqual(['page.json']);
+  });
+
+  it.skipIf(!posix)('follows a link only into the folder it is told to keep to, checked as the write starts', async () => {
+    const project = folder();
+    const outside = folder();
+    writeFileSync(join(project, 'inner.json'), 'inner');
+    writeFileSync(join(outside, 'theirs.json'), 'theirs');
+    symlinkSync(join(project, 'inner.json'), join(project, 'in.json'));
+    symlinkSync(join(outside, 'theirs.json'), join(project, 'out.json'));
+    expect(await atomicWrite(join(project, 'in.json'), 'new', { within: project })).toBe(true);
+    expect(readFileSync(join(project, 'inner.json'), 'utf8')).toBe('new');
+    await expect(atomicWrite(join(project, 'out.json'), 'new', { within: project })).rejects.toMatchObject({
+      name: 'WriteRefused',
+      reason: 'outside'
+    });
+    await expect(stageWrites([{ path: join(project, 'out.json'), data: 'new' }], { within: project })).rejects.toMatchObject({
+      reason: 'outside'
+    });
+    // A sibling folder whose name starts with the project's is not in it.
+    const sibling = `${project}-copy`;
+    mkdirSync(sibling);
+    dirs.push(sibling);
+    writeFileSync(join(sibling, 'near.json'), 'near');
+    symlinkSync(join(sibling, 'near.json'), join(project, 'near.json'));
+    await expect(atomicWrite(join(project, 'near.json'), 'new', { within: project })).rejects.toMatchObject({ reason: 'outside' });
+    expect(readFileSync(join(outside, 'theirs.json'), 'utf8')).toBe('theirs');
+    expect(readFileSync(join(sibling, 'near.json'), 'utf8')).toBe('near');
+    expect(leftovers(project)).toEqual([]);
   });
 });
 
@@ -534,6 +570,15 @@ describe('the project’s own folder (#4571)', () => {
     symlinkSync(join(outside, 'other.json'), join(shouted, 'cache.json'));
     expect(await atomicWrite(join(shouted, 'cache.json'), 'cache')).toBe(true);
     expect(lstatSync(join(shouted, 'cache.json')).isFile()).toBe(true);
+    // A folder whose name only holds a backslash and the name (one name on macOS and Linux) is no app folder.
+    if (posix) {
+      const odd = join(folder(), 'client\\.siteorigin\\handoff');
+      mkdirSync(odd);
+      writeFileSync(join(odd, 'page.json'), 'old');
+      chmodSync(join(odd, 'page.json'), 0o444);
+      await expect(atomicWrite(join(odd, 'page.json'), 'new')).rejects.toMatchObject({ reason: 'read-only' });
+      chmodSync(join(odd, 'page.json'), 0o644);
+    }
     expect(readFileSync(join(outside, 'other.json'), 'utf8')).toBe('someone else’s');
     for (const [name, text] of [
       ['sync-status.json', 'status'],
@@ -563,6 +608,9 @@ describe('the project’s own folder (#4571)', () => {
     writeFileSync(join(outside, 'theirs.json'), '');
     symlinkSync(join(outside, 'theirs.json'), join(dir, 'out.json'));
     expect(await landingDir(join(dir, 'out.json'), dir)).toBe(dir);
+    // One that leads to the project's own folder, never a file a write went through: never the folder above it.
+    symlinkSync(dir, join(dir, 'root.json'));
+    expect(await landingDir(join(dir, 'root.json'), dir)).toBe(dir);
   });
 });
 

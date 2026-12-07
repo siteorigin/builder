@@ -293,7 +293,7 @@ export class RenameConflict extends Error {
 }
 
 /** Why a write left what is at its path as it was (WriteRefused). */
-export type WriteRefusal = 'dangling-link' | 'not-a-file' | 'hard-link' | 'read-only' | 'owner' | 'mode' | 'same-file';
+export type WriteRefusal = 'dangling-link' | 'not-a-file' | 'hard-link' | 'read-only' | 'owner' | 'mode' | 'same-file' | 'outside';
 
 const REFUSALS: Record<WriteRefusal, (name: string) => string> = {
   'dangling-link': (name) => `“${name}” is a link to a file that is not there, so nothing was written.`,
@@ -302,7 +302,8 @@ const REFUSALS: Record<WriteRefusal, (name: string) => string> = {
   'read-only': (name) => `“${name}” is read-only, so it was left as it is.`,
   owner: (name) => `“${name}” belongs to another user or group, which its replacement could not be given, so it was left as it is.`,
   mode: (name) => `“${name}” has permissions its replacement could not be given, so it was left as it is.`,
-  'same-file': (name) => `“${name}” leads to the same file as another file written with it, so none of them was written.`
+  'same-file': (name) => `“${name}” leads to the same file as another file written with it, so none of them was written.`,
+  outside: (name) => `“${name}” is a link that leads out of the project, so nothing was written.`
 };
 
 /**
@@ -422,14 +423,32 @@ const APP_FOLDER = '.siteorigin';
  * asks (see atomicWrite), whatever is there replaced as it is. They are read only when they are files of their own,
  * never through a link, and a link one came with could otherwise lead the app's writes anywhere.
  */
-const inAppFolder = (path: string) => path.split(/[\\/]/).some((part) => part.toLowerCase() === APP_FOLDER);
+const inAppFolder = (path: string) =>
+  path.split(process.platform === 'win32' ? /[\\/]/ : '/').some((part) => part.toLowerCase() === APP_FOLDER);
+
+/**
+ * Why a file looked at as `st` (lstat) is one a write must leave as it is, if it is: a file with more than one name, or
+ * a read-only one. Anything else (a link, a folder, nothing) is for targetOf to judge.
+ */
+export function refusalOf(st: BigIntStats | null | undefined): WriteRefusal | null {
+  if (!st?.isFile()) return null;
+  if (st.nlink > 1n) return 'hard-link';
+  if ((st.mode & 0o222n) === 0n) return 'read-only';
+  return null;
+}
+
+/** Whether the real path `real` is in the folder `root`, by its real path too. */
+async function realInside(root: string, real: string): Promise<boolean> {
+  const top = await fs.realpath(root).catch(() => null);
+  return !!top && real.startsWith(top.endsWith(sep) ? top : top + sep);
+}
 
 /**
  * Look at what a write to `path` would replace, refusing (WriteRefused) anything it must leave as it is: a link that
  * leads nowhere, anything but a file, a file with more than one name, or a read-only one. Nothing there (or a folder
  * on the way missing, which the write makes) is a new file.
  */
-async function targetOf(path: string): Promise<WriteTarget> {
+async function targetOf(path: string, within?: string): Promise<WriteTarget> {
   let st: BigIntStats;
   try {
     st = await fs.lstat(path, { bigint: true });
@@ -446,10 +465,13 @@ async function targetOf(path: string): Promise<WriteTarget> {
       if (isMissing(e)) throw new WriteRefused(path, 'dangling-link', { cause: e });
       throw e;
     }
+    // Checked as the write starts, whatever was checked before (safeJoin): a link put there since is followed only as
+    // far as the folder the write is for. Whether it still leads there is checked again just before the rename.
+    if (within !== undefined && !(await realInside(within, real))) throw new WriteRefused(path, 'outside');
   }
   if (!st.isFile()) throw new WriteRefused(path, 'not-a-file');
-  if (st.nlink > 1n) throw new WriteRefused(path, 'hard-link');
-  if ((st.mode & 0o222n) === 0n) throw new WriteRefused(path, 'read-only');
+  const refusal = refusalOf(st);
+  if (refusal) throw new WriteRefused(path, refusal);
   return { real, st };
 }
 
@@ -547,6 +569,9 @@ async function keepOwner(handle: FileHandle, st: BigIntStats, path: string) {
  * given, still says yes.
  *
  * `named` puts the file's own name in the temporary file's, so that what a crash leaves can be told from any other.
+ *
+ * `within` is the folder (a project's) a link at the path may lead into: one that leads anywhere else is refused
+ * (WriteRefused, 'outside'), checked as the write starts and again, as the same file, just before the rename.
  */
 export async function atomicWrite(
   path: string,
@@ -558,10 +583,11 @@ export async function atomicWrite(
     retryCheck?: () => Promise<boolean>;
     named?: boolean;
     replaceEntry?: boolean;
+    within?: string;
   } = {}
 ): Promise<boolean> {
   const durable = opts.durable !== false;
-  const target = opts.replaceEntry || inAppFolder(path) ? null : await targetOf(path);
+  const target = opts.replaceEntry || inAppFolder(path) ? null : await targetOf(path, opts.within);
   const dest = target?.real ?? path;
   const dir = dirname(dest);
   await ensureDir(dir, { durable });
@@ -614,11 +640,18 @@ export interface StagedWrite {
  * atomicWrite does), the folders on the way made and recorded in their parents, the data written to a temporary file
  * beside the file it replaces and flushed. Several staged at once flush together.
  */
-export async function stageWrite(path: string, data: string | Buffer, opts: { mode?: number } = {}): Promise<StagedWrite> {
-  const target = inAppFolder(path) ? null : await targetOf(path);
+export async function stageWrite(path: string, data: string | Buffer, opts: { mode?: number; within?: string } = {}): Promise<StagedWrite> {
+  const target = inAppFolder(path) ? null : await targetOf(path, opts.within);
   const real = target?.real ?? path;
   const dir = dirname(real);
   await ensureDir(dir);
+  // The file it replaces, by identity when there is one; a new one by its folder's real path (a folder link can give one
+  // file two paths, StagedWrite's `file`).
+  const file = target?.st
+    ? `${target.st.dev}:${target.st.ino}`
+    : target
+      ? join(await fs.realpath(dir).catch(() => resolve(dir)), basename(real))
+      : resolve(real);
   const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
   try {
     await writeTemp(tmp, data, target?.st ?? null, path, { mode: opts.mode, durable: true });
@@ -660,8 +693,7 @@ export async function stageWrite(path: string, data: string | Buffer, opts: { mo
       await fs.rm(tmp, { force: true }).catch(() => undefined);
     }
   };
-  // The file it replaces, by identity when there is one (a folder link can give one file two paths), else where it goes.
-  fileOf.set(write, target?.st ? `${target.st.dev}:${target.st.ino}` : resolve(real));
+  fileOf.set(write, file);
   return write;
 }
 
@@ -692,11 +724,14 @@ async function eachAtOnce<T>(items: readonly T[], fn: (item: T, i: number) => Pr
  * Stage the writes in `files` together, so their flushes overlap. All or none: when one cannot be staged, the others'
  * temporary files are removed and its error thrown.
  */
-export async function stageWrites(files: ReadonlyArray<{ path: string; data: string | Buffer }>): Promise<StagedWrite[]> {
+export async function stageWrites(
+  files: ReadonlyArray<{ path: string; data: string | Buffer }>,
+  opts: { within?: string } = {}
+): Promise<StagedWrite[]> {
   const staged: StagedWrite[] = new Array(files.length);
   try {
     await eachAtOnce(files, async (f, i) => {
-      staged[i] = await stageWrite(f.path, f.data);
+      staged[i] = await stageWrite(f.path, f.data, opts);
     });
     // Two that lead to one file (a link to another of them) would leave it holding whichever went last.
     const seen = new Set<string>();
@@ -718,12 +753,13 @@ export async function stageWrites(files: ReadonlyArray<{ path: string; data: str
  * Each path is worked out (`path()`, which may check it and throw) only as its own write starts.
  */
 export async function stageEach(
-  files: ReadonlyArray<{ path: () => string; data: string | Buffer }>
+  files: ReadonlyArray<{ path: () => string; data: string | Buffer }>,
+  opts: { within?: string } = {}
 ): Promise<Array<StagedWrite | { error: unknown }>> {
   const staged: Array<StagedWrite | { error: unknown }> = new Array(files.length);
   await eachAtOnce(files, async (f, i) => {
     staged[i] = await Promise.resolve()
-      .then(() => stageWrite(f.path(), f.data))
+      .then(() => stageWrite(f.path(), f.data, opts))
       .catch((error: unknown) => ({ error }));
   });
   return staged;
@@ -757,9 +793,8 @@ export async function syncStaged(staged: Iterable<StagedWrite>): Promise<void> {
 export async function landingDir(abs: string, root: string): Promise<string> {
   const st = await fs.lstat(abs).catch(() => null);
   if (!st?.isSymbolicLink() || inAppFolder(abs)) return dirname(abs);
-  const [real, top] = await Promise.all([fs.realpath(abs).catch(() => null), fs.realpath(root).catch(() => null)]);
-  if (!real || !top || !(real === top || real.startsWith(top + sep))) return dirname(abs);
-  return dirname(real);
+  const real = await fs.realpath(abs).catch(() => null);
+  return real && (await realInside(root, real)) ? dirname(real) : dirname(abs);
 }
 
 /** Remove a file and flush its folder, so the removal is on disk before anything that depends on it. */

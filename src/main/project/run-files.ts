@@ -138,7 +138,7 @@ export async function putRunFile(
     return true;
   }
   if (expected === null) return createOnly(abs, next, unchanged);
-  return atomicWrite(abs, next, { beforeReplace: unchanged, retryCheck: unchanged });
+  return atomicWrite(abs, next, { beforeReplace: unchanged, retryCheck: unchanged, within: dir });
 }
 
 /** Run files in the order a rollback takes them: the variable names before the declarations that read them. */

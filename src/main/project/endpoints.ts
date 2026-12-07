@@ -271,7 +271,7 @@ export async function saveEndpoint(
       // Looked at again just before the file is replaced, and before any retry of the rename.
       const unchanged = async () => endpointHash(await fs.readFile(abs, 'utf8').catch(() => '')) === expected;
       // Saved outside the app while its rename waited to be tried again: changed while it was being saved, too.
-      const written = await atomicWrite(abs, text, { beforeReplace: unchanged, retryCheck: unchanged }).catch((e: unknown) =>
+      const written = await atomicWrite(abs, text, { beforeReplace: unchanged, retryCheck: unchanged, within: dir }).catch((e: unknown) =>
         e instanceof RenameConflict ? false : Promise.reject(e)
       );
       if (!written) {

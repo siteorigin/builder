@@ -38,6 +38,7 @@ import {
   landingDir,
   type Looked,
   readBytesIfExists,
+  refusalOf,
   readIfExists,
   removeDurable,
   removeEmptyDirs,
@@ -102,6 +103,9 @@ export const CLEAN_HASHES = '.clean-hashes.json';
 
 /** What a generated file that is there but cannot be read hashes to: never ours, never missing. */
 const UNREADABLE = 'unreadable';
+/** Why a generated file that could not be replaced as it is (WriteRefused, whose `message` says why) is in conflict. */
+const refusedGeneratedReason = (message: string) =>
+  `Generated file could not be replaced: ${message} Once it can be, restore it to resume generation.`;
 /** Why a file for AI agents the website no longer has, edited outside the app, is in conflict. */
 const OBSOLETE_DISCOVERY_REASON =
   'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
@@ -496,6 +500,8 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   let staged: StagedWrite[] = [];
   // Whether this change's journal may be on disk: from the moment it is about to take its place.
   let journalPlaced = false;
+  // A document refused as the documents were staged, before any was written (WriteRefused).
+  let refusedStaging: WriteRefused | null = null;
   let event!: SessionEvent;
   // What a listener of the announcement threw, raised once the save is done, as it was when the save announced last.
   let unheard: { error: unknown } | null = null;
@@ -528,7 +534,14 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       // A code component's source the preview watches is replaced with the files generated from it, in one update.
       changedFiles = await session.publishing(async () => {
         // The documents, flushed together once the journal that can finish them is on disk.
-        staged = await stageWrites(writes.map((w) => ({ path: safeJoin(session.dir, w.path), data: w.content })));
+        staged = await stageWrites(
+          writes.map((w) => ({ path: safeJoin(session.dir, w.path), data: w.content })),
+          { within: session.dir }
+        ).catch((e: unknown) => {
+          // Refused before any of it was written (a read-only document, say): nothing of the change is on disk.
+          if (e instanceof WriteRefused) refusedStaging = e;
+          throw e;
+        });
         // Each file is checked again just before it is replaced or removed: one saved outside the app since the check
         // above (while the journal was being written) is never replaced unseen.
         for (const [i, w] of writes.entries()) {
@@ -619,15 +632,16 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   } catch (e) {
     // Turned away by its guard before its journal took its place: nothing of it reached the project.
     if (e instanceof GuardRefusal) throw e;
-    // Stopped by a file saved outside the app, or one it may not replace (WriteRefused: read-only, say), before
-    // anything was replaced: nothing of this change is on disk, so its journal goes and the project carries on (an AI
-    // request's own recovery marker is left to its rollback); reopening would only be refused the same way. An edit
-    // saved into a run's checkpoint left the run's marker as it was, so that goes on too.
+    // Stopped by a file saved outside the app, or by a document it may not replace (WriteRefused: read-only, say) as
+    // the documents were staged, before anything was replaced: nothing of this change is on disk, so its journal goes
+    // and the project carries on (an AI request's own recovery marker is left to its rollback). An edit saved into a
+    // run's checkpoint left the run's marker as it was, so that goes on too. A refusal once something has landed (a
+    // run's endpoint, say) leaves the journal for reopening to finish.
     if (
       journaled &&
       installed === 0 &&
       (!session.activeRun || !!runMarker || !!opts.checkpointRun) &&
-      (e instanceof DiskConflictError || e instanceof WriteRefused)
+      (e instanceof DiskConflictError || (refusedStaging !== null && e === refusedStaging))
     ) {
       const cleared = await removeDurable(session.local('journal.json')).then(
         () => true,
@@ -1105,7 +1119,7 @@ export async function publishGeneratedNow(
     project.map((f, i) => ({ abs: f.abs, settled: wanted[i].settled })),
     (f) => (f.settled ? null : session.readHash(f.abs))
   );
-  for (const [i, { path, content, abs }] of project.entries()) {
+  for (const [i, { path, content, abs, st }] of project.entries()) {
     const { h, settled } = wanted[i];
     desired[path] = h;
     nextFiles[path] = h;
@@ -1152,6 +1166,15 @@ export async function publishGeneratedNow(
         reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
         kind: 'generated'
       });
+      continue;
+    }
+    // One it may not replace as it is (read-only, or a file with other names) is kept as a conflict now, before the
+    // pages this publication serves are planned, rather than found by its write (WriteRefused) once they are.
+    const refusal = initial ? null : refusalOf(st);
+    if (refusal) {
+      if (known(path)) nextFiles[path] = prev[path] ?? inflight[path];
+      else delete nextFiles[path];
+      session.conflicts.push({ path, reason: refusedGeneratedReason(new WriteRefused(abs, refusal).message), kind: 'generated' });
       continue;
     }
     plan.push({ path, content, hash: h, stamp });
@@ -1228,7 +1251,12 @@ export async function publishGeneratedNow(
   // before any takes its path; their folders are flushed once for all of them (#3841). Each path is checked again
   // as its own write starts: one that leads out of the project through a link by then stops the publication.
   const staged =
-    initial || !plan.length ? [] : await stageEach(plan.map((f) => ({ path: () => safeJoin(session.dir, f.path), data: f.content })));
+    initial || !plan.length
+      ? []
+      : await stageEach(
+          plan.map((f) => ({ path: () => safeJoin(session.dir, f.path), data: f.content })),
+          { within: session.dir }
+        );
   const isStaged = (w: StagedWrite | { error: unknown }): w is StagedWrite => !('error' in w);
   const discardStaged = () => Promise.all(staged.filter(isStaged).map((w) => w.discard()));
   const codeOf = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code ?? '';
@@ -1250,7 +1278,7 @@ export async function publishGeneratedNow(
       session.dir,
       plan.map((f) => f.path)
     );
-    await eachAtMost(WRITES_AT_ONCE, plan, (f) => atomicWrite(safeJoin(session.dir, f.path), f.content));
+    await eachAtMost(WRITES_AT_ONCE, plan, (f) => atomicWrite(safeJoin(session.dir, f.path), f.content, { within: session.dir }));
     for (const f of plan) {
       changedFiles.push(f.path);
       session.landing?.add(f.path);
@@ -1289,7 +1317,8 @@ export async function publishGeneratedNow(
       };
       let written = false;
       // Its folder removed since its new version was staged there: written again from the start, as it always was.
-      const again = (e: unknown) => (codeOf(e) === 'ENOENT' ? atomicWrite(abs, content, { beforeReplace: replace }) : Promise.reject(e));
+      const again = (e: unknown) =>
+        codeOf(e) === 'ENOENT' ? atomicWrite(abs, content, { beforeReplace: replace, within: session.dir }) : Promise.reject(e);
       try {
         const write = staged[i];
         written = await (isStaged(write) ? write.replace(replace).catch(again) : again(write.error));
@@ -1308,12 +1337,13 @@ export async function publishGeneratedNow(
       } else if (theirs) {
         if (known(path)) {
           nextFiles[path] = prev[path] ?? inflight[path];
-          edited.add(path);
+          // Only a file someone else wrote can be theirs to make a code component of (#737); a refused one may be ours.
+          if (!refused) edited.add(path);
         } else delete nextFiles[path];
         session.conflicts.push({
           path,
           reason: refused
-            ? `Generated file could not be replaced: ${refused} Once it can be, restore it to resume generation.`
+            ? refusedGeneratedReason(refused)
             : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.',
           kind: 'generated'
         });
