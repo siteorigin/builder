@@ -93,6 +93,7 @@ import {
   shellUnlocalize
 } from '@engine/apply-pages';
 import { pageDuplicate, pageRemove } from './page-edits';
+import { pageIds } from '@generator/checks';
 import {
   ROOT_IS_COMPONENT,
   dependsOn,
@@ -410,7 +411,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'redirect.remove':
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'shell.localize':
-      return shellLocalize(state, op);
+      return shellLocalize(state, op, (pageId) => pageIds(state, pageId, undefined, true));
     case 'shell.unlocalize':
       return shellUnlocalize(state, op);
     case 'brief.update':
