@@ -241,14 +241,37 @@ export class SourceCoordinator {
   /**
    * One action on the documents of Sanity source `sourceId` of the project open as `opening` (#4651): read them, or
    * change one in Sanity, signed in with the secret its settings name to edit drafts and nothing else, only while those
-   * settings are the ones the author approved to edit (by saving them here). A document is only ever one of its
-   * collection's entries or one its list named. Publish and Unpublish then sync the collection, so the website follows.
-   * Nothing that holds one of the user's secrets is ever answered.
+   * settings are the ones the author approved to edit (by saving them here). A document is only ever one its list named,
+   * or one of its collection's entries once a sync of these settings made them. Publish and Unpublish then sync the
+   * collection, so the website follows. Nothing that holds one of the user's secrets is ever answered.
    */
   async sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult> {
     const s = this.context.session;
-    const closed: SanityDraftResult = { ok: false, code: 'closed', message: 'The project was closed.' };
-    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
+      return { ok: false, code: 'closed', message: 'The project was closed.' };
+    // A read takes the place of the one before it as it is asked, before anything is awaited, so an older one that is
+    // slower to start never ends a newer one.
+    const abort = new AbortController();
+    this.sourceSyncs.add(abort);
+    if (!changesDocument(request)) {
+      this.draftRead?.abort();
+      this.draftRead = abort;
+    }
+    try {
+      return await this.runSanityDraft(s, sourceId, request, opening, abort.signal);
+    } finally {
+      this.sourceSyncs.delete(abort);
+      if (this.draftRead === abort) this.draftRead = null;
+    }
+  }
+
+  private async runSanityDraft(
+    s: ProjectSession,
+    sourceId: string,
+    request: SanityDraftRequest,
+    opening: string,
+    signal: AbortSignal
+  ): Promise<SanityDraftResult> {
     const writes = changesDocument(request);
     const syncs = request.kind === 'publish' || request.kind === 'unpublish';
     if (writes && s.readOnly) return { ok: false, code: 'read-only', message: s.readOnly.reason };
@@ -265,55 +288,76 @@ export class SourceCoordinator {
     const secret = writeSecretName(source);
     const projectId = s.state.manifest.projectId;
     const stores = sourceStores(s);
-    // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
-    if (!secret || !(await stores.approvals.approved(projectId, source, { write: true }).catch(() => false)))
-      return {
-        ok: false,
-        code: 'unapproved',
-        message: `“${source.name}” was changed since its drafts were allowed to be edited here. Open its Source settings, test them and save them again.`
-      };
-    const { fields, skipped, traced, unchecked } = sanityDraftFields(source, collection.settings);
-    // Records not known to be their documents name no document to act on: a query's own `_id` could be another's.
-    if (!traced) return { ok: false, code: 'untraceable', message: skipped[0]?.why ?? 'Its documents cannot be edited here.' };
-    if (request.kind === 'publish' && unchecked.length)
-      return {
-        ok: false,
-        code: 'incomplete',
-        message: `It cannot be published here: ${unchecked.join(', ')} ${unchecked.length === 1 ? 'is' : 'are'} needed to publish and not edited here, so nothing can check ${unchecked.length === 1 ? 'it' : 'them'}. Publish it from Sanity Studio.`
-      };
-    const listed = `${opening}\n${sourceId}\n${writingFingerprint(source)}`;
-    if (request.kind !== 'list') {
-      const own = Object.values(collection.entries).some((e) => e.source?.sourceId === sourceId && e.source.externalId === request.id);
-      if (!own && !this.draftListed.get(listed)?.has(request.id))
-        return { ok: false, code: 'unknown-document', message: 'That document is not one this source reads. Open it from its list again.' };
-    }
-    let secrets: Record<string, string>;
-    let values: string[];
-    try {
-      secrets = await stores.secrets.resolve(projectId, [secret], 'write');
-      values = [...new Set([...Object.values(secrets), ...(await stores.secrets.values(projectId))])];
-    } catch (e) {
-      return { ok: false, code: 'secrets', message: (e as Error).message };
-    }
-    // Nothing comes back to the editor that holds one of the user's secrets (a document holding its own token).
-    const clean = (r: SanityDraftResult): SanityDraftResult =>
-      holdsSecret(JSON.stringify(r), values)
-        ? { ok: false, code: 'secret', message: 'What Sanity sent holds one of your secrets, which is never shown.' }
-        : r;
-    const abort = new AbortController();
-    this.sourceSyncs.add(abort);
-    if (!writes) {
-      this.draftRead?.abort();
-      this.draftRead = abort;
-    }
     const binding = source;
-    const open = () =>
+    /** Why it ended early: the project closed, the source's settings changed, or a newer read took its place. */
+    const ended = (): SanityDraftResult =>
+      this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing
+        ? { ok: false, code: 'closed', message: 'The project was closed.' }
+        : s.state.sources?.[sourceId] !== binding
+          ? {
+              ok: false,
+              code: 'changed',
+              message: writes
+                ? 'The source’s settings changed while this was sent to Sanity, so what it did is not shown here. Open its drafts again to see the document.'
+                : 'The source’s settings changed meanwhile. Open its drafts again.'
+            }
+          : { ok: false, code: 'stopped', message: 'A newer request took its place.' };
+    const current = () =>
+      !signal.aborted &&
       this.context.session === s &&
       opening === this.peers.lifecycle.workspaceKey &&
       !this.peers.lifecycle.closing &&
       s.state.sources?.[sourceId] === binding;
-    /** Why a request stopped: the project closed, or a newer read took its place. */
-    const ended = (): SanityDraftResult => (open() ? { ok: false, code: 'stopped', message: 'A newer request took its place.' } : closed);
+    /** The values the run signed in with: with every secret kept now, what no answer may hold. */
+    let sent: string[] = [];
+    // Nothing comes back to the editor that holds one of the user's secrets (a document holding its own token, a
+    // label naming one), checked against the secrets as they are when it answers.
+    const clean = async (r: SanityDraftResult): Promise<SanityDraftResult> => {
+      const kept = await stores.secrets.values(projectId).catch(() => null);
+      if (kept === null)
+        return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check what came back, so it is not shown.' };
+      return holdsSecret(JSON.stringify(r), [...new Set([...sent, ...kept])])
+        ? { ok: false, code: 'secret', message: 'What came back holds one of your secrets, which is never shown.' }
+        : r;
+    };
+    // Settings changed outside the app (where it points, which detail is read from where) never edit anything.
+    if (!secret || !(await stores.approvals.approved(projectId, source, { write: true }).catch(() => false)))
+      return clean({
+        ok: false,
+        code: 'unapproved',
+        message: `“${source.name}” was changed since its drafts were allowed to be edited here. Open its Source settings, test them and save them again.`
+      });
+    if (!current()) return ended();
+    const { fields, skipped, traced, unchecked } = sanityDraftFields(source, collection.settings);
+    // Records not known to be their documents name no document to act on: a query's own `_id` could be another's.
+    if (!traced) return clean({ ok: false, code: 'untraceable', message: skipped[0]?.why ?? 'Its documents cannot be edited here.' });
+    if (request.kind === 'publish' && unchecked.length)
+      return clean({
+        ok: false,
+        code: 'incomplete',
+        message: `It cannot be published here: ${unchecked.join(', ')} ${unchecked.length === 1 ? 'is' : 'are'} needed to publish and not edited here, so nothing can check ${unchecked.length === 1 ? 'it' : 'them'}. Publish it from Sanity Studio.`
+      });
+    const listed = `${opening}\n${sourceId}\n${writingFingerprint(source)}`;
+    if (request.kind !== 'list') {
+      // Its entries are these settings' documents only once a sync of them succeeded: saved to point elsewhere, the
+      // entries an earlier sync made name documents there, which an unrelated one here may share an ID with.
+      const synced = !!this.sourceSyncStatus[sourceId]?.lastSuccessAt;
+      const own =
+        synced && Object.values(collection.entries).some((e) => e.source?.sourceId === sourceId && e.source.externalId === request.id);
+      if (!own && !this.draftListed.get(listed)?.has(request.id))
+        return clean({
+          ok: false,
+          code: 'unknown-document',
+          message: 'That document is not one this source reads. Open it from its list again.'
+        });
+    }
+    let secrets: Record<string, string>;
+    try {
+      secrets = await stores.secrets.resolve(projectId, [secret], 'write');
+      sent = Object.values(secrets);
+    } catch (e) {
+      return clean({ ok: false, code: 'secrets', message: (e as Error).message });
+    }
     const ask = (action: SanityDraftRequest) =>
       sourceSyncRunner.runDraft(
         {
@@ -324,7 +368,7 @@ export class SourceCoordinator {
           titlePath: effectiveMapping('sanity', source.mapping).title ?? 'title',
           action
         },
-        { signal: abort.signal, timeoutMs: changesDocument(action) ? 120_000 : 60_000 }
+        { signal, timeoutMs: changesDocument(action) ? 120_000 : 60_000 }
       );
     /** The document as it is now, read after a change was refused or its answer lost; null when it cannot be read. */
     const reread = async (id: string) => {
@@ -335,15 +379,19 @@ export class SourceCoordinator {
         return null;
       }
     };
-    /** The collection synced after Publish or Unpublish (or one that may have been made), so the website follows. */
-    const follow = async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+    /**
+     * The collection synced after Publish or Unpublish (or one that may have been made), so the website follows: only
+     * while the source is still the one the change was made with.
+     */
+    const follow = async (): Promise<{ ok: true } | { ok: false; message: string } | undefined> => {
+      if (!current()) return undefined;
       const r = await this.syncSource(sourceId, opening);
-      return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, values) };
+      return r.ok ? { ok: true } : { ok: false, message: redactSecrets(r.message, sent) };
     };
     try {
-      if (!open() || abort.signal.aborted) return ended();
+      if (!current()) return ended();
       const payload = await ask(request);
-      if (!open() || abort.signal.aborted) return ended();
+      if (!current()) return ended();
       switch (payload.kind) {
         case 'list':
           for (const k of [...this.draftListed.keys()]) if (!k.startsWith(`${opening}\n`)) this.draftListed.delete(k);
@@ -373,13 +421,16 @@ export class SourceCoordinator {
             document: payload.document,
             ...(payload.gone ? { gone: true as const } : {})
           };
+          if (!syncs) return clean(done);
           // Published or unpublished in Sanity: the collection follows it now, whether or not the dialog is still open.
-          return clean(syncs ? { ...done, synced: await follow() } : done);
+          const synced = await follow();
+          return clean(synced ? { ...done, synced } : done);
         }
       }
-      return { ok: false, code: 'invalid', message: draftFailureMessage(source.name, 'invalid', secret) };
+      return clean({ ok: false, code: 'invalid', message: draftFailureMessage(source.name, 'invalid', secret) });
     } catch (e) {
-      if (!open() || (abort.signal.aborted && !writes)) return ended();
+      // A change sent stays one: only a read ended by a newer one, or anything once the project or source moved on, ends early.
+      if ((signal.aborted && !writes) || !current()) return ended();
       const code = e instanceof DraftRunError ? e.code : 'failed';
       const message = draftFailureMessage(source.name, code, secret);
       if (code === 'incomplete' && e instanceof DraftRunError)
@@ -389,12 +440,10 @@ export class SourceCoordinator {
       const lost = code === 'unknown' || code === 'timeout' || code === 'crashed';
       if (writes && (code === 'conflict' || lost) && 'id' in request) {
         const document = await reread(request.id);
-        return clean({ ok: false, code, message, document, ...(syncs && lost ? { synced: await follow() } : {}) });
+        const synced = syncs && lost ? await follow() : undefined;
+        return clean({ ok: false, code, message, document, ...(synced ? { synced } : {}) });
       }
       return clean({ ok: false, code, message });
-    } finally {
-      this.sourceSyncs.delete(abort);
-      if (this.draftRead === abort) this.draftRead = null;
     }
   }
 
@@ -547,17 +596,22 @@ export class SourceCoordinator {
     const now = Object.hasOwn(s.state.sources ?? {}, draft.sourceId) ? s.state.sources![draft.sourceId] : null;
     if (sourceFingerprint(now) !== (base ?? sourceFingerprint(null)))
       return { ok: false, message: 'The source’s settings changed since they were opened here. Close this and open them again.' };
-    // Saved to edit its drafts (#4651): the secret it edits with is marked as that before its Test reads, so no read,
-    // that one included, sends it or the same credential under another name. A mark only ever refuses.
+    const revision = s.revision;
+    // Saved to edit its drafts (#4651): the secret it edits with is never one the site's code reads.
     const asked = draft as unknown as Pick<SourceDoc, 'adapter' | 'config'>;
     const write = editsDrafts(asked) ? writeSecretName(asked) : null;
-    if (write !== null)
-      try {
-        await sourceStores(s).secrets.markWrite(s.state.manifest.projectId, write);
-      } catch (e) {
-        return { ok: false, message: (e as Error).message };
-      }
-    const revision = s.revision;
+    if (write !== null) {
+      const kept = (
+        await sourceStores(s)
+          .secrets.entries(s.state.manifest.projectId)
+          .catch(() => [])
+      ).find((e) => e.name === write);
+      if (kept?.env !== undefined)
+        return {
+          ok: false,
+          message: `The secret "${write}" takes its value from the endpoint variable ${kept.env}, which the site’s code reads. Give it a value of its own to edit Sanity drafts with.`
+        };
+    }
     const tested = await this.testSource(draft, opening);
     if (!tested.ok) return tested;
     if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)
@@ -579,10 +633,18 @@ export class SourceCoordinator {
     // Tested and saved here: these settings may sign in with the user's secrets, and, when its drafts are edited here
     // (#4651), edit them with the secret they name for it.
     const saved = s.state.sources?.[draft.sourceId];
-    if (saved)
-      await sourceStores(s)
-        .approvals.approve(s.state.manifest.projectId, saved, { write: editsDrafts(saved) })
-        .catch(() => undefined);
+    if (saved) {
+      const stores = sourceStores(s);
+      // Its editing secret is marked as one, so it never reads, from now on: only by a save, never by a Test.
+      const editing = editsDrafts(saved) ? writeSecretName(saved) : null;
+      const marked =
+        editing !== null &&
+        (await stores.secrets.markWrite(s.state.manifest.projectId, editing).then(
+          () => true,
+          () => false
+        ));
+      await stores.approvals.approve(s.state.manifest.projectId, saved, { write: marked }).catch(() => undefined);
+    }
     await kept;
     return { ok: true, revision: r.revision };
   }

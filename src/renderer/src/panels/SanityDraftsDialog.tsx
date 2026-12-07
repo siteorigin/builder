@@ -121,7 +121,15 @@ export function SanityDraftsDialog({
     setHistory(null);
     const r = await ask({ kind: 'read', id }, 'read');
     if (!r) return;
-    if (!r.ok) return setNotice({ tone: 'error', text: r.message });
+    if (!r.ok && r.code === 'missing') {
+      // No longer in Sanity (its last version discarded, say): nothing of it stays shown.
+      setShown(null);
+      setAside(null);
+      setRows((rs) => rs?.filter((x) => x.id !== id) ?? null);
+      return setNotice({ tone: 'info', text: 'That document is no longer in Sanity.' });
+    }
+    // Read again after a change, and failed: it can be tried again.
+    if (!r.ok) return setNotice({ tone: 'error', text: r.message, retry: keep && shown?.document.id === id });
     if (r.kind !== 'read') return;
     setFields(r.fields);
     setSkipped(r.skipped);
@@ -399,6 +407,19 @@ export function SanityDraftsDialog({
     </p>
   ) : null;
 
+  /**
+   * The set-aside changes back into the form, those it can edit now: one to a detail the document now holds in a shape
+   * edited only in Sanity Studio stays aside, to let go of.
+   */
+  const putBack = () => {
+    if (!aside || !doc) return;
+    const editable = (k: string) => !doc.locked.includes(k) && fields.some((f) => f.key === k);
+    const back = Object.fromEntries(Object.entries(aside).filter(([k]) => editable(k)));
+    const left = Object.fromEntries(Object.entries(aside).filter(([k]) => !editable(k)));
+    setForm((f) => ({ ...f, ...back }));
+    setAside(Object.keys(left).length ? left : null);
+  };
+
   const asideLine = aside && doc && (
     <p className="sdr-notice" role="status" data-testid="sanity-draft-aside">
       Your changes to{' '}
@@ -406,12 +427,7 @@ export function SanityDraftsDialog({
         .map((k) => fields.find((f) => f.key === k)?.label ?? k)
         .join(', ')}{' '}
       are set aside.{' '}
-      <button
-        type="button"
-        className="link-btn"
-        disabled={busy !== null || readOnly}
-        onClick={() => (setForm((f) => ({ ...f, ...aside })), setAside(null))}
-      >
+      <button type="button" className="link-btn" disabled={busy !== null || readOnly} onClick={putBack}>
         Put them back
       </button>{' '}
       <button type="button" className="link-btn" disabled={busy !== null} onClick={() => setAside(null)}>

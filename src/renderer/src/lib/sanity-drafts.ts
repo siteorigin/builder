@@ -22,6 +22,8 @@ const DECIMAL = /^-?\d+(?:\.\d+)?$/;
 export function formValue(field: DraftField, v: DraftValue | undefined): FormValue {
   if (v === null || v === undefined) return '';
   if (field.kind === 'boolean') return v === true ? 'yes' : v === false ? 'no' : '';
+  // A number as an author writes one, which a Save takes back: 0.0000001, never 1e-7.
+  if (typeof v === 'number') return v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
   return String(v);
 }
 

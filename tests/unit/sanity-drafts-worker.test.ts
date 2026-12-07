@@ -34,7 +34,15 @@ type Doc = Record<string, unknown> & { _id: string; _rev: string };
  */
 async function sanity(
   docs: Doc[],
-  opts: { refuse?: boolean; dropPost?: boolean; omitted?: unknown[]; queries?: Record<string, unknown[]>; after?: Doc[] } = {}
+  opts: {
+    refuse?: boolean;
+    dropPost?: boolean;
+    omitted?: unknown[];
+    queries?: Record<string, unknown[]>;
+    after?: Doc[];
+    /** The draft as it was at a revision, beyond its own ID and revision. */
+    was?: Record<string, unknown>;
+  } = {}
 ) {
   const seen: Seen[] = [];
   /** What it holds now: `after` once a change was made. */
@@ -86,7 +94,9 @@ async function sanity(
       );
     }
     if (path === 'data/history/production/documents/drafts.post-1')
-      return send(res, { documents: [{ _id: 'drafts.post-1', _rev: url.searchParams.get('revision'), title: 'Older title', rating: 3 }] });
+      return send(res, {
+        documents: [{ _id: 'drafts.post-1', _rev: url.searchParams.get('revision'), ...(opts.was ?? { title: 'Older title', rating: 3 }) }]
+      });
     send(res, { error: 'not found' }, 404);
   };
   servers.push(s);
@@ -287,6 +297,12 @@ describe('publishing, discarding and unpublishing', () => {
     expect(r.ok && r.draft).toMatchObject({ kind: 'committed', document: { revisions: { published: 'p1', draft: null } } });
   });
 
+  it('never calls a document gone after Publish or Unpublish: one changed again meanwhile is shown as not read', async () => {
+    const api = await sanity([published, draft], { after: [] });
+    const r = await run(api.origin, { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } });
+    expect(r.ok && r.draft).toEqual({ kind: 'committed', document: null });
+  });
+
   it('deletes a never-published document by discarding its draft, and says it is gone', async () => {
     const api = await sanity([draft], { after: [] });
     const r = await run(api.origin, { kind: 'discard', id: 'post-1', base: { published: null, draft: 'd1' } });
@@ -381,6 +397,12 @@ describe('reading', () => {
     });
     const v = await run(api.origin, { kind: 'revision', id: 'post-1', variant: 'draft', revision: 'rev-3' });
     expect(v.ok && v.draft).toEqual({ kind: 'revision', details: { title: 'Older title', 'value:rating': 3 }, locked: [] });
+  });
+
+  it('says which details a version held in a shape it cannot show, so a restore leaves them as they are', async () => {
+    const api = await sanity([published, draft], { was: { title: 'Older title', rating: { score: 3 }, seo: 'flat' } });
+    const v = await run(api.origin, { kind: 'revision', id: 'post-1', variant: 'draft', revision: 'rev-3' });
+    expect(v.ok && v.draft).toEqual({ kind: 'revision', details: { title: 'Older title' }, locked: ['value:rating', 'description'] });
   });
 });
 

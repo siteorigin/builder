@@ -131,6 +131,19 @@ function keyOf(text: string): string | null {
  * none it does not list is known. A `...` after other keys overrides them only where the document has them, so it is
  * not read. A key given twice is not known either.
  */
+/**
+ * Whether what a pair of brackets after `*` holds keeps each row one of the documents: a filter (`_type == "post"`),
+ * which reads each document's own attributes, or a slice (`0...10`). An element (`[0]`), an attribute (`["items"]`),
+ * a parameter, or a flattening (`[]`) gives something else, such as an array a document holds.
+ */
+function isFilterOrSlice(inner: string): boolean {
+  const t = inner.trim();
+  if (/^-?\d+\s*\.{2,3}\s*-?\d+$/.test(t)) return true;
+  // What it reads beyond its strings and parameters: a filter names an attribute or a function of each document.
+  const bare = t.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ' ').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, ' ');
+  return /[A-Za-z_]/.test(bare.replace(/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, ' ').replace(/\b(?:true|false|null)\b/g, ' '));
+}
+
 export function groqProvenance(groq: string): GroqProvenance | null {
   const parts = topLevel(groq);
   if (!parts || !parts.length || parts[0].kind !== 'text' || !parts[0].text.startsWith('*')) return null;
@@ -140,7 +153,10 @@ export function groqProvenance(groq: string): GroqProvenance | null {
   let projection: string | null = null;
   for (let i = 1; i < parts.length; i++) {
     const p = parts[i];
-    if (p.kind === '[') continue;
+    if (p.kind === '[') {
+      if (!isFilterOrSlice(p.text)) return null;
+      continue;
+    }
     if (p.kind === '{') {
       if (projection !== null) return null;
       projection = p.text;
@@ -409,6 +425,9 @@ export type DraftValue = string | number | boolean | null;
 
 /** A Sanity revision ID, as Sanity writes one. */
 export const isRevision = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v);
+
+/** The longest text a detail is shown with here: one longer is edited in Sanity Studio. */
+export const MAX_DETAIL_TEXT = 20_000;
 
 /** Why `value` is not one detail `field` holds, or null. An empty one is none (null). */
 export function draftValueProblem(field: DraftField, value: DraftValue): string | null {

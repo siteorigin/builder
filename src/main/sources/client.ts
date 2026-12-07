@@ -28,6 +28,7 @@ import {
 import {
   isRevision,
   isSanityDocumentId,
+  MAX_DETAIL_TEXT,
   type DraftDetails,
   type DraftDocument,
   type DraftField,
@@ -176,9 +177,6 @@ function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails
   return out;
 }
 
-/** The longest text a detail shown may hold. */
-const MAX_DETAIL_TEXT = 20_000;
-
 /** Keys of details, each one asked for, once each. */
 const checkedKeys = (v: unknown, fields: readonly DraftField[]): string[] | null =>
   Array.isArray(v) && new Set(v).size === v.length && v.every((k) => typeof k === 'string' && fields.some((f) => f.key === k))
@@ -265,8 +263,8 @@ function checkedPayload(p: unknown, request: Omit<DraftRequest, 'id'>): DraftPay
       // Gone only by a discard: no other change takes a document's last version away.
       if (gone === true) return a.kind === 'discard' ? { kind: 'committed', document: null, gone: true } : null;
       if (document === null) return { kind: 'committed', document: null };
-      const checked = checkedDocument(document, a.id, fields);
-      return checked ? { kind: 'committed', document: checked } : null;
+      // The change is made whatever its reread holds: one that cannot be shown is a document not read again.
+      return { kind: 'committed', document: checkedDocument(document, a.id, fields) };
     }
   }
 }

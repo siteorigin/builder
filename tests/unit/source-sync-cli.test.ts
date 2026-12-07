@@ -376,6 +376,26 @@ describe('syncing a project without the app', () => {
     expect(() => secretsFromEnv([named('crew-token'), named('CREW_TOKEN')], { CREW_TOKEN: SECRET })).toThrow(
       /are both read from CREW_TOKEN/
     );
+    // A Sanity source's editing token is never read, by its variable or by its value (#4651).
+    const editing = (read: string, write: string) =>
+      ({
+        adapter: 'sanity',
+        config: {
+          projectId: 'abc123',
+          dataset: 'production',
+          groq: '*',
+          editing: 'drafts',
+          credentials: { token: { $secret: read }, writeToken: { $secret: write } }
+        }
+      }) as never;
+    const WRITE = 'tok-write-0a1b2c3d4e5f';
+    expect(secretsFromEnv([editing('cms-read', 'cms-write')], { CMS_READ: SECRET, CMS_WRITE: WRITE })).toEqual({ 'cms-read': SECRET });
+    expect(() =>
+      secretsFromEnv([editing('cms-read', 'cms-write'), editing('CMS_WRITE', 'other')], { CMS_READ: SECRET, CMS_WRITE: WRITE })
+    ).toThrow(/edits its drafts with, which a sync never sends/);
+    expect(() => secretsFromEnv([editing('cms-read', 'cms-write')], { CMS_READ: WRITE, CMS_WRITE: WRITE })).toThrow(
+      /CMS_READ holds the token a Sanity source edits its drafts with/
+    );
   });
 
   it('writes nothing, documents or pages, when a later source fails after an earlier one was read (#2125)', async () => {

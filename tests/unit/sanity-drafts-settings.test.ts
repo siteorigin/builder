@@ -3,7 +3,7 @@
  * secret of its own that no read ever sends, only once the author approved those settings to edit (a save in Source
  * settings, never the assistant's approval), and only the details its query takes straight from the document.
  */
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ import { createSecretStore } from '../../src/main/sources/secrets';
 import { readSecretNames } from '../../src/main/sources/sync';
 import { draftRequestOf } from '../../src/main/sources/draft-editing';
 import { sourceDraft, sourceForm, sourceOfCollection, kindChange } from '../../src/renderer/src/lib/sources';
-import { draftStatus, saveValues } from '../../src/renderer/src/lib/sanity-drafts';
+import { draftStatus, formValue, saveValues } from '../../src/renderer/src/lib/sanity-drafts';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -97,6 +97,27 @@ describe('the secret drafts are edited with', () => {
     const h = home('sanity-secrets-');
     return createSecretStore(() => join(h, 'source-secrets.json')).in(h);
   };
+
+  it('is refused to a read while settings being tested edit with it, before it is saved to', async () => {
+    const secrets = store();
+    await secrets.set('p1', 'editor', EDIT);
+    await secrets.set('p1', 'copy', EDIT);
+    await expect(secrets.resolve('p1', ['copy'], 'read', ['editor'])).rejects.toThrow(/only editing a draft sends/);
+    await expect(secrets.resolve('p1', ['editor'], 'read', ['editor'])).rejects.toThrow(/only editing a draft sends/);
+    expect(await secrets.resolve('p1', ['copy'])).toEqual({ copy: EDIT });
+  });
+
+  it('never edits linked to an endpoint variable, however the file came to say so', async () => {
+    const h = home('sanity-secrets-');
+    writeFileSync(
+      join(h, 'source-secrets.json'),
+      JSON.stringify({ p1: { [h]: { editor: { env: 'SANITY_EDITOR' }, $write: ['editor'] } } }),
+      { mode: 0o600 }
+    );
+    writeFileSync(join(h, '.env'), `SANITY_EDITOR=${EDIT}\n`);
+    const secrets = createSecretStore(() => join(h, 'source-secrets.json')).in(h);
+    await expect(secrets.resolve('p1', ['editor'], 'write')).rejects.toThrow(/endpoint variable/);
+  });
 
   it('is sent only to edit, once marked; marked, it never reads, nor does the same credential under another name', async () => {
     const secrets = store();
@@ -185,6 +206,12 @@ describe('the details edited', () => {
     expect(groqProvenance('*[_type == "post"]{ _id, title, _type == "post" => { "title": internalNotes } }')).toBeNull();
     expect(groqProvenance('*[_type == "post"]{ _id, title, defined(seo) => seo }')).toBeNull();
     expect(groqProvenance('*[_type == "post"]{ _id, coalesce(title, name) }')).toBeNull();
+    // Rows that are not the documents: an element, an attribute, a flattened array a document holds.
+    expect(groqProvenance('*[_type == "bundle"][0]["items"][]')).toBeNull();
+    expect(groqProvenance('*[_type == "bundle"][0]')).toBeNull();
+    expect(groqProvenance('*[_type == "post"][$which]')).toBeNull();
+    // Filters and a slice keep them the documents.
+    expect(groqProvenance('*[_type == "post"][defined(slug)][0...10]{ _id, title }')).toMatchObject({ whole: false });
   });
 
   it('are the mapped details read straight from the document, by kind; the rest say why they are not', () => {
@@ -243,6 +270,9 @@ describe('the details edited', () => {
         { key: 'value:rating', message: 'It is at most 5.' },
         { key: 'value:blurb', message: 'It is longer than 80 characters.' }
       ]
+    });
+    expect(saveValues([rating], { 'value:rating': '0' }, {}, [])).toEqual({
+      errors: [{ key: 'value:rating', message: 'It is at least 1.' }]
     });
   });
 
@@ -334,6 +364,14 @@ describe('the settings form', () => {
     });
     // A yes-or-no detail may be not set, which is neither.
     expect(saveValues([...fields], { ...was, 'value:live': '' }, was, [])).toEqual({ values: { 'value:live': null } });
+    expect(saveValues([...fields], { ...was, 'value:live': 'no' }, { ...was, 'value:live': 'yes' }, [])).toEqual({
+      values: { 'value:live': false }
+    });
+    // A stored number is shown as one an author writes, which a Save takes back as it was.
+    expect(formValue(fields[1], 0.0000001)).toBe('0.0000001');
+    expect(saveValues([...fields], { ...was, 'value:rating': formValue(fields[1], 0.0000001) }, was, [])).toEqual({
+      values: { 'value:rating': 0.0000001 }
+    });
     expect(saveValues([...fields], { ...was, 'value:rating': ' 4.5 ' }, was, [])).toEqual({ values: { 'value:rating': 4.5 } });
     // Only a number as an author writes one, and one Sanity keeps exactly.
     for (const typed of ['0x10', '1e3', '9007199254740993', 'Infinity', '.5'])

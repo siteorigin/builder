@@ -14,6 +14,7 @@ import {
   draftIdOf,
   isRevision,
   isSanityDocumentId,
+  MAX_DETAIL_TEXT,
   publishProblems,
   type DraftDetails,
   type DraftDocument,
@@ -172,7 +173,7 @@ function detailValue(field: DraftField, v: unknown): DraftValue | undefined {
     case 'date':
       return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
     default:
-      return typeof v === 'string' ? v : undefined;
+      return typeof v === 'string' && v.length <= MAX_DETAIL_TEXT ? v : undefined;
   }
 }
 
@@ -441,8 +442,10 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
     // What was sent is done: the document is read again to show it, and a read that fails shows it as unknown.
     try {
       const pair = await readPair(ctx, id);
-      // Its only version discarded: the document is gone, which is no failure to read it.
-      if (!pair.published && !pair.draft) return { kind: 'committed', document: null, gone: true };
+      // Its only version discarded: the document is gone, which is no failure to read it. After any other change, a
+      // document with no version is one changed again meanwhile, shown as not read.
+      if (!pair.published && !pair.draft)
+        return action.kind === 'discard' ? { kind: 'committed', document: null, gone: true } : { kind: 'committed', document: null };
       return { kind: 'committed', document: shown(ctx, id, pair) };
     } catch {
       return { kind: 'committed', document: null };

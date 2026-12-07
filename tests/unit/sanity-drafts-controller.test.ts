@@ -21,11 +21,12 @@ class FakeSync extends EventEmitter {
   postMessage(m: Sent) {
     env.sent.push(m);
     const scripted = m.mode === 'draft' ? (env.draft(m) ?? { ok: false, code: 'failed' }) : null;
-    // Held: no answer comes, as from a slow Sanity.
+    // Held: no answer comes, as from a slow Sanity. Crashed: the worker ends with none.
     if (scripted?.hold) return;
+    if (scripted?.crash) return void queueMicrotask(() => this.emit('exit', 1));
     const reply = scripted
       ? { id: m.id, ...scripted }
-      : { id: m.id, ok: true, records: [], images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) };
+      : { id: m.id, ok: true, records: env.records, images: [], ...(m.mode === 'sample' ? { raw: [] } : {}) };
     queueMicrotask(() => this.emit('message', reply));
   }
   kill() {
@@ -36,7 +37,9 @@ class FakeSync extends EventEmitter {
 const env = vi.hoisted(() => ({
   userData: '',
   sent: [] as Sent[],
-  draft: (() => undefined) as (m: Sent) => (Record<string, unknown> & { hold?: boolean }) | undefined
+  draft: (() => undefined) as (m: Sent) => (Record<string, unknown> & { hold?: boolean; crash?: boolean }) | undefined,
+  /** What a sync reads. */
+  records: [] as Array<{ externalId: string; title: string }>
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -102,6 +105,7 @@ async function opened(fields?: Record<string, unknown>) {
   env.userData = tmp('so-sanity-userdata-');
   env.sent = [];
   env.draft = () => undefined;
+  env.records = [];
   const state = applyOperations(createStarterState('blank', 'Sanity', false), [
     {
       type: 'collection.create',
@@ -176,6 +180,34 @@ describe('editing a Sanity source’s drafts', () => {
     expect(env.sent).toEqual([]);
   });
 
+  it('acts on an entry’s document only once a sync of the settings saved now made it', async () => {
+    const o = await savedToEdit();
+    env.records = [{ externalId: 'post-1', title: 'One' }];
+    expect(await o.c.syncSource('posts', o.c.openingKey!)).toMatchObject({ ok: true });
+    env.sent = [];
+    env.draft = () => ({ ok: true, draft: { kind: 'read', document: doc() } });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'read' });
+    // Saved to point at another dataset: the entry an earlier sync made names a document there, not one here.
+    expect(await o.c.saveSource(settings({ dataset: 'staging' }), o.c.openingKey!, base(o.c))).toMatchObject({ ok: true });
+    env.sent = [];
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({
+      ok: false,
+      code: 'unknown-document'
+    });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('never reads with the editing token under another name, not even in a Test before it is saved', async () => {
+    const o = await opened();
+    await o.secrets.set(o.projectId, 'copy', EDITOR);
+    const r = await o.c.testSource(
+      settings({ credentials: { token: { $secret: 'copy' }, writeToken: { $secret: 'editor' } } }),
+      o.c.openingKey!
+    );
+    expect(r).toMatchObject({ ok: false });
+    for (const m of env.sent) expect(Object.values(m.secrets ?? {})).not.toContain(EDITOR);
+  });
+
   it('marks its editing secret when its settings are saved, never when they are only tested', async () => {
     const o = await opened();
     expect(await o.c.testSource(settings(), o.c.openingKey!)).toMatchObject({ ok: true });
@@ -227,6 +259,49 @@ describe('editing a Sanity source’s drafts', () => {
     const second = await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
     expect(await first).toMatchObject({ ok: false, code: 'stopped' });
     expect(second).toMatchObject({ ok: true, kind: 'list' });
+  });
+
+  it('says a read the project’s closing ended was closed', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({ hold: true });
+    const read = o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    await vi.waitFor(() => expect(env.sent.length).toBe(1));
+    expect(await o.c.closeProject()).toMatchObject({ ok: true });
+    expect(await read).toMatchObject({ ok: false, code: 'closed' });
+  });
+
+  it('syncs the collection after an Unpublish whose worker stopped, and shows the document as it is now', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.sent = [];
+    env.draft = (m) => (m.action?.kind === 'unpublish' ? { crash: true } : { ok: true, draft: { kind: 'read', document: doc('d2') } });
+    const r = await o.c.sanityDraft('posts', { kind: 'unpublish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    expect(r).toMatchObject({ ok: false, code: 'crashed', document: { revisions: { draft: 'd2' } }, synced: { ok: true } });
+    expect(env.sent.map((m) => m.mode ?? 'sync')).toEqual(['draft', 'draft', 'sync']);
+  });
+
+  it('passes on Publish’s refusal detail by detail', async () => {
+    const o = await savedToEdit();
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'Draft', published: true, draft: true }], total: 1 }
+    });
+    await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!);
+    env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'title', message: 'It is needed to publish.' }] });
+    expect(
+      await o.c.sanityDraft('posts', { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!)
+    ).toMatchObject({ ok: false, code: 'incomplete', errors: [{ key: 'title', message: 'It is needed to publish.' }] });
+  });
+
+  it('never says a secret a label holds, in a refusal made before Sanity is asked', async () => {
+    const o = await savedToEdit({}, { sku: { type: 'string', label: `SKU ${READER}`, required: true, default: 'SKU-1' } });
+    const r = await o.c.sanityDraft('posts', { kind: 'publish', id: 'post-1', base: { published: 'p1', draft: 'd1' } }, o.c.openingKey!);
+    expect(r).toMatchObject({ ok: false, code: 'secret' });
+    expect(JSON.stringify(r)).not.toContain(READER);
   });
 
   it('syncs the collection after a Publish whose answer was lost, and shows the document as it is now', async () => {

@@ -353,6 +353,13 @@ export function secretsFromEnv(sources: readonly SourceDoc[], env: Readonly<Reco
     throw new SyncCliError(
       `Set ${missing.join(', ')} to the secret${missing.length === 1 ? '' : 's'} the project's sources sign in with, then sync again.`
     );
+  // Nor the same token under another variable: an editing variable set here holds the value no read sends.
+  const editing = new Set([...writes].map((v) => env[v]).filter((x): x is string => typeof x === 'string' && x.length > 0));
+  const same = Object.keys(out).find((n) => editing.has(out[n]));
+  if (same !== undefined)
+    throw new SyncCliError(
+      `${secretEnvName(same)} holds the token a Sanity source edits its drafts with, which a sync never sends. Give the source a token of its own to read with.`
+    );
   return out;
 }
 

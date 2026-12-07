@@ -68,9 +68,15 @@ export interface SecretStore {
    * The values of `names` for project `projectId` in this folder, by name, for the sync worker that signs in with them.
    * Rejects, naming the first one missing, unless it has every one. For a read (the default), it also rejects a secret
    * that edits Sanity drafts (#4651), or one that is the same credential: linked to the same endpoint variable, or
-   * holding the same value. For `write`, only a secret marked to edit drafts is resolved.
+   * holding the same value; `editing` names more secrets to treat so for this read (the ones settings being tested edit
+   * with, not saved to yet). For `write`, only a secret marked to edit drafts is resolved.
    */
-  resolve(projectId: string, names: readonly string[], purpose?: SecretPurpose): Promise<Record<string, string>>;
+  resolve(
+    projectId: string,
+    names: readonly string[],
+    purpose?: SecretPurpose,
+    editing?: readonly string[]
+  ): Promise<Record<string, string>>;
   /** Mark `name` as a secret project `projectId` edits Sanity drafts with in this folder, for as long as the folder keeps secrets. */
   markWrite(projectId: string, name: string): Promise<void>;
   /** The names marked to edit drafts (markWrite). */
@@ -268,7 +274,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
         async names(projectId) {
           return (await entries(projectId)).filter((e) => !e.problem).map((e) => e.name);
         },
-        async resolve(projectId, names, purpose = 'read') {
+        async resolve(projectId, names, purpose = 'read', editing = []) {
           await settled();
           const all = await read();
           const mine = of(all, projectId, dir);
@@ -288,6 +294,11 @@ export function createSecretStore(file: () => string): SecretFileStore {
             for (const n of names) {
               if (!marked.includes(n))
                 throw new SecretStoreError(`The secret "${n}" was not saved here to edit Sanity drafts. Save the source’s settings again.`);
+              // Never one the site's code reads, however the file came to hold it.
+              if (Object.hasOwn(mine, n) && typeof mine[n] !== 'string')
+                throw new SecretStoreError(
+                  `The secret "${n}" takes its value from an endpoint variable, so it does not edit Sanity drafts.`
+                );
               out[n] = await valueOf(n);
             }
             return out;
@@ -299,7 +310,8 @@ export function createSecretStore(file: () => string): SecretFileStore {
           // The credentials that edit drafts, as they are now: one with no usable value has none to match.
           const editValues = new Set<string>();
           const writeVars = new Set<string>();
-          for (const m of marked) {
+          const editors = [...new Set([...marked, ...editing])];
+          for (const m of editors) {
             if (!Object.hasOwn(mine, m)) continue;
             const kept = mine[m];
             if (typeof kept === 'string') editValues.add(kept);
@@ -310,7 +322,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
             }
           }
           for (const n of names) {
-            if (marked.includes(n)) throw refused(n);
+            if (editors.includes(n)) throw refused(n);
             const kept = Object.hasOwn(mine, n) ? mine[n] : undefined;
             if (kept !== undefined && typeof kept !== 'string' && writeVars.has(kept.env)) throw refused(n);
             const value = await valueOf(n);

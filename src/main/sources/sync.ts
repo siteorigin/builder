@@ -339,7 +339,7 @@ export async function sampleSource(
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, named.names);
+    secrets = await deps.secrets.resolve(projectId, named.names, 'read', [...projectWriteSecretNames(state.sources)]);
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
     return {
@@ -473,7 +473,7 @@ export async function inspectSource(
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, named.names);
+    secrets = await deps.secrets.resolve(projectId, named.names, 'read', [...projectWriteSecretNames(state.sources)]);
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
     return {
@@ -585,7 +585,7 @@ export async function syncSource(deps: SyncDeps, sourceId: string): Promise<Sour
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, named.names);
+    secrets = await deps.secrets.resolve(projectId, named.names, 'read', [...projectWriteSecretNames(state.sources)]);
     // Those sent, whatever the store holds by the time it is read again (a secret changed meanwhile), and every other.
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
