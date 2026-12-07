@@ -27,7 +27,8 @@ const ENTRY = [
   `import { HealthModal } from ${renderer('panels/StatusBar')};`,
   `import { useStore } from ${renderer('store')};`,
   'const snapshot = (diagnostics) => ({ state: window.__project, revision: 1, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics, ...(window.__readOnly ? { readOnly: { reason: "Another copy has it open." } } : {}) });',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'health' }, keptSampleContent: [], snapshot: snapshot(window.__diagnostics) }));",
+  // Opened at a section when a test asks, as the Export dialog's line opens it at its warnings (#4050).
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__section ? { kind: 'health', section: window.__section } : { kind: 'health' }, keptSampleContent: [], snapshot: snapshot(window.__diagnostics) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(HealthModal)));",
   // The project as main sends it again, without what was kept.
   'window.__send = (diagnostics) => flushSync(() => useStore.setState({ snapshot: snapshot(diagnostics) }));',
@@ -102,7 +103,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(errors).toEqual([]);
   });
 
-  const open = async (readOnly = false) => {
+  const open = async (readOnly = false, { section, diagnostics = found }: { section?: string; diagnostics?: object[] } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -112,7 +113,7 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__diagnostics = ${json(found)}; window.__readOnly = ${readOnly};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__diagnostics = ${json(diagnostics)}; window.__readOnly = ${readOnly}; window.__section = ${json(section ?? null)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -264,6 +265,38 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
         `[...document.querySelectorAll('[data-group="problems"] .health-list > .health-row')].map((r) => getComputedStyle(r).borderTopWidth)`
       )
     ).toEqual(['2px', '1px']);
+  });
+
+  it('opens at its warnings when the Export dialog asks, and at the summary while a problem is listed above them (#4050)', async () => {
+    // Where focus is: the group whose heading has it, or the summary.
+    const focused = () =>
+      page.evaluate(
+        `(() => { const el = document.activeElement; return el?.closest('[data-group]')?.getAttribute('data-group') ?? (el?.classList.contains('health-summary') ? 'summary' : (el?.tagName ?? null)); })()`
+      );
+    // A warning of the project's own: Home left blank beside the starter's other pages.
+    const blank = {
+      severity: 'warning',
+      code: 'PAGE_EMPTY',
+      message: 'Home: the page is blank.',
+      owner: { kind: 'page', id: state.site.homePageId }
+    };
+    await open(false, { section: 'warnings', diagnostics: [...found, blank] });
+    await expect.poll(focused).toBe('warnings');
+    expect(await page.evaluate('document.activeElement?.tagName')).toBe('H3');
+    // Each open starts its own list of page errors: this one's are read before it goes.
+    expect(errors).toEqual([]);
+    await page.context().close();
+    // No warning left (the starter's contact details are review before publishing): the summary takes focus.
+    await open(false, { section: 'warnings' });
+    expect(await warnings().count()).toBe(0);
+    await expect.poll(focused).toBe('summary');
+    expect(errors).toEqual([]);
+    await page.context().close();
+    // A problem is listed above the warnings: the summary, which leads to both, takes focus instead.
+    const problem = { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a section that was removed.' };
+    await open(false, { section: 'warnings', diagnostics: [...found, blank, problem] });
+    expect(await warnings().count()).toBe(1);
+    await expect.poll(focused).toBe('summary');
   });
 
   it('offers no keeping in a project open read-only', async () => {

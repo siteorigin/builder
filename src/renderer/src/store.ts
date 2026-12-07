@@ -231,7 +231,7 @@ export type Modal =
       /** The name it opens with: what was searched for when nothing matched. */ name?: string;
     }
   | { kind: 'edit-definition'; ref: ElementRef }
-  | { kind: 'health'; section?: 'seo' | 'samples' | 'updates' }
+  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';
