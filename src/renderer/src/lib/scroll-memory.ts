@@ -92,6 +92,11 @@ export function arrivedBroken(memory: ScrollMemory, doc: string | null): void {
   memory.restored = null;
 }
 
+/** The document `doc` moved on in place to a page that works (a link out of an error page): what it reports is kept. */
+export function navigatedIn(memory: ScrollMemory, doc: string | null): void {
+  if (doc && memory.current === null) memory.current = doc;
+}
+
 /** The canvas loads its frame of `session` again itself: the page that arrives is the same one, loaded again. */
 export function reloadingFrame(memory: ScrollMemory, session: string): void {
   memory.reloading = session;

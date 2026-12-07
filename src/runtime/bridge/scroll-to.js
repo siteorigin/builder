@@ -393,7 +393,7 @@ export function noteRenderBroken(broken) {
   const h = healthy;
   if (!h || h.navigationId !== bridge.navigationId || h.at !== here() || Math.abs(scrollY - h.y) <= 0.5 || tookOverSince(since)) return;
   // Something asked for since (an element to show, the selection held at another width, an item revealed) goes first.
-  if (bridge.pendingScroll || bridge.shownHold || bridge.keepHold || bridge.reveal) return;
+  if (bridge.pendingScroll || bridge.shownHold || bridge.keepHold || bridge.revealScroll) return;
   restoreScroll(h.y, since);
 }
 /**

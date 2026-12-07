@@ -9,6 +9,7 @@ import {
   arrived,
   arrivedBroken,
   arrivedRestored,
+  navigatedIn,
   documentOf,
   leaving,
   newScrollMemory,
@@ -93,6 +94,19 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     // Try again opens a new frame, which shows an error page; a link in it opens the page.
     arrivedBroken(m, 't:err');
     expect(arrived(m, at('t:b', '/', { navType: 'navigate' }))).toBeNull();
+  });
+
+  it('keeps the place of a page reached in place from an error page, and gives it back', () => {
+    const m = working();
+    arrivedBroken(m, 's:err');
+    navigatedIn(m, 's:err');
+    scrolled(m, 's:err', 400);
+    expect(m.kept?.y).toBe(400);
+    // A document that has a page that works already stays the one whose reports are kept.
+    navigatedIn(m, 's:other');
+    scrolled(m, 's:other', 100);
+    expect(m.kept?.y).toBe(400);
+    expect(arrived(m, at('t:b'))).toBe(400);
   });
 
   it('forgets the canvas’s reload of a frame once it came to an error page', () => {

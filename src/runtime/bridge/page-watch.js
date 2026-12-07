@@ -15,7 +15,7 @@ import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
 import { reconcileMove } from './move-preview.js';
-import { giveWay, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
+import { endRestore, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
@@ -52,8 +52,12 @@ export function installPageWatch() {
     // The item is checked at another width: brought back into view if the new layout moved it out. A change of
     // height alone (the editor window resized) leaves the page where the author put it.
     const widthChanged = innerWidth !== bridge.lastWidth;
-    // The author set another width: a scroll back to where the page was at the last one gives way (#4511).
-    if (widthChanged) giveWay();
+    // The author set another width: a scroll back to where the page was at the last one gives way, and where the page
+    // is at this one is its place from now (#4511).
+    if (widthChanged) {
+      endRestore();
+      noteHealthyScroll();
+    }
     if (bridge.reveal && widthChanged) {
       bridge.revealScroll = 'resize';
       bridge.revealDirty = true;

@@ -37,7 +37,7 @@ import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
 import { followed, followReport, samePath, type FrameNav } from '../../lib/frame-nav';
-import { arrived, arrivedBroken, documentOf, noteScroll, restoreEnded, type ScrollMemory } from '../../lib/scroll-memory';
+import { arrived, arrivedBroken, documentOf, navigatedIn, noteScroll, restoreEnded, type ScrollMemory } from '../../lib/scroll-memory';
 import { inlineLinkProblem } from '../../lib/link-problems';
 import type { RevealTarget } from '../../lib/reveal';
 import { arrivalShown, takeArrival } from '../../lib/arrival';
@@ -623,6 +623,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
+          // A page that works, reached in place from an error page: where the author scrolls it is kept (#4511).
+          navigatedIn(scrollMemory.current, documentOf(session, m.navigationId));
           if (getState().mode === 'preview' && typeof p.navId !== 'number') recoverySeq.current++;
           notePostPreviewAt(path);
           // The page arrived: it counts as working once it has gone a moment without an error.

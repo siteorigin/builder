@@ -52,6 +52,12 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
       if (path === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (path === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
       if (path === '/missing') return route.fulfill({ status: 404, contentType: 'text/html', body: FRAME });
+      // A page that loads with a placement's note in it, shorter for it.
+      if (path === '/noted')
+        return route.fulfill({
+          contentType: 'text/html',
+          body: FRAME.replace('<div id="tall">', '<div id="tall" style="height:800px"><div id="note" data-so-render-error="Boom"></div>')
+        });
       return route.fulfill({ contentType: 'text/html', body: HOST });
     });
     await page.goto(`${origin}/`);
@@ -246,6 +252,42 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     // The change that fixes it arrives after the wait: the page goes on to where the author had it.
     await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
     await expect.poll(scrollY).toBe(1500);
+  });
+
+  it('goes on to the place on a page that loaded showing a note, once the note is gone', async () => {
+    try {
+      await page.evaluate(`window.replies = []; frames[0].location.replace('/noted');`);
+      await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
+      frame = page.frames()[1];
+      await post('restoreScroll', { y: 1500 });
+      await expect.poll(async () => (await replies('scrollRestored')).length, { timeout: 5_000 }).toBe(1);
+      expect((await replies('scrollRestored'))[0].payload).toMatchObject({ broken: true });
+      await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+      await expect.poll(scrollY).toBe(1500);
+    } finally {
+      await page.evaluate(`window.replies = []; frames[0].location.replace('/frame');`);
+      await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
+    }
+  });
+
+  it('keeps its place through another width, for a note that comes and goes after', async () => {
+    try {
+      await scrolledTo(1500);
+      await page.evaluate(`document.querySelector('iframe').style.width = '700px'`);
+      await frame.waitForFunction('innerWidth === 700');
+      await frame.evaluate(`{
+        const note = document.createElement('div');
+        note.id = 'note';
+        note.setAttribute('data-so-render-error', 'Boom');
+        document.getElementById('tall').prepend(note);
+        window.grow(800);
+      }`);
+      await expect.poll(scrollY).toBeLessThan(400);
+      await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+      await expect.poll(scrollY).toBe(1500);
+    } finally {
+      await page.evaluate(`document.querySelector('iframe').style.width = '900px'`);
+    }
   });
 
   it('says the HTTP status the page came with', async () => {
