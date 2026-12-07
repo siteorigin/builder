@@ -586,6 +586,26 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     expect(await shownBox()).toBe(`${long}Use @Roof install here`);
   });
 
+  it('keeps a mention through Undo and Redo of its paste, past the steps the box keeps whole', async () => {
+    const long = 'word '.repeat(4100);
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`${long}Use  here`);
+    await paste(`${long}Use `.length, `${long}Use `.length, {
+      'text/plain': '@Roof install',
+      [DRAFT_TYPE]: JSON.stringify({ project: PROJECT, draft: roof })
+    });
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    await caretTo(`${long}Use @Roof install here`.length);
+    await box().pressSequentially('x'.repeat(101));
+    for (let i = 0; i < 101; i++) await undo();
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    await undo();
+    await expect.poll(draft).toBe(`${long}Use  here`);
+    await redo();
+    await expect.poll(draft).toBe(`${long}Use ${roof} here`);
+    expect(await marks()).toEqual(['@Roof install']);
+  });
+
   it('keeps an edit made while an input method composes as a step of its own', async () => {
     const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
     await mount(`Use ${roof} here`);

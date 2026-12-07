@@ -151,7 +151,8 @@ function copiedDraft(data: string, project: string | null | undefined): string |
 }
 /** The most drafts the box keeps for its Undo and Redo to bring back, and the most text they hold between them: typing
  *  the box undoes as one step is a draft a letter, so it keeps far more than the box's own steps. */
-const STEPS = 1000;
+// More than the browser's own Undo keeps (1,000 steps), so its oldest Undo still lands on a step of the box's.
+const STEPS = 2000;
 const STEP_TEXT = 2_000_000;
 const KEPT = 100;
 
@@ -216,22 +217,25 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     }
     return h;
   };
-  /** Keep the history within its budget: the newest KEPT steps and the one held now keep their drafts whatever their
-   *  length, and past the budget the older ones keep only their words' fingerprint. */
+  /** Keep the history within its budget: the KEPT steps nearest the one held now keep their drafts whatever their
+   *  length, and past the budget the others keep only their words' fingerprint. */
   const trim = (h: typeof steps.current) => {
     if (h.list.length > STEPS) {
       const cut = Math.min(h.list.length - STEPS, h.at);
       h.list = h.list.slice(cut);
       h.at -= cut;
     }
+    // Outward from the step held now, as Undo and Redo reach them: the nearest KEPT keep their drafts.
     let text = 0;
-    for (let i = h.list.length - 1; i >= 0; i--) {
-      const d = h.list[i].draft;
-      if (d === null) continue;
-      if (i !== h.at && h.list.length - i > KEPT && text + d.length > STEP_TEXT)
-        h.list[i] = { draft: null, words: fingerprint(shownDraft(d).text) };
-      else text += d.length;
-    }
+    for (let r = 0, n = 0; r < h.list.length; r++)
+      for (const i of r ? [h.at + r, h.at - r] : [h.at]) {
+        const d = h.list[i]?.draft;
+        if (d === undefined) continue;
+        n += 1;
+        if (d === null) continue;
+        if (n > KEPT && text + d.length > STEP_TEXT) h.list[i] = { draft: null, words: fingerprint(shownDraft(d).text) };
+        else text += d.length;
+      }
   };
   /** A step of the box's after the one held now (one that left the draft as it was too, as the box keeps it), which
    *  ends any Redo past it. */
