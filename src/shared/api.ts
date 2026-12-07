@@ -3407,15 +3407,6 @@ export interface BuilderApi {
      * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with
      * the family the project now has and the font stack that uses it.
      */
-    /**
-     * Import an installed theme's sample pictures (by their IDs in the theme) into the open project's library, under the
-     * IDs its page layouts and patterns name them by, before one of those is placed. Pictures already there are kept.
-     */
-    /** Add a theme's sample pictures to the library, outside undo; `revision` says what it moved the project from and to. */
-    importThemeSamples(
-      packId: string,
-      mediaIds: string[]
-    ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }>;
     addLibraryFont(
       ref: LibraryFontRef,
       opening: string

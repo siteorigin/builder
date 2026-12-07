@@ -1836,11 +1836,6 @@ function registerIpc() {
       : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
-  handle('project:importThemeSamples', (packId: unknown, mediaIds: unknown) =>
-    typeof packId === 'string' && Array.isArray(mediaIds) && mediaIds.length <= 200 && mediaIds.every((m) => typeof m === 'string')
-      ? controller.importThemeSamples(packId, mediaIds as string[])
-      : { ok: false, message: 'Those are not sample pictures of an installed theme.' }
-  );
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null =>
     d &&

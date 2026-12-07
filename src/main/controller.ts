@@ -1165,13 +1165,6 @@ export class Controller {
     return this.library.themesReloaded();
   }
 
-  importThemeSamples(
-    packId: string,
-    mediaIds: string[]
-  ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
-    return this.library.importThemeSamples(packId, mediaIds);
-  }
-
   fontLibraryPreview(
     ref: LibraryFontRef,
     text = ''

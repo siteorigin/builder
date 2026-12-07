@@ -38,7 +38,6 @@ import {
   type RemoteAiPin,
   type State
 } from '../store';
-import { prepareSamples } from './theme-content';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
@@ -984,9 +983,9 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown, ch
 }
 
 /**
- * Insert one of an installed theme's patterns where a section goes now (catalogue/content.ts): its sample pictures
- * imported first, then its sections placed as one change and the first of them selected. Resolves to the history entry
- * the change made.
+ * Insert one of an installed theme's patterns where a section goes now (catalogue/content.ts): its sections placed as
+ * one change, with the sample pictures they show added to the library in it (#4055), and the first of them selected.
+ * Resolves to the history entry the change made.
  */
 export async function insertPattern(packId: string, patternId: string, label: string): Promise<string | undefined> {
   const snap = getState().snapshot;
@@ -996,8 +995,6 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const pack = findTheme(packId);
   const pattern = pack?.patterns?.find((p) => p.id === patternId);
   if (!pack || !pattern) return;
-  const { problem } = await prepareSamples(api.project, pack, pattern.tree);
-  if (problem) toast(`The pattern’s sample pictures couldn’t be added: ${problem}`, 'info');
   const from = getState();
   const op: EditOperation = {
     type: 'pattern.insert',
@@ -1009,6 +1006,7 @@ export async function insertPattern(packId: string, patternId: string, label: st
     ...(packId === snap.state.site.themeId ? {} : { packId })
   };
   const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`);
+  if (done?.samplePicturesProblem) toast(`The pattern’s sample pictures couldn’t be added: ${done.samplePicturesProblem}`, 'info');
   const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
   if (!first) return;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: first };

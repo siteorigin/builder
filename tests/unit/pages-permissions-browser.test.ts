@@ -36,15 +36,19 @@ const ENTRY = [
   'window.store = useStore;'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing and is recorded; an edit is answered as made. */
+/** The preload bridge: every call answers nothing and is recorded; an edit is answered as made, or as `window.reply` says. */
 const BRIDGE = `
   window.edits = [];
+  window.batches = [];
+  window.calls = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      window.calls.push(path);
       if (path !== 'project.apply') return any('');
       window.edits.push(args[0].operations);
-      return Promise.resolve({ ok: true, revision: 2, results: [{}] });
+      window.batches.push(args[0]);
+      return Promise.resolve(window.reply ?? { ok: true, revision: 2, results: [{}] });
     }
   });
   window.builder = any('');
@@ -241,6 +245,29 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await page.keyboard.press('Escape');
       await addEvent(page);
       await form(page).waitFor();
+    }));
+
+  it('adds a page that starts with a theme layout as one change, and says when its sample pictures could not be added (#4055)', () =>
+    withPanel(OWNER, async (page) => {
+      await page.evaluate(
+        `window.reply = ${json({ ok: true, revision: 2, results: [{ pageId: second }], samplePicturesProblem: 'they could not be read.' })}`
+      );
+      await addEvent(page);
+      await page.getByRole('textbox', { name: 'New page title' }).fill('Portfolio');
+      await form(page).getByLabel('Starts with').selectOption('foundation/portfolio');
+      await form(page).getByRole('button', { name: 'Add page', exact: true }).click();
+      await expect.poll(async () => (await edits(page)).length).toBe(1);
+      // The page alone, against the revision its form was filled in on: main adds its pictures in the same change.
+      const [batch] =
+        await page.evaluate<Array<{ operations: Array<Record<string, unknown>>; expectedRevision?: number }>>('window.batches');
+      expect(batch.expectedRevision).toBe(1);
+      expect(batch.operations).toEqual([expect.objectContaining({ type: 'page.create', title: 'Portfolio', layoutId: 'portfolio' })]);
+      expect(batch.operations[0].layoutTheme).toBeUndefined();
+      expect(await page.evaluate<string[]>('window.calls')).not.toContain('project.importThemeSamples');
+      await expect
+        .poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)'))
+        .toContain('The page’s sample pictures couldn’t be added: they could not be read.');
+      await form(page).waitFor({ state: 'detached' });
     }));
 
   it('offers a collaborator what the host takes from them, never publishing or drafts', () =>
