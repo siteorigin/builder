@@ -2,7 +2,7 @@
 // listed again unchanged is neither hashed twice over nor searched for the user's secrets again, and nothing that
 // changed, nor another set of secrets, is ever taken from it.
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -232,6 +232,30 @@ describe('the pages of a website opened only once it is to be sent (checkPages)'
       message: 'index.html holds one of your secrets. Take it out, then publish again.'
     });
     expect(known.got.files).toEqual([]);
+  });
+
+  it('searches again a file put back with the same bytes while the pages were opened, and sends it', async () => {
+    const root = site(WEBSITE);
+    const { adapter, got } = host();
+    const r = await deployBuilt({
+      root,
+      adapter,
+      token: TOKEN,
+      accountId: 'acc',
+      siteId: 'site',
+      secrets: [SECRET],
+      signal: new AbortController().signal,
+      stage: () => undefined,
+      memo: new DeployMemo(),
+      checkPages: async () => {
+        // Written anew and moved into place, as a build tool does: another file, the same bytes.
+        writeFileSync(join(root, 'index.html.next'), WEBSITE['index.html']);
+        renameSync(join(root, 'index.html.next'), join(root, 'index.html'));
+        return { ok: true, secrets: [SECRET, 'saved-since-4285'] };
+      }
+    });
+    expect(r).toMatchObject({ ok: true, files: 5 });
+    expect(got.files.map((f) => f.path)).toContain('index.html');
   });
 
   it('searches a full site’s files again by the paths they were listed by, their part’s folder included', async () => {

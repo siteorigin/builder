@@ -176,15 +176,23 @@ let mainLane: Promise<unknown> = Promise.resolve();
  * here, so a few large files never sit in memory together.
  */
 const onMainProcess: DeployFileRunner = (run) => {
+  const signal = run.signal ?? new AbortController().signal;
   const work = async () => {
-    const signal = run.signal ?? new AbortController().signal;
     if (signal.aborted) throw signal.reason;
     const { value } = await run.prepare(signal);
     if (signal.aborted) throw signal.reason;
     return deployFileWork(value);
   };
   const done = mainLane.then(work, work);
-  mainLane = done.catch(() => undefined);
+  // The next file waits for this one to end, or to be called off: a read that hangs never holds up a later publish.
+  mainLane = new Promise<void>((free) => {
+    done.then(
+      () => free(),
+      () => free()
+    );
+    if (signal.aborted) free();
+    else signal.addEventListener('abort', () => free(), { once: true });
+  });
   return done;
 };
 
@@ -282,17 +290,23 @@ const listedAt = new WeakMap<DeployFile, { abs: string; shown: string; stat: Sta
 const changedError = (path: string) => new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
 
 /**
- * The bytes of the file `abs`, still the plain file it was listed as (`listed`: the same file, of the same size,
- * reached through no link), read into a buffer of their own to move to a task thread.
+ * The bytes of the file `abs`, still a plain file of the size it was listed at (`listed`), reached through no link,
+ * and with `sameFile` the very file listed, read into a buffer of their own to move to a task thread.
  */
-async function readListed(abs: string, listed: Stats, shown: string): Promise<{ bytes: Uint8Array; length: number; mode: number }> {
+async function readListed(
+  abs: string,
+  listed: Stats,
+  shown: string,
+  sameFile: boolean
+): Promise<{ bytes: Uint8Array; length: number; mode: number }> {
   const opened = await openRegularFile(abs).catch(() => null);
   if (!opened) throw changedError(shown);
   try {
     const { stat, handle } = opened;
-    if (stat.ino !== listed.ino || stat.dev !== listed.dev || stat.size !== listed.size) throw changedError(shown);
+    if (stat.size !== listed.size || (sameFile && (stat.ino !== listed.ino || stat.dev !== listed.dev))) throw changedError(shown);
     const read = await readAtMost(handle, listed.size, listed.size);
-    if (!read) throw changedError(shown);
+    // Grown or cut short while it was read.
+    if (!read || read.length !== listed.size) throw changedError(shown);
     // The whole of the buffer read into, as it is moved; the task takes its first `length` bytes.
     const bytes = read.byteOffset === 0 ? new Uint8Array(read.buffer) : dedicatedBytes(read);
     return { bytes, length: read.length, mode: stat.mode };
@@ -320,22 +334,27 @@ async function workOn(
   shown: string,
   signal: AbortSignal,
   input: Omit<DeployFileInput, 'bytes' | 'length' | 'limit' | 'path'>,
-  onRead: (length: number) => void
+  counts: { read(length: number): void; worked(out: DeployFileOutput): void },
+  sameFile = true
 ): Promise<{ out: DeployFileOutput; mode: number }> {
   let mode = listed.mode;
   const run = (limit: number): ThreadRun<DeployFileInput> => ({
     bytes: workBytes(shown, listed.size, input.values.length > 0, limit),
     signal,
     prepare: async () => {
-      const read = await readListed(abs, listed, shown);
+      const read = await readListed(abs, listed, shown, sameFile);
       mode = read.mode;
-      onRead(read.length);
+      counts.read(read.length);
       return { value: { ...input, bytes: read.bytes, length: read.length, path: shown, limit }, transfer: [read.bytes] };
     }
   });
   const limit = isPrecompressed(shown) ? threadUnpackLimit(listed.size) : MAX_UNPACKED;
   let out = await runFileWork(run(limit));
-  if (out.verdict === 'too-large' && limit < MAX_UNPACKED) out = await runFileWork(run(MAX_UNPACKED));
+  counts.worked(out);
+  if (out.verdict === 'too-large' && limit < MAX_UNPACKED) {
+    out = await runFileWork(run(MAX_UNPACKED));
+    counts.worked(out);
+  }
   return { out, mode };
 }
 
@@ -390,13 +409,17 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
       shown,
       signal,
       { values, sha1: true, hint: opts.memo?.hint(shown, opts.inspect) ?? null },
-      (n) => {
-        perf.count('deploy.filesRead');
-        perf.count('deploy.bytesRead', n);
+      {
+        read: (n) => {
+          perf.count('deploy.filesRead');
+          perf.count('deploy.bytesRead', n);
+        },
+        worked: (o) => {
+          perf.count('deploy.bytesHashed', (o.sha1Hashed ? 2 : 1) * listed.size);
+          perf.count('deploy.bytesSearched', o.searchedBytes);
+        }
       }
     );
-    perf.count('deploy.bytesHashed', (out.sha1Hashed ? 2 : 1) * listed.size);
-    perf.count('deploy.bytesSearched', out.searchedBytes);
     if (out.scanned) opts.inspect!.searched(shown, out.sha256, out.verdict === null);
     const refused = refusalOf(shown, out.verdict);
     if (refused) throw new DeployListError(refused, 'secret');
@@ -449,10 +472,16 @@ async function searchedAgain(files: readonly DeployFile[], inspect: DeployInspec
       shown,
       stop,
       { values: inspect.values, sha1: false, hint: { sha256: f.sha256, sha1: null, clean: inspect.isClean(shown, f.sha256) } },
-      (n) => {
-        perf.count('deploy.uploadReads');
-        perf.count('deploy.uploadBytes', n);
-      }
+      {
+        // Read as the upload reads it, and counted as it was when the upload's own read was searched.
+        read: (n) => {
+          perf.count('deploy.uploadReads');
+          perf.count('deploy.uploadBytes', n);
+        },
+        worked: (o) => perf.count('deploy.bytesSearched', o.searchedBytes)
+      },
+      // The same bytes the upload checks, whatever file now holds them (DeployFile.read).
+      false
     );
     if (out.sha256 !== f.sha256) throw changedError(f.path);
     if (out.scanned) inspect.searched(shown, out.sha256, out.verdict === null);
