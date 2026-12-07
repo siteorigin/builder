@@ -507,7 +507,17 @@ describe('locateField', () => {
     expect(offered()).toEqual({ collection: false, products: true });
     grid.props.source = 'collection';
     expect(offered()).toEqual({ collection: true, products: false });
-    expect(grid.props.products).toEqual(chosen);
+    const collection = locateField(state, { owner, nodeId: grid.id, prop: 'collection' });
+    expect(collection.ok && collection.value).toEqual({
+      kind: 'collection',
+      connectionId: 'c',
+      id: 'gid://shopify/Collection/1',
+      handle: 'all'
+    });
+    grid.props.source = 'manual';
+    const product = locateField(state, { owner, nodeId: grid.id, prop: 'products', itemId: 'row-1', field: 'product' });
+    expect(product.ok && product.value).toEqual({ kind: 'product', connectionId: 'c', id: 'gid://shopify/Product/1', handle: 'candle' });
+    grid.props.source = 'collection';
     // A value the grid doesn't know shows a collection, as the grid reads it.
     grid.props.source = 'everything';
     expect(offered()).toEqual({ collection: true, products: false });

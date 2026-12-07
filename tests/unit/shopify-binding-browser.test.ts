@@ -57,7 +57,8 @@ window.__site = (shopify, opening = 'opening-1') => flushSync(() => useStore.set
 window.__site(undefined);
 // Where the editor was sent, and who it is for: a read-only project, a live session's guest.
 window.__where = () => ({ leftTab: useStore.getState().leftTab, group: useStore.getState().siteSettingsGroup });
-window.__access = (readOnly, remote) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly }, remote: remote ?? { phase: 'idle', ended: null } })));
+// A guest sees the host's project under a remote opening, as joining puts it.
+window.__access = (readOnly, remote) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly, workspaceKey: remote ? 'remote:' + remote.joinId : 'opening-1' }, remote: remote ?? { phase: 'idle', ended: null } })));
 window.__editing = (editingMode) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { editingMode } } } })));
 const root = createRoot(document.getElementById('root'));
 root.render(h(Host));
@@ -180,9 +181,13 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
   it('asks for a store, lists its products, saves a choice and takes it away', async () => {
     const trigger = page.getByRole('button', { name: 'Product', exact: true });
     await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store').waitFor();
-    expect(await trigger.isDisabled()).toBe(true);
+    expect(await trigger.getAttribute('aria-disabled')).toBe('true');
 
+    // Connected: the way to connect one goes, and the picker works.
     await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
+    expect(await page.getByText('Connect a Shopify store').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Open Shopify store settings' }).count()).toBe(0);
+    expect(await trigger.getAttribute('aria-disabled')).toBeNull();
     await trigger.click();
     await asked(1);
     expect(await request(0)).toMatchObject({ req: { kind: 'product', search: '', after: null }, opening: 'opening-1' });
@@ -248,7 +253,15 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     const trigger = page.getByRole('button', { name: 'Product', exact: true });
     const words = 'Connect a Shopify store to the site in Site settings > Shopify store, then choose a product.';
     await page.getByText(words).waitFor();
-    expect(await trigger.isDisabled()).toBe(true);
+    // The picker is off but keeps its place in the keyboard's order (Open in inspector lands on it, not on a Clear beside
+    // it), and a press opens nothing.
+    expect(await trigger.getAttribute('aria-disabled')).toBe('true');
+    await trigger.focus();
+    await focusOn(trigger);
+    await trigger.click({ force: true });
+    await settled();
+    expect(await page.evaluate('window.__asked.length')).toBe(0);
+    expect(await trigger.getAttribute('aria-expanded')).toBe('false');
     // The words describe the picker; the way there is a control of its own.
     const described = await page.evaluate(
       `(document.querySelector('.shopify-binding-btn').getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent)`
@@ -267,7 +280,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(await go.count()).toBe(0);
     await page.evaluate(`window.__editing('design')`);
     await page.evaluate(`window.__access(false, { phase: 'admitted', joinId: 'join-1', role: 'collaborator' })`);
-    await page.getByText('Ask the host to connect a Shopify store to the site, then choose a product.').waitFor();
+    await page.getByText('Ask the host to connect a Shopify store to the site and choose a product.').waitFor();
     expect(await go.count()).toBe(0);
     await page.evaluate('window.__access(false)');
     await go.waitFor();
@@ -294,12 +307,19 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await page.evaluate('window.__inspect()');
     const field = (prop: string) => page.locator(`#dock-panel-inspect [data-field="${prop}"]`);
     const add = page.getByRole('button', { name: /^Add product/ });
+    const row = (grid.props.products as ListItem[])[0].id;
     // Products chosen here, with no store: the list and its row, still removable, and in place of Add, where to connect.
     await field('products').waitFor();
     expect(await field('collection').count()).toBe(0);
-    await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store, then add a product.').waitFor();
+    await field('products')
+      .getByText('Connect a Shopify store to the site in Site settings > Shopify store, then add a product.')
+      .waitFor();
+    expect(await field('products').getByRole('button', { name: 'Open Shopify store settings' }).count()).toBe(1);
     expect(await add.count()).toBe(0);
-    expect(await page.getByRole('button', { name: /^Remove / }).count()).toBe(1);
+    const remove = field('products').getByRole('button', { name: /^Remove / });
+    expect(await remove.count()).toBe(1);
+    expect(await remove.getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator(`#list-head-${row}`).count()).toBe(1);
     // A collection: its own field, not the list, whose row is kept for a switch back.
     grid.props.source = 'collection';
     await show();
@@ -311,7 +331,46 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     s.site.shopify = STORE as ProjectState['site']['shopify'];
     await show();
     await add.waitFor();
+    expect(await add.getAttribute('aria-disabled')).toBeNull();
+    expect(await page.locator(`#list-head-${row}`).count()).toBe(1);
     expect(await field('collection').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('still adds a row with no store where the row has more to fill than a Shopify choice (#4225)', async () => {
+    const s = createStarterState('blank', 'Riverside Studio', false);
+    const made = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Shelf',
+        source: '<script>let { picks, notes } = $props();</script><p>{picks.length}{notes.length}</p>',
+        properties: {
+          picks: { type: 'list', label: 'Picks', itemLabel: 'Pick', fields: { pick: P.shopify('Choice', 'product') }, default: [] },
+          notes: {
+            type: 'list',
+            label: 'Notes',
+            itemLabel: 'Note',
+            fields: { pick: P.shopify('Choice', 'product'), words: P.text('Words', '') },
+            default: []
+          }
+        } as never
+      }
+    ]);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const placed = applyOperations(made.state, [
+      { type: 'node.insert', owner, parentId: null, definitionId: made.results[0].definitionId as string }
+    ]).state;
+    const nodeId = placed.pages[owner.id].rootIds.at(-1)!;
+    await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
+    await page.evaluate(([state, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, 1, sel), [
+      placed,
+      { owner, instancePath: [], nodeId }
+    ] as const);
+    await page.evaluate('window.__inspect()');
+    // A list of Shopify choices alone offers where to connect a store; one with words to write too still adds a row.
+    await page.getByRole('button', { name: /^Add note/ }).waitFor();
+    expect(await page.getByRole('button', { name: /^Add pick/ }).count()).toBe(0);
+    await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store, then add a pick.').waitFor();
     expect(errors).toEqual([]);
   });
 

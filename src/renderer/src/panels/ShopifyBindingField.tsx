@@ -43,7 +43,7 @@ export function ConnectStoreNote({ id, then, before }: { id?: string; then: stri
       <span id={id}>
         {before}
         {guest
-          ? `Ask the host to connect a Shopify store to the site, then ${then}.`
+          ? `Ask the host to connect a Shopify store to the site and ${then}.`
           : `Connect a Shopify store to the site in Site settings > Shopify store, then ${then}.`}
         {!guest && locked && ` ${SITE_SETTINGS_CONTENT_MODE}`}
       </span>
@@ -52,7 +52,7 @@ export function ConnectStoreNote({ id, then, before }: { id?: string; then: stri
           {' '}
           <button
             type="button"
-            className="link-btn"
+            className="link-btn shopify-connect-open"
             onClick={() => void openSiteSettings(null, { section: 'site-shopify', control: CONNECT_CONTROL })}
           >
             Open Shopify store settings
@@ -149,8 +149,11 @@ export function ShopifyBindingField({
           aria-invalid={invalid || elsewhere || damaged || undefined}
           aria-expanded={open && !!connection}
           aria-controls={open && connection ? panelId : undefined}
-          disabled={!connection || locked}
-          onClick={() => setOpen(!open)}
+          // With no store it stays focusable, described by where to connect one, so Open in inspector lands on it rather
+          // than on Clear beside it (#4225).
+          aria-disabled={!connection && !locked ? true : undefined}
+          disabled={locked}
+          onClick={() => connection && setOpen(!open)}
         >
           <span className="shopify-binding-text" id={`${panelId}-cur`}>
             <span className={`ellipsis${bound ? '' : ' faint'}`}>{shown}</span>

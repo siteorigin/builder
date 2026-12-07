@@ -27,15 +27,14 @@ export function firstInspectorControl(panel: ParentNode | null = document.getEle
 
 /**
  * The control a content field is worked in: its first, in the order it shows them (a picker's button before the text
- * beside it), passing over the info tip a description puts before it, and over a control that is off while one after it
- * is not (a Shopify picker with no store, before the way to connect one, #4225).
+ * beside it), passing over the info tip a description puts before it.
  */
 export function fieldControl(slot: ParentNode): HTMLElement | null {
-  const controls = [
-    ...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')
-  ].filter((el) => !el.matches('.info-tip'));
-  const off = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true';
-  return controls.find((el) => !off(el)) ?? controls[0] ?? null;
+  return (
+    [...slot.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button')].find(
+      (el) => !el.matches('.info-tip')
+    ) ?? null
+  );
 }
 
 /**

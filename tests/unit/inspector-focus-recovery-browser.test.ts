@@ -87,15 +87,6 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
         '<button id="tip" class="info-tip">About Photo</button><button id="change">Change…</button><textarea id="alt"></textarea>'
       )
     ).toBe('change');
-    // A picker that is off, before a control that works: the one that works (a Shopify field with no store, #4225).
-    expect(
-      await picked(
-        '<button id="pick" disabled>Choose a collection</button><p>Connect a store first. <button id="go">Open Shopify store settings</button></p>'
-      )
-    ).toBe('go');
-    expect(await picked('<button id="pick" aria-disabled="true">Add</button><input id="name">')).toBe('name');
-    // Every one off: the first still, as before.
-    expect(await picked('<button id="pick" disabled>Choose a product</button><button id="clear" disabled>Clear</button>')).toBe('pick');
   });
 
   it('gives focus to the selection’s name when the focused field is taken away', async () => {

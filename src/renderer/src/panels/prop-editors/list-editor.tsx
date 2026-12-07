@@ -232,7 +232,7 @@ export function ListEditor({
     const focusRow = (id: string | null) =>
       (
         (id && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) ||
-        root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open')
+        root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open, .shopify-connect-open')
       )?.focus();
     if (a.kind === 'added') {
       const added = items.find((i) => !a.before.includes(i.id));
@@ -895,7 +895,8 @@ export function ListEditor({
             </p>
           )
         ) : pickOnly ? null : needsStore ? (
-          <ConnectStoreNote then={`add a ${schema.itemLabel.toLowerCase()}`} />
+          // A full list says, beside it, to remove one first: it is the rows it has that are waiting for products.
+          <ConnectStoreNote then={`${addNote ? 'choose each' : 'add a'} ${schema.itemLabel.toLowerCase()}`} />
         ) : (
           <button
             className="btn btn-sm insp-add"
