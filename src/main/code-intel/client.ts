@@ -11,11 +11,7 @@
  * worker that keeps failing (crashing or timing out several times within a minute) is not started again for that
  * opening of the project: the editor carries on without code intelligence until the project is opened again.
  */
-import {
-  INTERACTIVE_KINDS,
-  type CodeIntelQuery,
-  type CodeIntelReply
-} from '@shared/code-intel';
+import { INTERACTIVE_KINDS, type CodeIntelQuery, type CodeIntelReply } from '@shared/code-intel';
 import type { CodeIntelRequest, CodeIntelWorkerReply } from './protocol';
 import type { CodeIntelProject } from './service';
 
@@ -72,8 +68,7 @@ const UNAVAILABLE = {
   failed: 'Code intelligence could not answer that.',
   busy: 'Code intelligence is busy. Try again in a moment.',
   stopped: 'Code intelligence stopped.',
-  tripped:
-    'Code intelligence stopped after failing several times in a row. It starts again when the project is opened again.'
+  tripped: 'Code intelligence stopped after failing several times in a row. It starts again when the project is opened again.'
 } as const;
 
 const unavailable = (message: string): CodeIntelReply => ({ ok: false, reason: 'unavailable', message });

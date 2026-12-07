@@ -101,8 +101,7 @@ export type CodeIntelAnswer =
  * - `refused`: the question was not one to answer (Developer mode off, the project closed, not one of its own script files).
  */
 export type CodeIntelReply =
-  | { ok: true; answer: CodeIntelAnswer }
-  | { ok: false; reason: 'unavailable' | 'superseded' | 'refused'; message: string };
+  { ok: true; answer: CodeIntelAnswer } | { ok: false; reason: 'unavailable' | 'superseded' | 'refused'; message: string };
 
 /** The most completion entries one answer holds. */
 export const MAX_COMPLETIONS = 1000;

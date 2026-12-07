@@ -3,11 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
-import {
-  createCodeIntelClient,
-  type CodeIntelClientOptions,
-  type CodeIntelWorkerHandle
-} from '../../src/main/code-intel/client';
+import { createCodeIntelClient, type CodeIntelClientOptions, type CodeIntelWorkerHandle } from '../../src/main/code-intel/client';
 import type { CodeIntelRequest, CodeIntelWorkerReply } from '../../src/main/code-intel/protocol';
 
 class FakeWorker implements CodeIntelWorkerHandle {
@@ -45,12 +41,15 @@ const q = (kind: CodeIntelQuery['kind'], file = 'src/lib/a.ts'): CodeIntelQuery 
 let workers: FakeWorker[];
 let spawnFails: boolean;
 const client = (opts: CodeIntelClientOptions = {}) =>
-  createCodeIntelClient(() => {
-    if (spawnFails) throw new Error('no process');
-    const w = new FakeWorker();
-    workers.push(w);
-    return w;
-  }, { coldMs: 1000, warmMs: 200, idleMs: 5000, queueMs: 3000, maxQueued: 4, failures: 3, windowMs: 10_000, ...opts });
+  createCodeIntelClient(
+    () => {
+      if (spawnFails) throw new Error('no process');
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    },
+    { coldMs: 1000, warmMs: 200, idleMs: 5000, queueMs: 3000, maxQueued: 4, failures: 3, windowMs: 10_000, ...opts }
+  );
 
 /** The replies so far, by question, without waiting for any. */
 function track(p: Promise<CodeIntelReply>) {
@@ -351,10 +350,15 @@ describe('the worker the app starts', () => {
     const proc = readFileSync('src/main/code-intel/process.ts', 'utf8');
     expect(proc).toMatch(/'code-intel-worker\.js'/);
     // The app's TypeScript is packaged with it, and its standard library, which the archive leaves out, beside it.
-    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+    const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
     expect(pkg.dependencies.typescript).toMatch(/^\d+\.\d+\.\d+$/);
     expect(pkg.devDependencies.typescript).toBeUndefined();
-    expect(readFileSync('electron-builder.yml', 'utf8')).toMatch(/- from: node_modules\/typescript\/lib\n\s+to: typescript\/lib\n\s+filter: \["lib\*\.d\.ts"\]/);
+    expect(readFileSync('electron-builder.yml', 'utf8')).toMatch(
+      /- from: node_modules\/typescript\/lib\n\s+to: typescript\/lib\n\s+filter: \["lib\*\.d\.ts"\]/
+    );
     expect(proc).toMatch(/join\(process\.resourcesPath, 'typescript', 'lib'\)/);
     expect(readFileSync('src/main/code-intel/worker.ts', 'utf8')).toMatch(/from 'typescript'/);
     // The app hands it to the code workspace, which ends it with its checks (code-workspace-controller.test.ts), and ends

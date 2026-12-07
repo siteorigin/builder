@@ -514,7 +514,11 @@ export class CodeWorkspace {
     if (!file.ok) return { ok: false, reason: 'refused', message: file.message };
     const gone = () =>
       epoch !== this.codeEpoch || this.context.session !== s || this.context.closing || opening !== this.context.workspaceKey;
-    const closed: CodeIntelReply = { ok: false, reason: 'refused', message: 'The project was closed, so its code can’t be reached from here.' };
+    const closed: CodeIntelReply = {
+      ok: false,
+      reason: 'refused',
+      message: 'The project was closed, so its code can’t be reached from here.'
+    };
     if (gone()) return closed;
     // Packages kept outside the project are read where they are (runtime/project-tools.ts).
     const tools = toolsLocation(s.dir);

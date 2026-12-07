@@ -19,7 +19,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const TSCONFIG = JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler' }, include: ['src/**/*'] });
+const TSCONFIG = JSON.stringify({
+  compilerOptions: { strict: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler' },
+  include: ['src/**/*']
+});
 
 describe('code intelligence service', () => {
   it('answers completions, hover, signature help and diagnostics from the editor’s text', () => {
@@ -36,11 +39,17 @@ describe('code intelligence service', () => {
 
     const at = text.indexOf('add(1');
     const hover = svc.answer({ dir }, { kind: 'hover', file: 'src/lib/use.ts', text, offset: at + 1 });
-    expect(hover).toMatchObject({ kind: 'hover', hover: { display: expect.stringContaining('add(a: number, b: number): number'), documentation: 'Adds two numbers.' } });
+    expect(hover).toMatchObject({
+      kind: 'hover',
+      hover: { display: expect.stringContaining('add(a: number, b: number): number'), documentation: 'Adds two numbers.' }
+    });
 
     const call = text.indexOf('add(\n') + 4;
     const sig = svc.answer({ dir }, { kind: 'signature', file: 'src/lib/use.ts', text, offset: call });
-    expect(sig).toMatchObject({ kind: 'signature', signature: { argumentIndex: 0, items: [{ label: 'add(a: number, b: number): number' }] } });
+    expect(sig).toMatchObject({
+      kind: 'signature',
+      signature: { argumentIndex: 0, items: [{ label: 'add(a: number, b: number): number' }] }
+    });
 
     const diags = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/use.ts', text });
     expect(diags.kind).toBe('diagnostics');
@@ -88,7 +97,10 @@ describe('code intelligence service', () => {
     expect(ycodes()).toContain(2307);
     write('node_modules/pkg/package.json', JSON.stringify({ name: 'pkg', version: '1.0.0', types: 'index.d.ts' }));
     write('node_modules/pkg/index.d.ts', 'export declare const thing: string;\n');
-    write('node_modules/.package-lock.json', JSON.stringify({ name: 'p', lockfileVersion: 3, packages: { 'node_modules/pkg': { version: '1.0.0' } } }));
+    write(
+      'node_modules/.package-lock.json',
+      JSON.stringify({ name: 'p', lockfileVersion: 3, packages: { 'node_modules/pkg': { version: '1.0.0' } } })
+    );
     // Found now, and checked: a string is not a number.
     expect(ycodes()).toEqual([2322]);
   });
@@ -144,7 +156,12 @@ describe('code intelligence service', () => {
         JSON.stringify({
           extends: [join(outside, 'base.json'), './linked.json'],
           // TypeScript 6 is strict unless told otherwise: noImplicitAny comes only from the outside config.
-          compilerOptions: { strict: false, plugins: [{ name: 'evil-plugin' }, { name: 'typescript' }], lib: ['ES2022'], libReplacement: true },
+          compilerOptions: {
+            strict: false,
+            plugins: [{ name: 'evil-plugin' }, { name: 'typescript' }],
+            lib: ['ES2022'],
+            libReplacement: true
+          },
           include: ['src/**/*']
         })
       );
@@ -166,7 +183,10 @@ describe('code intelligence service', () => {
 
   it('builds the graph again once a config the root one extends is written', () => {
     // SvelteKit writes the config a project extends only when it first runs.
-    write('tsconfig.json', JSON.stringify({ extends: './.svelte-kit/tsconfig.json', compilerOptions: { strict: false }, include: ['src/**/*'] }));
+    write(
+      'tsconfig.json',
+      JSON.stringify({ extends: './.svelte-kit/tsconfig.json', compilerOptions: { strict: false }, include: ['src/**/*'] })
+    );
     write('src/lib/x.ts', 'export function f(a) { return a; }\n');
     const svc = createCodeIntelService(ts);
     const codes = () => {

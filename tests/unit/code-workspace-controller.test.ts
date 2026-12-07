@@ -104,7 +104,10 @@ describe('the code workspace in the controller', () => {
     const asked: Array<{ opening: string; project: unknown; query: unknown }> = [];
     let stops = 0;
     c.codeIntelClient = {
-      ask: async (at, project, query) => (asked.push({ opening: at, project, query }), { ok: true, answer: { kind: 'hover', hover: null } }),
+      ask: async (at, project, query) => (
+        asked.push({ opening: at, project, query }),
+        { ok: true, answer: { kind: 'hover', hover: null } }
+      ),
       stop: () => void stops++
     };
     const q: CodeIntelQuery = { kind: 'hover', file: 'src/lib/util.ts', text: 'export const a = 1;\n', offset: 13 };
@@ -134,7 +137,11 @@ describe('the code workspace in the controller', () => {
     expect(stops).toBe(1);
     // Developer mode off: refused.
     await updateSettings({ developerMode: false });
-    expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'refused', message: expect.stringContaining('Developer mode') });
+    expect(await c.codeIntel(opening, q)).toMatchObject({
+      ok: false,
+      reason: 'refused',
+      message: expect.stringContaining('Developer mode')
+    });
     await updateSettings({ developerMode: true });
     // Closing the project ends it too.
     await c.close();
