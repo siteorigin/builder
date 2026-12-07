@@ -193,13 +193,16 @@ function rank(q: string[], label: string, detail: string): number | null {
  */
 function withTwinIds(
   rows: Array<Omit<MentionOption, 'group'>>,
-  field: 'definitionId' | 'assetId' | 'tokenId'
+  field: 'definitionId' | 'assetId' | 'tokenId',
+  /** What rows must share besides their name to read the same: a token's kind, which its detail starts with. */
+  kin: (row: Omit<MentionOption, 'group'>) => string = () => ''
 ): Array<Omit<MentionOption, 'group'>> {
+  const twin = (r: Omit<MentionOption, 'group'>) => `${fold(r.label)}\n${kin(r)}`;
   const counts = new Map<string, number>();
-  for (const r of rows) counts.set(fold(r.label), (counts.get(fold(r.label)) ?? 0) + 1);
+  for (const r of rows) counts.set(twin(r), (counts.get(twin(r)) ?? 0) + 1);
   return rows.map((row) => {
     const id = (row.mention as Record<string, unknown>)[field];
-    return (counts.get(fold(row.label)) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail}, ${id}` } : row;
+    return (counts.get(twin(row)) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail}, ${id}` } : row;
   });
 }
 
@@ -323,7 +326,9 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
     'Design tokens',
     withTwinIds(
       tokens.map((t) => tokenRow(tokens, t)),
-      'tokenId'
+      'tokenId',
+      // "Small" spacing and a "Small" corner read apart by their kind.
+      (r) => r.detail.split(' · ')[0]
     )
   );
 

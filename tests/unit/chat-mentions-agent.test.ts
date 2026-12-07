@@ -17,6 +17,7 @@ import { displayName } from '@engine/tree';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { mentionToken } from '@shared/chat-mentions';
+import { MENTION_GUIDANCE, mentionedNow } from '@agent/mentions';
 import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
@@ -240,5 +241,44 @@ describe('a message that names items with @', () => {
       })
     ).toMatchObject({ ok: true });
     expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('update_project_brief');
+  });
+});
+
+describe('a design token named with @ (#4544)', () => {
+  const state = () => createStarterState('business', 'Riverside Solar', false);
+
+  it('is told by its ID, name, kind and value, with the value a link comes to and the CSS variable it writes', () => {
+    const s = state();
+    s.tokens.overrides['color.brand'] = '#123456';
+    s.tokens.custom.push({ id: 'color.mine', label: 'Mine', group: 'color', value: { token: 'color.brand' } });
+    const told = mentionedNow(s, [
+      { kind: 'token', tokenId: 'color.brand', label: 'Old brand' },
+      { kind: 'token', tokenId: 'color.mine', label: 'Mine' },
+      { kind: 'token', tokenId: 'text.h3', label: 'Heading 3' },
+      { kind: 'token', tokenId: 'color.gone', label: 'Gone' }
+    ]);
+    expect(told[0]).toEqual({
+      kind: 'token',
+      tokenId: 'color.brand',
+      name: 'Brand',
+      group: 'color',
+      value: '#123456',
+      cssVariable: '--so-color-brand',
+      overridden: true
+    });
+    expect(told[1]).toMatchObject({ tokenId: 'color.mine', value: { token: 'color.brand' }, resolvedValue: '#123456' });
+    expect(told[2]).toMatchObject({ tokenId: 'text.h3', group: 'text', cssVariables: expect.arrayContaining(['--so-text-h3-size']) });
+    expect(told[2]).not.toHaveProperty('cssVariable');
+    expect(told[3]).toEqual({ kind: 'token', tokenId: 'color.gone', name: 'Gone', removed: true });
+    expect(MENTION_GUIDANCE).toMatch(/\{ token: tokenId \}/);
+    expect(MENTION_GUIDANCE).toMatch(/\(prop "heading" = "Summer offers"\)/);
+  });
+
+  it('gives a colour its dark palette value too when the site has one', () => {
+    const s = state();
+    s.tokens.colorSchemeMode = 'system';
+    s.tokens.darkOverrides = { 'color.brand': '#abcdef' };
+    expect(mentionedNow(s, [{ kind: 'token', tokenId: 'color.brand', label: 'Brand' }])[0]).toMatchObject({ darkValue: '#abcdef' });
+    expect(mentionedNow(s, [{ kind: 'token', tokenId: 'space.md', label: 'Medium' }])[0]).not.toHaveProperty('darkValue');
   });
 });
