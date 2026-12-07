@@ -82,7 +82,9 @@ export async function discoverR2Buckets(
   }
 
   const buckets: R2BucketFound[] = [];
-  for (const account of accounts)
+  for (const account of accounts) {
+    let readable = false;
+    let refusal = 0;
     for (const jurisdiction of R2_JURISDICTIONS) {
       const names: string[] = [];
       let cursor = '';
@@ -91,12 +93,15 @@ export async function discoverR2Buckets(
           `/accounts/${account.id}/r2/buckets?per_page=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
           jurisdiction
         );
-        // An account the token may not read buckets in is passed over, unless it is the one the author named; a
-        // jurisdiction the account is not in (FedRAMP above all) is passed over always.
+        // A jurisdiction the account is not in, or whose buckets the token may not read, is passed over: Cloudflare
+        // refuses it (400, 403, 404). Anything else (too many requests, a failure of Cloudflare's) would leave the list
+        // incomplete without saying so, so it fails the discovery.
         if (!page.body?.success) {
-          if (accountId && jurisdiction === 'default') throw refused(page.status);
+          if (page.status === 200 || ![400, 401, 403, 404].includes(page.status)) throw refused(page.status);
+          refusal ||= page.status;
           break;
         }
+        readable = true;
         const list = (page.body.result as { buckets?: Array<{ name?: unknown }> } | undefined)?.buckets ?? [];
         for (const b of list) if (typeof b?.name === 'string') names.push(b.name);
         cursor = typeof page.body.result_info?.cursor === 'string' ? page.body.result_info.cursor : '';
@@ -110,6 +115,9 @@ export async function discoverR2Buckets(
           publicBaseUrl: await publicDomain((path) => get(path, jurisdiction), account.id, bucket)
         });
     }
+    // The account the author named must show its buckets somewhere; others the token cannot read are passed over.
+    if (accountId && !readable) throw refused(refusal);
+  }
   return { buckets, credentials: { accessKeyId: tokenId, secretAccessKey: sha256Hex(token) } };
 }
 

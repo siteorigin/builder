@@ -102,6 +102,8 @@ const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 export function headIs(type: string, h: Buffer): boolean | undefined {
   const at = (offset: number, s: string) => h.length >= offset + s.length && h.toString('latin1', offset, offset + s.length) === s;
   const brands = at(4, 'ftyp') ? h.toString('latin1', 8, Math.min(h.length, 64)) : '';
+  // A still image (AVIF, HEIC) is an ISO file too: its major brand says so, and it is never a video or a sound.
+  const still = /^(avi[fs]|hei[cxsm]|hev[cx]|mif1|msf1)/.test(brands);
   switch (type) {
     case 'jpg':
       return sniffImageType(h) === 'image/jpeg';
@@ -120,9 +122,9 @@ export function headIs(type: string, h: Buffer): boolean | undefined {
       return /hei[cxsm]|mif1|msf1/.test(brands);
     case 'mp4':
     case 'm4a':
-      return !!brands;
+      return !!brands && !still;
     case 'mov':
-      return !!brands || at(4, 'moov') || at(4, 'mdat') || at(4, 'wide') || at(4, 'free');
+      return (!!brands && !still) || at(4, 'moov') || at(4, 'mdat') || at(4, 'wide') || at(4, 'free');
     case 'webm':
     case 'mkv':
       return h.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
@@ -147,7 +149,8 @@ export function headIs(type: string, h: Buffer): boolean | undefined {
     case 'docx':
     case 'xlsx':
     case 'pptx':
-      return at(0, 'PK\x03\x04');
+      // A file's header, an empty archive's end record, or a spanned archive's marker.
+      return at(0, 'PK\x03\x04') || at(0, 'PK\x05\x06') || at(0, 'PK\x07\x08');
     case 'svg':
       return /<svg[\s>]/i.test(h.toString('utf8'));
     default:
@@ -180,14 +183,17 @@ export function createMediaHosts(opts: MediaHostsOptions) {
     return { base };
   }
 
-  /** What `host` resolves to, given up on with the call or after a request's deadline: null when it resolves to nothing. */
+  /**
+   * What `host` resolves to, or null when it resolves to nothing within a request's deadline: a slow name is one that
+   * cannot be checked, not a failure of everything around it. Called off with the call.
+   */
   async function lookUp(host: string, signal?: AbortSignal): Promise<Array<{ address: string }> | null> {
     const ends = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(MEDIA_HOST_REQUEST_MS)])
       : AbortSignal.timeout(MEDIA_HOST_REQUEST_MS);
     let stop: (() => void) | undefined;
-    const ended = new Promise<never>((_, fail) => {
-      stop = () => fail(ends.reason);
+    const ended = new Promise<null>((give, fail) => {
+      stop = () => (signal?.aborted ? fail(signal.reason) : give(null));
       if (ends.aborted) stop();
       else ends.addEventListener('abort', stop, { once: true });
     });
@@ -495,8 +501,7 @@ export function createMediaHosts(opts: MediaHostsOptions) {
         const at = await open(owner, id);
         if ('message' in at) return { ok: false, message: at.message };
         // A folder already there is left as it is, with whatever it holds.
-        const parent = await at.adapter.list(folder as string, signal);
-        if (parent.folders.includes(key)) return { ok: false, message: `A folder named ${name as string} is already there.` };
+        if (await at.adapter.folderExists(key, signal)) return { ok: false, message: `A folder named ${name as string} is already there.` };
         if (await at.adapter.stat(key.slice(0, -1), signal))
           return { ok: false, message: `A file named ${name as string} is already there. Choose another name.` };
         await at.adapter.createFolder(key, signal);

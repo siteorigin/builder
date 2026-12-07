@@ -34,6 +34,8 @@ export interface MediaHostAdapter {
    * appeared since; without it, it writes over the file there (a replace).
    */
   put(key: string, body: UploadBody, contentType: string, signal?: AbortSignal, opts?: { create?: boolean }): Promise<void>;
+  /** Whether folder `folder` (ending in "/") is there: anything at all is under it, its marker included. */
+  folderExists(folder: string, signal?: AbortSignal): Promise<boolean>;
   /** Make folder `folder` (ending in "/"), so it lists while it is empty. */
   createFolder(folder: string, signal?: AbortSignal): Promise<void>;
   /** Copy the file at `from` (of `size` bytes) to `to`, where the caller found nothing: a host that can refuses to copy over a file that appeared since. */

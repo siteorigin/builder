@@ -13,8 +13,6 @@ export interface SigV4Credentials {
 
 /** The payload hash of a request with no body. */
 export const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-/** What a request signs in place of a body it streams without hashing first: every S3 host this app talks to accepts it over https. */
-export const UNSIGNED_PAYLOAD = 'UNSIGNED-PAYLOAD';
 
 export const sha256Hex = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 const hmac = (key: string | Buffer, data: string): Buffer => createHmac('sha256', key).update(data, 'utf8').digest();
@@ -36,7 +34,7 @@ export interface SigV4Request {
   query?: ReadonlyArray<readonly [string, string]>;
   /** Headers to sign and send, besides host, x-amz-date and x-amz-content-sha256, which are added. */
   headers?: Readonly<Record<string, string>>;
-  /** The body's SHA-256 in hex, EMPTY_SHA256 for none, or UNSIGNED_PAYLOAD. */
+  /** The body's SHA-256 in hex, EMPTY_SHA256 for none. */
   payloadHash: string;
   region: string;
   credentials: SigV4Credentials;

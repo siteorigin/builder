@@ -216,6 +216,8 @@ function fakeWorld() {
     if (u.host === 'media.s3.example.com') return s3Bucket(req, u.pathname.slice(1), u.searchParams);
     if (u.host === `${ACCOUNT}.r2.cloudflarestorage.com` && u.pathname.startsWith('/media'))
       return r2Bucket(req, u.pathname.slice('/media/'.length), u.searchParams);
+    if (u.host === `${ACCOUNT}.eu.r2.cloudflarestorage.com` && u.pathname.startsWith('/eu-media'))
+      return r2Bucket(req, u.pathname.slice('/eu-media/'.length), u.searchParams);
     if (u.host === 'ny.storage.bunnycdn.com' && u.pathname.startsWith('/zone/'))
       return bunnyStorage(req, u.pathname.slice('/zone/'.length));
     if (u.host === 'api.cloudflare.com') return cloudflare(req, u.pathname);
@@ -580,6 +582,8 @@ describe('what the review of #4643 found', () => {
     for (const reply of [
       replyOf(200, ''),
       replyOf(200, '<html>gateway</html>'),
+      replyOf(200, '<CopyObjectResult></CopyObjectResult>'),
+      replyOf(200, '<html><!-- <CopyObjectResult><ETag>"x"</ETag></CopyObjectResult> --></html>'),
       replyOf(200, '<Error xmlns="x"><Code>InternalError</Code></Error>')
     ]) {
       world.copyReply.next = reply;
@@ -695,15 +699,90 @@ describe('what the review of #4643 found', () => {
     expect(headIs('csv', Buffer.from('a,b'))).toBeUndefined();
   });
 
-  it('keeps nothing a discovery found once it was called off', async () => {
+  it('answers a discovery called off part way with nothing found, even when the host finished meanwhile', async () => {
     const stop = new AbortController();
-    const pending = hosts.discover(SCOPE, { provider: 'bunny', apiKey: BUNNY_KEY }, stop.signal);
-    stop.abort();
-    const r = await pending;
-    expect(r.ok).toBe(false);
-    const again = await hosts.discover(SCOPE, { provider: 'bunny', apiKey: BUNNY_KEY });
-    if (!again.ok) throw new Error(again.message);
-    expect(again.candidates).toHaveLength(1);
+    // A transport that pays no heed to the signal: the work finishes, and only the abort says it is unwanted.
+    const late = createMediaHosts({
+      store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
+      transport: async (req) => {
+        if (req.url.includes('/r2/buckets?')) stop.abort();
+        return world.transport({ ...req, signal: undefined });
+      },
+      resolve: async () => [{ address: '203.0.113.10' }],
+      allowed: () => true
+    });
+    expect(await late.discover(SCOPE, { provider: 'r2', token: TOKEN }, stop.signal)).toMatchObject({ ok: false });
+  });
+
+  it('refuses a secret that is not the key’s, though the key ID is right', async () => {
+    expect(await hosts.save(owner, SCOPE, { ...s3Draft, secretAccessKey: 'not-the-secret' })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/refused the secret/)
+    });
+  });
+
+  it('asks for buckets in every R2 jurisdiction, and connects one in the EU at its own endpoint', async () => {
+    const found = await hosts.discover(SCOPE, { provider: 'r2', token: TOKEN });
+    if (!found.ok) throw new Error(found.message);
+    const asked = world.requests
+      .filter((r) => r.url.endsWith('/r2/buckets?per_page=100'))
+      .map((r) => r.headers?.['cf-r2-jurisdiction'] ?? 'default');
+    expect(asked).toEqual(['default', 'eu', 'fedramp']);
+    const eu = found.candidates.find((c) => c.label === 'eu-media')!;
+    const saved = await hosts.save(owner, SCOPE, { kind: 'candidate', candidate: eu.candidate });
+    expect(saved).toMatchObject({ ok: true, connection: { provider: 'r2', jurisdiction: 'eu', bucket: 'eu-media' } });
+    expect(world.requests.at(-1)?.url).toMatch(new RegExp(`^https://${ACCOUNT}\\.eu\\.r2\\.cloudflarestorage\\.com/eu-media`));
+  });
+
+  it('fails a discovery Cloudflare could not finish, rather than showing part of the buckets', async () => {
+    const busy = createMediaHosts({
+      store: createMediaHostStore(() => join(dir, MEDIA_HOST_CREDENTIALS_FILE)),
+      transport: async (req) => (req.headers?.['cf-r2-jurisdiction'] === 'eu' ? replyOf(429, '{"success":false}') : world.transport(req)),
+      resolve: async () => [{ address: '203.0.113.10' }],
+      allowed: () => true
+    });
+    expect(await busy.discover(SCOPE, { provider: 'r2', token: TOKEN })).toMatchObject({ ok: false });
+  });
+
+  it('finds a Bunny folder past what a listing shows before making it again', async () => {
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    for (let i = 0; i < MEDIA_HOST_LIST_MAX; i++) world.bunny.set(`a${String(i).padStart(5, '0')}.txt`, Buffer.from('x'));
+    world.bunny.set('zz-docs/.keep', Buffer.from('theirs'));
+    expect(await hosts.createFolder(owner, saved.connection.id, '', 'zz-docs')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/already there/)
+    });
+    expect(world.bunny.get('zz-docs/.keep')).toEqual(Buffer.from('theirs'));
+  });
+
+  it('never renames or replaces a Bunny folder’s marker as if it were a file', async () => {
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    world.bunny.set('docs/.keep', Buffer.alloc(0));
+    expect(await hosts.rename(owner, saved.connection.id, 'docs/.keep', 'note.txt')).toMatchObject({ ok: false });
+    expect(world.bunny.has('docs/.keep')).toBe(true);
+    expect(world.bunny.has('docs/note.txt')).toBe(false);
+  });
+
+  it('tells a video from a still image of the same family, and takes an empty ZIP', () => {
+    const iso = (brand: string) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from(`ftyp${brand}`), Buffer.alloc(8)]);
+    expect(headIs('mp4', iso('isom'))).toBe(true);
+    expect(headIs('mp4', iso('avif'))).toBe(false);
+    expect(headIs('mov', iso('heic'))).toBe(false);
+    expect(headIs('mov', iso('qt  '))).toBe(true);
+    expect(headIs('avif', iso('avif'))).toBe(true);
+    expect(headIs('zip', Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1'))).toBe(true);
   });
 
   it('keeps path- and virtual-addressed connections to one endpoint apart', async () => {

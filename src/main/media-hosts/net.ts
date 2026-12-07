@@ -9,7 +9,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { imageAddressProblem } from '../sources/protocol';
 import { systemLookup, type Lookup } from '../sources/fetch-image';
 import { mayConnect } from '../public-address';
@@ -123,11 +123,17 @@ export function createMediaTransport(
       };
       const r = (url.protocol === 'https:' ? https : http).request(url, { method: req.method, agent: false, lookup, signal, headers });
       const source = req.body && !Buffer.isBuffer(req.body) ? req.body.stream : null;
+      /** The host refused the request: its reply is the caller's to read, whatever happens to the body now. */
+      let refused = false;
       // The request is whole once every byte of its body has gone: a host that answers 2xx earlier has not seen it all.
       const sent = new Promise<void>((ok, no) => {
         r.on('finish', ok);
         r.on('error', no);
-        r.on('close', () => no(new MediaHostNetError('The connection closed before the file was sent.')));
+        r.on('close', () => {
+          // A connection that ends before the whole body went stops the file being read too.
+          if (!r.writableFinished) source?.destroy();
+          no(new MediaHostNetError('The connection closed before the file was sent.'));
+        });
       });
       sent.catch(() => undefined);
       if (transfer) r.setTimeout(MEDIA_HOST_IDLE_MS, () => r.destroy(new MediaHostNetError('The host stopped answering.')));
@@ -146,7 +152,8 @@ export function createMediaTransport(
         const reply = { status, headers: out, body: res };
         if (status < 200 || status > 299) {
           // A refusal stops the upload: nothing more of the file is read.
-          source?.unpipe(r);
+          refused = true;
+          source?.unpipe();
           source?.destroy();
           return settle(() => done(reply));
         }
@@ -162,13 +169,28 @@ export function createMediaTransport(
       else if (Buffer.isBuffer(req.body)) r.end(req.body);
       else {
         const declared = req.body.length;
+        const changed = () => new MediaHostNetError('The file changed while it was being sent.');
         let count = 0;
-        source!.on('data', (c: Buffer) => (count += c.length));
-        source!.on('error', (e) => r.destroy(e));
-        source!.on('end', () => {
-          if (count !== declared) r.destroy(new MediaHostNetError('The file changed while it was being sent.'));
+        let ended = false;
+        // Counted before it is passed on: a byte past the length declared never goes.
+        const counter = new Transform({
+          transform(c: Buffer, _enc, cb) {
+            count += c.length;
+            if (count > declared) return cb(changed());
+            cb(null, c);
+          },
+          flush(cb) {
+            cb(count === declared ? null : changed());
+          }
         });
-        source!.pipe(r);
+        source!.on('error', (e) => r.destroy(e));
+        source!.on('end', () => (ended = true));
+        // A file that stops without an end or an error has not all been sent.
+        source!.on('close', () => {
+          if (!ended && !refused) r.destroy(new MediaHostNetError('The file stopped before it was all read.'));
+        });
+        counter.on('error', (e) => r.destroy(e));
+        source!.pipe(counter).pipe(r);
       }
     });
 }

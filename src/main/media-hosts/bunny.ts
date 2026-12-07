@@ -90,6 +90,8 @@ export function createBunnyAdapter(
       // Looked for among every entry of its folder: one past what a listing shows is still there.
       const at = key.lastIndexOf('/');
       const name = key.slice(at + 1);
+      // A folder's marker is the folder, never a file of the author's to rename or replace.
+      if (name === FOLDER_MARKER) return null;
       const found = (await entries(key.slice(0, at + 1), signal)).find((e) => e.ObjectName === name && e.IsDirectory !== true);
       return found ? { size: Number(found.Length) || 0 } : null;
     },
@@ -106,6 +108,9 @@ export function createBunnyAdapter(
       if (res.status !== 201 && res.status !== 200) return fail(res);
       discard(res);
     },
+    async folderExists(folder, signal) {
+      return (await entries(folder, signal)).length > 0;
+    },
     async createFolder(folder, signal) {
       const res = await transport({
         method: 'PUT',
@@ -118,6 +123,7 @@ export function createBunnyAdapter(
       discard(res);
     },
     async copy(from, to, size, contentType, signal) {
+      reserved(from);
       reserved(to);
       const got = await transport({ method: 'GET', url: url(from), headers: headers(), signal, kind: 'transfer' });
       if (got.status !== 200) return fail(got);

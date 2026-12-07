@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMediaTransport, mediaAddressProblem, readReply } from '../../src/main/media-hosts/net';
+import { isElsewhere, isProxied, mayConnect } from '../../src/main/public-address';
 
 let server: http.Server;
 let port = 0;
@@ -114,29 +115,72 @@ describe('media host addresses', () => {
 });
 
 describe('a body the host answers before it has all of it', () => {
-  it('fails when the file stops part way, even after the host said 200', async () => {
-    const early = http.createServer((req, res) => {
-      // Answers at once, before the body has arrived.
+  /** A host that says 200 as soon as a request arrives, then tells the test when the body's first bytes come in. */
+  async function early(): Promise<{ port: number; firstBytes: Promise<void>; close: () => Promise<void> }> {
+    let arrived!: () => void;
+    const firstBytes = new Promise<void>((done) => (arrived = done));
+    const host = http.createServer((req, res) => {
       res.writeHead(200);
       res.end('ok');
+      req.once('data', () => arrived());
       req.resume();
     });
-    await new Promise<void>((done) => early.listen(0, '127.0.0.1', done));
-    const at = (early.address() as AddressInfo).port;
+    await new Promise<void>((done) => host.listen(0, '127.0.0.1', done));
+    return {
+      port: (host.address() as AddressInfo).port,
+      firstBytes,
+      close: async () => {
+        host.closeAllConnections();
+        await new Promise<void>((done) => host.close(() => done()));
+      }
+    };
+  }
+
+  it('fails when the file stops part way, even after the host said 200', async () => {
+    const h = await early();
     try {
       const failing = new Readable({ read() {} });
       failing.push(Buffer.alloc(10));
-      setTimeout(() => failing.destroy(new Error('the disk went away')), 30);
+      // The file fails only once the host's 200 is in and the first bytes reached it.
+      void h.firstBytes.then(() => setTimeout(() => failing.destroy(new Error('the disk went away')), 50));
       await expect(
-        transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${at}/x`, body: { stream: failing, length: 1000 } })
+        transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${h.port}/x`, body: { stream: failing, length: 1000 } })
       ).rejects.toThrow();
     } finally {
-      early.closeAllConnections();
-      await new Promise<void>((done) => early.close(() => done()));
+      await h.close();
     }
   });
 
-  it('judges an IPv4 address written as IPv6 as the IPv4 address it is', () => {
-    expect(mediaAddressProblem('https://[::ffff:198.18.0.1]')).toMatch(/local network/);
+  it('fails when the file is shorter or longer than the length it declared', async () => {
+    const h = await early();
+    try {
+      for (const bytes of [10, 2000]) {
+        const body = { stream: Readable.from([Buffer.alloc(bytes)]), length: 1000 };
+        await expect(transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${h.port}/x`, body })).rejects.toThrow(
+          /changed while it was being sent|closed before/
+        );
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('sends a file of exactly its declared length', async () => {
+    const body = { stream: Readable.from([Buffer.alloc(600), Buffer.alloc(400)]), length: 1000 };
+    const res = await transport(['127.0.0.1'])({ method: 'PUT', url: `http://media.test:${port}/whole`, body });
+    expect(res.status).toBe(200);
+    await readReply(res);
+    expect(seen.find((s) => s.url === '/whole')?.body.length).toBe(1000);
+  });
+});
+
+describe('IPv4 addresses written as IPv6', () => {
+  it('are judged as the IPv4 address they are, by name or by number', async () => {
+    expect(mayConnect('::ffff:10.0.0.7')).toBe(false);
+    expect(mayConnect('::ffff:127.0.0.1')).toBe(false);
+    expect(mayConnect('::ffff:203.0.113.10', { interfaces: false })).toBe(isElsewhere('203.0.113.10') && !isProxied('203.0.113.10'));
+    // A name whose answer is a mapped private address is refused before anything connects.
+    const guarded = createMediaTransport(async () => [{ address: '::ffff:10.0.0.7' }], mayConnect);
+    await expect(guarded({ method: 'GET', url: 'https://media.example.com/x' })).rejects.toThrow(/local network/);
   });
 });

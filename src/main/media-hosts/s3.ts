@@ -205,6 +205,20 @@ export function createS3Adapter(loc: S3Location, credentials: SigV4Credentials, 
       });
       await expect(res, (s) => s === 200);
     },
+    async folderExists(folder, signal) {
+      const res = await send('GET', '', {
+        query: [
+          ['list-type', '2'],
+          ['prefix', folder],
+          ['max-keys', '1']
+        ],
+        signal
+      });
+      const xml = await expect(res, (s) => s === 200);
+      if (!/<ListBucketResult[\s>]/.test(xml))
+        throw new MediaHostError('The bucket answered with something other than a listing. Check the endpoint.');
+      return blocks(xml, 'Contents').length > 0;
+    },
     async createFolder(folder, signal) {
       const res = await send('PUT', folder, { headers: { 'content-type': 'application/x-directory' }, body: Buffer.alloc(0), signal });
       await expect(res, (s) => s === 200);
@@ -220,10 +234,16 @@ export function createS3Adapter(loc: S3Location, credentials: SigV4Credentials, 
         kind: 'transfer'
       });
       const xml = await expect(res, (s) => s === 200);
-      // A copy can fail after S3 has answered 200, with the error as the reply's body: only a copy's own result is one.
-      if (s3ErrorCode(xml) || !/<CopyObjectResult[\s>]/.test(xml) || !tag(xml, 'ETag'))
+      // A copy can fail after S3 has answered 200, with the error as the reply's body: only a reply that is a copy's own
+      // result, with the new file's ETag, confirms it, never a page that merely holds one.
+      const doc = xml
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/^\uFEFF?\s*<\?xml[^>]*\?>/, '')
+        .trim();
+      const result = /^<CopyObjectResult(?:\s[^>]*)?>([\s\S]*)<\/CopyObjectResult>$/.exec(doc);
+      if (!result || !tag(result[1], 'ETag')?.trim())
         throw new MediaHostError(
-          s3ErrorCode(xml) ? problemOf(500, s3ErrorCode(xml)) : 'The bucket did not confirm the copy, so the file was left as it was.'
+          s3ErrorCode(doc) ? problemOf(500, s3ErrorCode(doc)) : 'The bucket did not confirm the copy, so the file was left as it was.'
         );
     },
     async remove(key, signal) {
