@@ -41,7 +41,7 @@ describe('sectionHiddenAxes (#4067)', () => {
     for (const scope of ['base', 'phone', 'tablet', 'desktop', 'cq-narrow'] as const)
       expect(sectionHiddenAxes(def, placed({ overrides: { root: { [scope]: { minHeight: '40rem' } } } })), scope).toEqual([]);
     expect(sectionHiddenAxes(def, placed({ overrides: { root: { base: { minHeight: { token: 'space.section' } } } } }))).toEqual([]);
-    for (const minHeight of ['0.5rem', 'calc(100svh - 4rem)', '60vh'])
+    for (const minHeight of ['560px', '0.5rem', 'calc(100svh - 4rem)', '60vh'])
       expect(sectionHiddenAxes(def, placed({ overrides: { root: { base: { minHeight } } } })), minHeight).toEqual([]);
     for (const minHeight of ['auto', 'none', '0', '0px', '0.0rem', '.0rem', '-0px', ''])
       expect(sectionHiddenAxes(def, placed({ overrides: { root: { base: { minHeight } } } })), minHeight).toEqual(['position']);
@@ -89,9 +89,13 @@ describe('sectionHiddenAxesInDesign (#4067)', () => {
   const band = { id: 'n_band' };
 
   /** A design holding the Section inside a wrapper, with one look of its own that styles the Section or not. */
-  function design(lookStyles?: Record<string, unknown>): Pick<ComponentDefinition, 'kind' | 'tree' | 'variantAxes'> {
+  function design(
+    lookStyles?: Record<string, unknown>,
+    parts: ComponentDefinition['parts'] = { root: { nodeId: 'n_wrap', label: 'Band' } }
+  ): Pick<ComponentDefinition, 'kind' | 'tree' | 'parts' | 'variantAxes'> {
     return {
       kind: 'managed',
+      parts,
       tree: {
         rootIds: ['n_wrap'],
         nodes: {
@@ -106,7 +110,7 @@ describe('sectionHiddenAxesInDesign (#4067)', () => {
           options: { plain: { label: 'Plain' }, tall: { label: 'Tall', ...(lookStyles ? { styles: { n_band: lookStyles } } : {}) } }
         }
       }
-    } as Pick<ComponentDefinition, 'kind' | 'tree' | 'variantAxes'>;
+    } as Pick<ComponentDefinition, 'kind' | 'tree' | 'parts' | 'variantAxes'>;
   }
 
   it('reads a Section inside the design as on a page', () => {
@@ -131,5 +135,14 @@ describe('sectionHiddenAxesInDesign (#4067)', () => {
     expect(sectionHiddenAxesInDesign(design({ desktop: { minHeight: '36rem' } }), def, band)).toEqual([]);
     expect(sectionHiddenAxesInDesign(design({ base: { minHeight: 'auto' } }), def, band)).toEqual(['position']);
     expect(sectionHiddenAxesInDesign(design({ base: { paddingBlock: '8rem' } }), def, band)).toEqual(['position']);
+  });
+
+  it('offers it on a Section a part of the design exposes, when the part lets each placement set its Min height', () => {
+    const exposed = (styleControls?: string[]) =>
+      design(undefined, { root: { nodeId: 'n_wrap', label: 'Band' }, band: { nodeId: 'n_band', label: 'Inner band', styleControls } });
+    expect(sectionHiddenAxesInDesign(exposed(['paddingBlock', 'minHeight']), def, band)).toEqual([]);
+    // A part with no list offers every control.
+    expect(sectionHiddenAxesInDesign(exposed(), def, band)).toEqual([]);
+    expect(sectionHiddenAxesInDesign(exposed(['paddingBlock', 'background']), def, band)).toEqual(['position']);
   });
 });

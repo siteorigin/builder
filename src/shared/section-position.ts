@@ -9,6 +9,7 @@
  * (sectionHiddenAxesInDesign).
  */
 import type { ComponentDefinition, InstanceNode, ResponsiveStyles, StyleValue } from './types';
+import { offeredStyleProps } from './styles';
 import { axesOf } from './variants';
 
 export const SECTION_COMPONENT_ID = 'layout.section';
@@ -44,17 +45,20 @@ export function sectionHiddenAxes(
 
 /**
  * The same for a Section placed in a managed design (`design`), whose Design sets it for every placement of the design.
- * A Section at the design's root takes each placement's whole-section styles (a Min height among them), and one of the
- * design's own options may give it a Min height, so either leaves Content position in.
+ * A Section at the design's root takes each placement's whole-section styles (a Min height among them), as does one a
+ * part of the design exposes with a Min height to style, and one of the design's own options may give it a Min height,
+ * so each leaves Content position in.
  */
 export function sectionHiddenAxesInDesign(
-  design: Pick<ComponentDefinition, 'kind' | 'tree' | 'variantAxes'>,
+  design: Pick<ComponentDefinition, 'kind' | 'tree' | 'parts' | 'variantAxes'>,
   def: Pick<ComponentDefinition, 'componentId' | 'provenance' | 'variantAxes'> | undefined,
   node: Pick<InstanceNode, 'id' | 'variants' | 'overrides'>
 ): string[] {
   const hidden = sectionHiddenAxes(def, node);
   if (!hidden.length || design.kind !== 'managed') return hidden;
   if (design.tree?.rootIds[0] === node.id) return [];
+  if (Object.values(design.parts ?? {}).some((p) => p.nodeId === node.id && offeredStyleProps(p.styleControls).includes('minHeight')))
+    return [];
   const looks = axesOf(design).some(([, a]) =>
     Object.values(a.options).some((o) => makesRoom(o.styles && Object.hasOwn(o.styles, node.id) ? o.styles[node.id] : undefined))
   );
