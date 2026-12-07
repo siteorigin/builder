@@ -790,11 +790,13 @@ export function LayersPanel() {
   // scrolled wholly into view with the row beside it on the side it went, when they are not already. The canvas takes
   // each `showMoved` as soon as it is set, so it is caught as it is set; a later move's takes its place.
   const [moved, setMoved] = useState<{ ref: ElementRef; revision: number; dir: -1 | 1 } | null>(null);
+  // The last move followed: a reply for an earlier one, coming after it, is not followed again.
+  const followedAt = useRef(-1);
   useEffect(
     () =>
       useStore.subscribe((s, prev) => {
         const m = s.showMoved;
-        if (m && m !== prev.showMoved) setMoved((was) => (was && was.revision > m.revision ? was : m));
+        if (m && m !== prev.showMoved && m.revision > followedAt.current) setMoved((was) => (was && was.revision > m.revision ? was : m));
       }),
     []
   );
@@ -816,6 +818,7 @@ export function LayersPanel() {
     if (selection !== moved.ref) return void setMoved(null);
     if (!followRows) return;
     setMoved(null);
+    followedAt.current = moved.revision;
     const box = treeRef.current;
     const drawn = (key: string | undefined) => (key ? box?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) : null);
     const row = drawn(followRows[0]);

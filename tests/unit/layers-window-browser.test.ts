@@ -30,6 +30,7 @@ const ENTRY = [
   'window.store = useStore;',
   // ⇧⌘↑ and ⇧⌘↓ (the editor's own keys, not drawn here) and the menus' Move up and down.
   'window.moveLayers = moveLayers;',
+  'window.applyOps = applyOperations;',
   // Main's side of an edit: the change applied, and the project's new copy drawn before the reply comes, or the reply
   // first when `window.copyLast` (the two take separate ways, in either order).
   "window.__bridge = { 'project.apply': async (batch) => { const s = useStore.getState().snapshot; const revision = s.revision + 1; const copy = () => useStore.setState({ snapshot: { ...s, state: applyOperations(s.state, batch.operations).state, revision } }); if (window.copyLast) setTimeout(copy, 30); else { copy(); await new Promise((r) => setTimeout(r, 30)); } return { ok: true, revision, results: [] }; } };"
@@ -343,6 +344,33 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     })()`);
     expect(after).not.toBeNull();
     expect(Math.abs(after! - before.top)).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps the rows in view where they are when a row far above them moves far below', async () => {
+    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 3000`);
+    await settles(() => row(long.sections[0]).count()).toBe(0);
+    const at = (nodeId: string) =>
+      page.evaluate<number | null>(`(() => {
+        const r = document.querySelector('.layers-tree [data-node="${nodeId}"]');
+        return r ? r.getBoundingClientRect().top - document.querySelector('.layers-tree').getBoundingClientRect().top : null;
+      })()`);
+    const first = await page.evaluate<string>(`(() => {
+      const box = document.querySelector('.layers-tree').getBoundingClientRect();
+      return [...document.querySelectorAll('.layers-tree [role="treeitem"]')].find((x) => x.getBoundingClientRect().top >= box.top).dataset.node;
+    })()`);
+    const before = await at(first);
+    // A live edit (the AI's, say) takes the first section to the end of the page, out of sight on both sides.
+    await page.evaluate(`(() => {
+      const s = window.store.getState().snapshot;
+      const owner = { kind: 'page', id: ${JSON.stringify(long.pageId)} };
+      const moved = window.applyOps(s.state, [{ type: 'node.move', owner, nodeId: ${JSON.stringify(long.sections[0])}, parentId: null, index: ${SECTIONS - 1} }]);
+      window.store.setState({ snapshot: { ...s, state: moved.state, revision: s.revision + 1 } });
+    })()`);
+    await settles(() =>
+      page.evaluate<string>(`window.store.getState().snapshot.state.pages[${JSON.stringify(long.pageId)}].rootIds.at(-1)`)
+    ).toBe(long.sections[0]);
+    await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    expect(Math.abs((await at(first))! - before!)).toBeLessThanOrEqual(2);
   });
 
   it('keeps a row moved up or down in view with the row it moves towards, and the view still while it is (#4169)', async () => {
