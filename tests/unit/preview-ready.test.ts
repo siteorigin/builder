@@ -31,35 +31,6 @@ describe('generated preview client URLs', () => {
 });
 
 describe('preview page readiness', () => {
-  it('waits until the browser manifest has a loader for every server-rendered node', async () => {
-    const page =
-      '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
-    const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
-    const newApp = 'export const nodes = [() => import("./nodes/0.js?t=123"), () => import("./nodes/6.js?t=456")];';
-    const request = vi
-      .fn()
-      .mockImplementation((url: URL) =>
-        Promise.resolve(
-          new Response(
-            url.pathname.endsWith('/app.js')
-              ? url.search
-                ? newApp
-                : request.mock.calls.filter(([u]) => (u as URL).pathname.endsWith('/app.js')).length === 1
-                  ? oldApp
-                  : newApp
-              : page
-          )
-        )
-      );
-    await waitForPreviewPage('http://127.0.0.1:12345', '/about/', request);
-    // The page once, then the manifest until it has the page's loaders (#4402).
-    expect(request).toHaveBeenCalledTimes(3);
-    for (const [url] of request.mock.calls.slice(1)) {
-      expect(url.pathname).toBe('/@fs/site/.svelte-kit/generated/dev/client/app.js');
-      expect(url.search).toBe('');
-    }
-  });
-
   it('waits through a temporary server error before exposing the preview', async () => {
     const request = vi
       .fn()
@@ -132,6 +103,21 @@ describe('the browser’s manifest asked alone while its loaders catch up (#4402
   };
   const wait = (request: typeof fetch, timeoutMs?: number, opts?: { rendered?: () => void }) =>
     settle(waitForPreviewPage('http://127.0.0.1:12345', '/about/', request, timeoutMs, opts));
+
+  it('waits until the browser manifest has a loader for every server-rendered node, asked at the address the page imports', async () => {
+    const page =
+      '<script>const app = await import("../@fs/site/.svelte-kit/generated/dev/client/app.js"); hydrate({ node_ids: [0, 6] });</script>';
+    const oldApp = 'export const nodes = [() => import("./nodes/0.js"), () => import("./nodes/1.js")];';
+    const newApp = 'export const nodes = [() => import("./nodes/0.js?t=123"), () => import("./nodes/6.js?t=456")];';
+    const server = preview(
+      () => answer(page),
+      (n) => answer(n === 1 ? oldApp : newApp)
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'app@50']);
+    // The unversioned address the browser imports, never one with a query that Vite would transform afresh.
+    expect(server.urls.slice(1)).toEqual(Array(2).fill(`http://127.0.0.1:12345${APP}`));
+  });
 
   it('renders the page once and asks the manifest alone, every 50 ms, until it has every one of the page’s loaders', async () => {
     // Behind in turn on each of the page's nodes before it catches up.
@@ -210,6 +196,19 @@ describe('the browser’s manifest asked alone while its loaders catch up (#4402
     expect(answered.asked).toEqual(['page@0', 'app@0', 'app@50', 'page@250', 'app@250']);
   });
 
+  it('starts no manifest check once a pause has run past the window, the page asked again instead', async () => {
+    const server = preview(
+      () => answer(hydrating([0, 6])),
+      (n) => {
+        // The clock set forward a second during the pause after the first check.
+        if (n === 1) setTimeout(() => vi.setSystemTime(Date.now() + 1000), 10);
+        return answer(manifest(n === 1 ? [0] : [0, 6]));
+      }
+    );
+    expect(await wait(server.request)).toBe('ready');
+    expect(server.asked).toEqual(['page@0', 'app@0', 'page@1250', 'app@1250']);
+  });
+
   it('asks for the manifest at the address the page imports each time, a folder with a percent sign in its name included', async () => {
     const app = '/@fs/projects/Workshop%2050%25%20caf%C3%A9/.svelte-kit/generated/dev/client/app.js';
     const server = preview(
@@ -244,8 +243,8 @@ describe('the browser’s manifest asked alone while its loaders catch up (#4402
         () => answer(html),
         () => answer(manifest([]))
       );
-      expect(await wait(server.request, 0)).toBe('ready');
-      expect(server.asked).toEqual(['page@0']);
+      expect(await wait(server.request, 0, { rendered: () => server.note('rendered') })).toBe('ready');
+      expect(server.asked).toEqual(['page@0', 'rendered@0']);
     }
   });
 
@@ -275,10 +274,11 @@ describe('the browser’s manifest asked alone while its loaders catch up (#4402
       () => answer('<h1>Home</h1>'),
       () => answer(manifest([]))
     );
-    const broken = () => {
+    const broken = vi.fn(() => {
       throw new Error('The port is closed');
-    };
+    });
     expect(await wait(served.request, 0, { rendered: broken })).toBe('ready');
+    expect(broken).toHaveBeenCalledTimes(1);
   });
 });
 
