@@ -132,6 +132,8 @@ function layoutParent(r, el) {
 function sharesContext(r, el) {
   if (el === document.documentElement || !isHtml(el) || OWN_LAYOUT.has(LOCAL_NAME.call(el))) return false;
   const s = r.style(el);
+  // Replaced by an image of its own (content: url(…)), like an img: what it holds is never laid out.
+  if (s.content && s.content !== 'normal' && s.content !== 'none') return false;
   if (OWN_CONTEXT.has(s.display) || !FLOW_CONTAINER.has(s.display)) return false;
   if (s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) return false;
   if (!/^(visible|clip)$/.test(s.overflowX) || !/^(visible|clip)$/.test(s.overflowY)) return false;

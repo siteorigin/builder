@@ -126,6 +126,13 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<main style="display:flow-root"><section id="sel" style="margin-top:12px;margin-trim:block-start"><h2 style="margin-top:40px">x</h2></section></main>`
       )
     ).toBeNull();
+    // A box replaced by an image of its own lays out none of its children.
+    const svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/%3E";
+    expect(
+      await read(
+        `<main style="display:flow-root;margin-top:-12px"><section id="sel" style="width:100px;height:60px;margin-top:12px;content:url(&quot;${svg}&quot;)"><div style="height:20px;margin-top:40px">Fallback</div></section><div>Below</div></main>`
+      )
+    ).toBeNull();
     // Nor anywhere near margin trimming: a trimmed sibling's empty child, or a trimmed parent's first child.
     expect(
       await read(
