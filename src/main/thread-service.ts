@@ -10,16 +10,15 @@ import { transferList, type Payload, type ThreadReply, type ThreadRequest, type 
 
 /**
  * Send everything the thread writes nowhere, so nothing a task outputs (a value it was handed to scan for, say) reaches
- * the main process's output: its console, its own writes and Node's warnings all go through the thread's stdout and
- * stderr. Only a task thread's entry calls it: it replaces the whole thread's streams.
+ * the main process's output: its console, its own writes, a stream's last chunk and Node's warnings all go through the
+ * thread's stdout and stderr, whose chunks are dropped where the stream hands them on, so every way of writing to them
+ * keeps working. Writing to the process's own file descriptors (`fs.writeSync(1, …)`) bypasses them; tasks are the
+ * app's own code and never do. Only a task thread's entry calls it: it replaces the whole thread's streams.
  */
 export function silenceOutput(): void {
   for (const stream of [process.stdout, process.stderr]) {
-    stream.write = ((_chunk: unknown, encoding?: unknown, done?: unknown) => {
-      const callback = typeof encoding === 'function' ? encoding : done;
-      if (typeof callback === 'function') queueMicrotask(() => callback());
-      return true;
-    }) as typeof stream.write;
+    stream._write = (_chunk, _encoding, done) => done();
+    stream._writev = (_chunks, done) => done();
   }
 }
 

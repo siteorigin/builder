@@ -31,6 +31,8 @@ const tasks: Record<string, ThreadTask<never, unknown>> = {
     console.error('hunter2 console.error');
     process.stdout.write('hunter2 stdout\n');
     process.emitWarning('hunter2 warning');
+    // A stream's last chunk goes past its write().
+    process.stdout.end('hunter2 stdout end\n');
     return { value: 'logged' };
   }
 };

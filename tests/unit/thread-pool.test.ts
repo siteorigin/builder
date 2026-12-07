@@ -608,6 +608,10 @@ describe('moving memory', () => {
     expect([...part]).toEqual([3, 4, 5, 6]);
     expect(part.buffer.byteLength).toBe(4);
 
+    const offset = dedicatedBytes(new DataView(whole.buffer, 1, 2));
+    expect(offset).toBeInstanceOf(Uint8Array);
+    expect([...offset]).toEqual([2, 3]);
+
     const own = new Uint8Array(4);
     expect(dedicatedBytes(own)).toBe(own);
     const view = new DataView(new ArrayBuffer(4));
@@ -619,7 +623,10 @@ describe('moving memory', () => {
   it('lists each buffer once, in order, and throws for one that cannot move', () => {
     const one = new Uint8Array(4);
     const two = new Uint8Array(8);
-    expect(transferList([one, two, new Uint16Array(one.buffer)])).toEqual([one.buffer, two.buffer]);
+    const list = transferList([one, two, new Uint16Array(one.buffer)]);
+    expect(list).toHaveLength(2);
+    expect(list[0]).toBe(one.buffer);
+    expect(list[1]).toBe(two.buffer);
     expect(() => transferList([Buffer.from('abc')])).toThrow(TypeError);
   });
 });

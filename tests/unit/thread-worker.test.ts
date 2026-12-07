@@ -78,7 +78,10 @@ describe('the thread’s service', () => {
     const { ask, ran, close } = serve({ ok: () => ({ value: 'fine' }) });
     try {
       const replies = await ask(
-        [...[0, -1, 1.5, Number.NaN, '1', null].map((id) => ({ id, task: 'ok', input: null })), { id: 7, task: 'ok', input: null }],
+        [
+          ...[0, -1, 1.5, Number.NaN, 2 ** 53, '1', null].map((id) => ({ id, task: 'ok', input: null })),
+          { id: 7, task: 'ok', input: null }
+        ],
         7
       );
       expect(replies).toEqual([{ id: 7, ok: true, output: 'fine' }]);
@@ -175,12 +178,13 @@ describe('task threads', () => {
     const p = threads(1);
     const controller = new AbortController();
     const spinning = run(p, 'spin', controller.signal);
-    // Abort once the thread is really busy with it.
-    await new Promise<void>((resolve) => {
+    // Abort once the thread is really busy with it, or fail at once if the task ended before it began.
+    const busy = new Promise<void>((resolve) => {
       const check = () =>
         started[0] ? (started[0] as Worker).on('message', (m) => m?.started === 'spin' && resolve()) : setTimeout(check, 5);
       check();
     });
+    await Promise.race([busy, spinning.then(() => Promise.reject(new Error('the spin ended')))]);
     controller.abort();
     await expect(spinning).rejects.toMatchObject({ name: 'AbortError' });
     expect(await run<string[]>(p, 'env')).toEqual([]);
@@ -196,9 +200,14 @@ describe('task threads', () => {
       const bytes = new Uint8Array([1, 2]);
       const out = await pool.run('handshake', { bytes: 4, prepare: () => ({ value: { bytes }, transfer: [bytes] }) });
       await pool.run('log', { bytes: 1, prepare: () => ({ value: null }) });
-      console.log('sum', out.sum);
+      process.stdout.write('sum ' + out.sum + '\\n');
     `;
+    // Colour settings would add escape codes to its output, or a warning when both are set.
+    const env = { ...process.env };
+    delete env.FORCE_COLOR;
+    delete env.NO_COLOR;
     const proc = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script, mode], {
+      env,
       stdio: ['ignore', 'pipe', 'pipe']
     });
     let out = '';
