@@ -65,7 +65,7 @@ describe('transcriptMarkdown', () => {
   it('writes mentions as @names, a guest by name, a streaming reply as far as it has come, and questions with answers', () => {
     const { markdown } = transcriptMarkdown(
       chat([
-        user('u1', `Tidy ${mentionToken({ kind: 'page', id: 'p_about', label: 'About' })}`, { guest: { name: 'Sam', id: 'g1' } }),
+        user('u1', `Tidy ${mentionToken({ kind: 'page', pageId: 'p_about', label: 'About' })}`, { guest: { name: 'Sam', id: 'g1' } }),
         {
           id: 'a1',
           role: 'assistant',
