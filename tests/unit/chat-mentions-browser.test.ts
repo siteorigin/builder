@@ -830,6 +830,22 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       expect(await focusedIsBox()).toBe(true);
     });
 
+    it('opens from its chip toward the reading direction, its right edge on the chip’s in right-to-left', async () => {
+      await mount(`Use ${brand} here`);
+      await page.evaluate("document.documentElement.dir = 'rtl'");
+      await styled();
+      await box().click();
+      await clickChip(0);
+      const pop = page.getByRole('dialog', { name: 'Color tokens' });
+      await pop.waitFor();
+      const chip = (await page.locator('.composer-marks mark').first().boundingBox())!;
+      await expect.poll(async () => (await pop.evaluate((el) => getComputedStyle(el).opacity)) !== '0').toBe(true);
+      const at = (await pop.boundingBox())!;
+      // Room for it on the chip's left, so nothing pushes it off its chip.
+      expect(chip.x + chip.width - at.width).toBeGreaterThan(8);
+      expect(Math.abs(at.x + at.width - (chip.x + chip.width))).toBeLessThan(1);
+    });
+
     it('closes on a press outside, and never opens for a page chip or a click beside a chip', async () => {
       const page1 = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
       await mount(`Fix ${page1} with ${brand} now`);

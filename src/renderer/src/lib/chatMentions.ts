@@ -103,7 +103,8 @@ const firstFamily = (stack: string) =>
 
 /**
  * A token's value as a row shows it, through any links to another token: a colour or a size as written, a font by its
- * first family, a text style by its family and size. Empty when it comes to nothing readable.
+ * first family, a text style by its family at its size (a size can be a clamp() with commas of its own). Empty when it
+ * comes to nothing readable.
  */
 export function tokenValueText(tokens: TokenDef[], token: TokenDef): string {
   const v = followToken(tokens, token.id);
@@ -116,7 +117,7 @@ export function tokenValueText(tokens: TokenDef[], token: TokenDef): string {
     typeof v.size === 'string' ? v.size : typeof v.size === 'number' && Number.isFinite(v.size) ? String(v.size) : ''
   ]
     .filter(Boolean)
-    .join(', ');
+    .join(' at ');
 }
 
 /** A design token as a mention row: its name, its kind and value, and for a colour, its swatch. */

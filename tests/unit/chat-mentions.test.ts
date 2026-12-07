@@ -574,7 +574,7 @@ describe('design token mentions and the composer’s chip popovers (#4544)', () 
     expect(mentionOptions(state, 'medium').find((o) => o.key === 'token:space.md')?.detail).toBe('Spacing: 16px');
     expect(mentionOptions(state, 'body font').find((o) => o.key === 'token:font.body')?.detail).toBe('Font: Inter Variable');
     // A text style by its family, followed through its link to a font, and its size.
-    expect(mentionOptions(state, 'heading 3').find((o) => o.key === 'token:text.h3')?.detail).toBe('Text style: Inter Variable, 1.2rem');
+    expect(mentionOptions(state, 'heading 3').find((o) => o.key === 'token:text.h3')?.detail).toBe('Text style: Inter Variable at 1.2rem');
     // A token linked to another shows the value it comes to.
     expect(mentionOptions(state, 'button corners').find((o) => o.key === 'token:radius.button')?.detail).toBe('Corner: 999px');
     // Only a colour has a swatch.
@@ -606,7 +606,7 @@ describe('design token mentions and the composer’s chip popovers (#4544)', () 
     expect(mentionOptions(s, 'spaced').find((o) => o.key === 'token:color.spaced')?.swatch).toBe(
       `color-mix(in srgb, color-mix(in srgb, ${brand.value} 50%, white) 50%, black)`
     );
-    expect(mentionOptions(s, 'numeric').find((o) => o.key === 'token:text.numeric')?.detail).toBe('Text style: Inter, 18');
+    expect(mentionOptions(s, 'numeric').find((o) => o.key === 'token:text.numeric')?.detail).toBe('Text style: Inter at 18');
     // An ID no token can carry is never offered.
     expect(mentionOptions(s, 'too long to carry')).toEqual([]);
     const twins = mentionOptions(s, brand.label).filter((o) => o.label === brand.label && o.group === 'Design tokens');

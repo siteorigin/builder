@@ -58,7 +58,9 @@ function ChipShell({
     if (!el) return;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const left = Math.max(EDGE, Math.min(anchor.left, window.innerWidth - w - EDGE));
+    // It opens from its chip toward the reading direction: from the chip's left edge, or in right-to-left its right.
+    const from = getComputedStyle(el).direction === 'rtl' ? anchor.left + anchor.width - w : anchor.left;
+    const left = Math.max(EDGE, Math.min(from, window.innerWidth - w - EDGE));
     const above = anchor.top - GAP - h;
     const top = above >= EDGE ? above : Math.min(anchor.top + anchor.height + GAP, window.innerHeight - h - EDGE);
     setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }));
