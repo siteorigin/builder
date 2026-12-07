@@ -89,6 +89,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { PostReadStatus } from './PostReadStatus';
 import {
   healthDiagnostics,
+  splitWarnings,
   sampleGroups,
   statusTallies,
   sampleInventory,
@@ -1938,7 +1939,9 @@ export function HealthModal() {
   // with what it sets apart as review before publishing counted here too.
   const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
   const errors = listedDiagnostics.filter((d) => d.severity === 'error');
-  const warnings = listedDiagnostics.filter((d) => d.severity === 'warning');
+  // What the status bar sets apart as review before publishing (#3763, #4080) is its own group here, not warnings, so the
+  // warning count and headline are the status bar's.
+  const { warnings, review: reviewItems } = splitWarnings(listedDiagnostics, snap);
   // Cloud drives' conflict copies (#3836), each a choice, listed with the warnings and counted with them.
   const copies = snap.cloudCopies ?? [];
   const warned = warnings.length + copies.length;
@@ -2002,6 +2005,7 @@ export function HealthModal() {
   const jumps = [
     { key: 'problems', label: 'Problems', count: problems, tone: 'danger' },
     { key: 'warnings', label: 'Warnings', count: warned, tone: 'warn' },
+    { key: 'review', label: 'Review before publishing', count: reviewItems.length, tone: 'quiet' },
     { key: 'notes', label: 'Notes', count: notes.length, tone: 'quiet' },
     // What needs fixing is counted while there is any; the notes are counted only when they are all there is.
     { key: 'seo', label: 'Search & AI', count: seoDue.length || seoFindings.length, tone: seoDue.length ? 'warn' : 'quiet' },
@@ -2244,7 +2248,7 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warned + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
+      wide={problems + warned + reviewItems.length + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
       footer={
         <>
           {/* Untimed: the last keep of sample content can be taken back until the next one, here or after reopening. */}
@@ -2460,6 +2464,11 @@ export function HealthModal() {
                 </ul>
               </li>
             )}
+          </HealthGroup>
+        )}
+        {reviewItems.length > 0 && (
+          <HealthGroup title="Review before publishing" count={reviewItems.length} tone="quiet" anchor="review">
+            {diagnosticRows(reviewItems, 'r')}
           </HealthGroup>
         )}
         {notes.length > 0 && (
