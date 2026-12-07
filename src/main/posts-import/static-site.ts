@@ -105,9 +105,16 @@ function attributes(tag: string): Record<string, string> {
   return out;
 }
 
+/**
+ * The end of a tag's name in a regular expression: a space, `/` or `>` (a custom element's `<main-nav>` or `<script-x>`
+ * is another element), then its attributes to its `>`, never past the next `<` so a page of tags never closed takes no
+ * longer to read than its length.
+ */
+const TAG_END = '(?=[\\s/>])[^<>]*>';
+
 /** The part of `html` between the first `<tag …>` and the `</tag>` after it, or null when it has none. */
 function inside(html: string, tag: string, last = false): string | null {
-  const open = new RegExp(`<${tag}\\b[^>]*>`, 'i').exec(html);
+  const open = new RegExp(`<${tag}${TAG_END}`, 'i').exec(html);
   if (!open) return null;
   const from = open.index + open[0].length;
   const rest = html.slice(from);
@@ -116,26 +123,32 @@ function inside(html: string, tag: string, last = false): string | null {
   return close ? rest.slice(0, close.index) : rest;
 }
 
+const HIDDEN = new RegExp(`<!--[^]*?(?:-->|$)|(<(script|style|noscript)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
+const SCRIPTS = new RegExp(`<!--[^]*?(?:-->|$)|(<(script)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
+const TEMPLATE_TAG = new RegExp(`<(/?)template${TAG_END}`, 'gi');
+const HEAD = new RegExp(`<head${TAG_END}[^]*?</head\\s*>`, 'i');
+const NAV = new RegExp(`<nav${TAG_END}[^]*?</nav\\s*>`, 'gi');
+
 /**
  * A page's markup less what is never its own markup: its comments and the text of its scripts, read from the start as a
  * browser does (a script's string holding `<!--` hides nothing, and a comment holding `<script>` is no script), each to
- * its end or the page's. With `all`, its styles, templates (innermost first, as they nest) and what shows only without
+ * its end or the page's. With `all`, its styles, templates (each whole, however they nest) and what shows only without
  * scripts go too, so a script's string or a template holding `<main>` is none of the page's text; without it, a
  * script's own tag is kept, for the file it names.
  */
 function ownMarkup(html: string, all: boolean): string {
-  let text = html.replace(
-    all
-      ? /<!--[^]*?(?:-->|$)|(<(script|style|noscript)\b[^>]*>)[^]*?(?:<\/\2\s*>|$)/gi
-      : /<!--[^]*?(?:-->|$)|(<(script)\b[^>]*>)[^]*?(?:<\/\2\s*>|$)/gi,
-    (_m, open: string | undefined, tag: string | undefined) => (!all && tag ? open! : '')
-  );
-  if (all)
-    for (let was = ''; was !== text;) {
-      was = text;
-      text = text.replace(/<template\b[^>]*>(?:(?!<template\b)[^])*?(?:<\/template\s*>|$)/gi, '');
-    }
-  return text;
+  const text = html.replace(all ? HIDDEN : SCRIPTS, (_m, open: string | undefined, tag: string | undefined) => (!all && tag ? open! : ''));
+  if (!all) return text;
+  // Templates in one pass, counting how deep each tag is: what is inside the outermost goes, to its close or the end.
+  let out = '';
+  let depth = 0;
+  let from = 0;
+  for (const m of text.matchAll(TEMPLATE_TAG)) {
+    if (!m[1]) {
+      if (depth++ === 0) out += text.slice(from, m.index);
+    } else if (depth > 0 && --depth === 0) from = m.index + m[0].length;
+  }
+  return depth > 0 ? out : out + text.slice(from);
 }
 
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
@@ -157,8 +170,7 @@ export function pageParts(html: string): { title: string; description: string; b
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
   const main = inside(text, 'main');
-  const body =
-    main ?? (inside(text, 'body', true) ?? text.replace(/<head\b[^>]*>[^]*?<\/head\s*>/i, '')).replace(/<nav\b[^>]*>[^]*?<\/nav\s*>/gi, '');
+  const body = main ?? (inside(text, 'body', true) ?? text.replace(HEAD, '')).replace(NAV, '');
   return { title, description: description.slice(0, 1000), body, refresh };
 }
 

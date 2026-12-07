@@ -192,6 +192,19 @@ describe('reading a plain static website (#4562)', () => {
     expect(pageParts('<template><template>a</template><main>Hidden</main></template><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
     expect(pageParts('<main><p>Shown</p></main><script>const m = "<main>Hidden</main>";').body).toBe('<p>Shown</p>');
     expect(pageParts('<script>const c = "<!--";</script><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
+    // An element of the page's own whose name starts as one of those does is the page's: `<script-x>`, `<template-x>`,
+    // `<main-nav>`.
+    expect(pageParts('<script-x>a</script-x><template-x>b</template-x><main-nav>c</main-nav><main><p>Shown</p></main>').body).toBe(
+      '<p>Shown</p>'
+    );
+    expect(pageParts('<body><script-x>Kept</script-x><p>Too</p></body>').body).toBe('<script-x>Kept</script-x><p>Too</p>');
+    // Templates nested deep, and a page of tags never closed, are read in about the time their length takes.
+    const deep = `${'<template>'.repeat(20000)}x${'</template>'.repeat(20000)}<main><p>Shown</p></main>`;
+    const open = '<script '.repeat(100000);
+    const started = performance.now();
+    expect(pageParts(deep).body).toBe('<p>Shown</p>');
+    pageParts(open);
+    expect(performance.now() - started).toBeLessThan(2000);
     // In a folder too, `index.html` is its page before `index.htm`.
     const nested = mkdtempSync(join(scratch, 'nested-'));
     write(nested, 'index.html', '<p>Home</p>');
