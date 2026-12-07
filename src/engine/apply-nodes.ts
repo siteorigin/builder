@@ -82,7 +82,7 @@ import { isPictureAsset } from '@shared/background-image';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
-import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld, hoverPresetMatch } from '@shared/hover-presets';
+import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
 import { framed, hoverPresetTarget, settleZoomFrame } from './hover-presets';
 import {
   fail,
@@ -1543,13 +1543,9 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
   const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
   for (const r of held)
     nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
-  // Its box goes with the last of it: while some size still holds a trace of it, the box stays.
-  if (op.preset === 'zoom-image' && node.kind === 'image' && op.itemId === undefined) {
-    const styles = node.styles;
-    if ((['base', 'phone', 'tablet', 'desktop'] as const).every((sc) => hoverPresetMatch(styles, 'zoom-image', sc) === 'none'))
-      delete node.zoomFrame;
-    else settleZoomFrame(node);
-  }
+  // Its box goes with the last of it: while some state still scales the picture (another size's zoom, or one the author
+  // changed), the box stays, so nothing left zooming spills.
+  settleZoomFrame(node);
   return {};
 }
 

@@ -273,13 +273,12 @@ describe('hover presets in the document', () => {
     expect((apply(s, [set(null)]).pages[s.site.homePageId].nodes[pic] as ImageNode).zoomFrame).toBeUndefined();
     const reset = apply(s, [{ type: 'node.resetStyles', owner: o, nodeId: pic }]);
     expect((reset.pages[s.site.homePageId].nodes[pic] as ImageNode).zoomFrame).toBeUndefined();
-    // A scale the author set before, at another size, is no trace of the preset: None there takes the box all the same.
-    s = apply(s, [{ type: 'node.resetStyles', owner: o, nodeId: pic }, set(1.06), preset(s, pic, 'zoom-image', true, { scope: 'phone' })]);
+    // A zoom the author changed keeps its box when the preset comes and goes at another size.
+    s = apply(s, [{ type: 'node.resetStyles', owner: o, nodeId: pic }, preset(s, pic, 'zoom-image', true), set(1.06)]);
+    s = apply(s, [preset(s, pic, 'zoom-image', true, { scope: 'tablet' })]);
+    s = apply(s, [preset(s, pic, 'zoom-image', false, { scope: 'tablet' })]);
     expect((home(s).nodes[pic] as ImageNode).zoomFrame).toBe(true);
-    s = apply(s, [preset(s, pic, 'zoom-image', false, { scope: 'phone' })]);
-    expect((home(s).nodes[pic] as ImageNode).zoomFrame).toBeUndefined();
     expect(home(s).nodes[pic].styles?.['base:hover']).toEqual({ scale: 1.06 });
-    expect(Object.keys(home(s).nodes[pic].styles ?? {}).filter((k) => k.startsWith('phone'))).toEqual([]);
     // A picture whose frame already clips it scales in that frame, as before, and takes no box of its own.
     let t = withTargets();
     t = apply(t, [preset(t, 'n_pic', 'zoom-image', true)]);
@@ -306,18 +305,23 @@ describe('hover presets in the document', () => {
     home(s).rootIds.push(placed.id);
     expect(hoverPresetTarget(s.components, home(s), placed, 'photo')!.framed).toBe(true);
     // Rebuilt with the same picture and its styles, it keeps the box; rebuilt without its zoom, it doesn't.
-    const rebuild = (styles: unknown) =>
+    const rebuild = (styles: unknown, clips = false) =>
       applyOperations(s, [
         {
           type: 'component.upsert',
           definitionId: id,
           name: 'Photo card',
           properties: {},
-          nodes: [nodes[0], { ...nodes[1], ...(styles ? { styles } : {}) }]
+          nodes: [
+            { ...nodes[0], ...(clips ? { styles: { base: { overflow: 'clip' } } } : {}) },
+            { ...nodes[1], ...(styles ? { styles } : {}) }
+          ]
         } as never
       ]).state.components[id].tree!.nodes.photo as ImageNode;
     expect(rebuild(photo().styles).zoomFrame).toBe(true);
     expect(rebuild(undefined).zoomFrame).toBeUndefined();
+    // Rebuilt inside a box that clips it, it needs none of its own.
+    expect(rebuild(photo().styles, true).zoomFrame).toBeUndefined();
   });
 
   it('Underline link draws the line in on hover and focus, and fits only a link shown as text', () => {
