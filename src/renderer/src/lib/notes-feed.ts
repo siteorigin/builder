@@ -1,5 +1,6 @@
-import type { LiveNotes } from '@shared/live/notes';
+import type { NotesChangedEvent } from '@shared/live/notes';
 import { api, getState, setState, useStore } from '../store';
+import { noteNotices } from './note-notices';
 
 /**
  * The shown project's pinned notes (#770), kept read for the toolbar's Notes & tasks (lib/notes.ts has what it does with
@@ -19,6 +20,7 @@ let reload: (() => void) | null = null;
 export function followNotes(): () => void {
   let opening: string | null = null;
   let asked = 0;
+  const notices = noteNotices();
   const load = (key: string) => {
     const ask = ++asked;
     void api.notes
@@ -32,22 +34,29 @@ export function followNotes(): () => void {
     if (key === opening) return;
     opening = key;
     asked++;
+    notices.dismiss();
     setState({ notes: null, notesOpen: false, notesFocusRequest: null });
     if (key) load(key);
   };
-  const offChanged = api.on('notes:changed', (notes: LiveNotes) => {
+  const offChanged = api.on('notes:changed', ({ added, ...notes }: NotesChangedEvent) => {
     if (!opening) return;
     // Newer than any list still being read: that answer, when it comes, is not taken over this.
     asked++;
     setState({ notes: { ...notes, opening } });
+    if (added) notices.arrived(notes.notes, added);
   });
-  const offStore = useStore.subscribe((s) => follow(s.snapshot?.workspaceKey ?? null));
+  const offStore = useStore.subscribe((s) => {
+    // Opening Notes shows whatever a notice of new ones was saying.
+    if (s.notesOpen) notices.dismiss();
+    follow(s.snapshot?.workspaceKey ?? null);
+  });
   follow(getState().snapshot?.workspaceKey ?? null);
   const again = () => opening && load(opening);
   reload = again;
   return () => {
     offChanged();
     offStore();
+    notices.dismiss();
     asked++;
     if (reload === again) reload = null;
   };

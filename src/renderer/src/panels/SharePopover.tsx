@@ -34,7 +34,6 @@ import { presenceWhere } from '../lib/remote-view';
 import {
   freshPress,
   JoinAnswers,
-  namesOf,
   OUTCOME_WORDS,
   outcomeOf,
   sendAnswer,
@@ -60,6 +59,7 @@ import {
   hostAiProblem,
   livePill,
   liveRun,
+  namesOf,
   OFFERED_ROLES,
   relayNow,
   remainingMs,

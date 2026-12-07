@@ -285,6 +285,8 @@ try {
     async () => (await tab.locator('#note-list .note-text', { hasText: noteText }).count()) === 1,
     'the note listed in the viewer'
   );
+  // The host, with Notes & tasks closed, is told who left it and what it says (#4038).
+  await win.locator('.toasts .toast', { hasText: `left a note: “${noteText}”` }).waitFor();
   // Counted in the toolbar before the host opens anything: the guest's note was pushed to the editor.
   const notesButton = win.getByRole('button', { name: /^Notes & tasks,/ });
   await eventually(

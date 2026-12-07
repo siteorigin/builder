@@ -138,7 +138,7 @@ import type { Cursor, ElementTarget, Participant, Presence, Spotlight } from './
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
-import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft } from './live/notes';
+import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -4818,7 +4818,7 @@ export interface BuilderApi {
   /** The host undid one of this app's changes in its live session (#2192), named as the host's History names it. */
   on(channel: 'remote:undone', cb: (undone: { joinId: string; label: string }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
-  on(channel: 'notes:changed', cb: (notes: LiveNotes) => void): () => void;
+  on(channel: 'notes:changed', cb: (notes: NotesChangedEvent) => void): () => void;
   /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
   on(channel: 'library:changed', cb: () => void): () => void;
   /** The window's previews no longer show reduced motion though it was on (#3491): a session that could not go on. */

@@ -336,6 +336,19 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await expect.poll(shown).toEqual([]);
   });
 
+  it('does not keep a held notice of guests’ notes once a newer one counts them (#4038)', async () => {
+    const left = (id: number, text: string) =>
+      page.evaluate(`so.setState({ toasts: [{ id: ${id}, text: ${JSON.stringify(text)}, kind: 'info', guestNotes: true }] })`);
+    await left(1001, 'Ann left a note');
+    await notice('Ann left a note').hover();
+    await left(1002, '2 new notes from Ann');
+    await expect.poll(shown).toEqual(['2 new notes from Ann']);
+    // One that merely ran out of time is held while pointed at, as any notice is.
+    await notice('2 new notes').hover();
+    await page.evaluate(`so.setState({ toasts: [] })`);
+    expect(await shown()).toEqual(['2 new notes from Ann']);
+  });
+
   it('is dismissed over a dialog by keyboard and pointer, leaving the dialog open', async () => {
     await say('First');
     await say('Second');

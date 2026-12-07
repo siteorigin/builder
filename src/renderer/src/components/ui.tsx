@@ -3623,10 +3623,12 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   for (const t of [...known.current.values()]) {
     const saved = !t.action && t.kind === 'success' && t.id <= savedRetired;
     const history = !!t.history && t.id <= historyRetired;
-    if (live(t.id) || !(t.kind === 'error' || saved || history)) continue;
+    const notes = !!t.guestNotes && toasts.some((n) => n.guestNotes && n.id > t.id);
+    if (live(t.id) || !(t.kind === 'error' || saved || history || notes)) continue;
     if (focused.current.has(t.id)) {
       if (t.kind === 'error') refocus.current = (n) => n.kind === 'error' && n.text === t.text;
       else if (history) refocus.current = (n) => !!n.history;
+      else if (notes) refocus.current = (n) => !!n.guestNotes;
     }
     forget(t.id);
   }

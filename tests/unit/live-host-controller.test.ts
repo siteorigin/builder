@@ -1046,6 +1046,8 @@ describe('pinned notes (#770)', () => {
     // The editor is shown it, with who left it, on the page whose address the guest's preview showed.
     const [, shown] = await until(() => sent.find(([ch]) => ch === 'notes:changed'), 'the editor told');
     const note = (shown as { notes: Array<Record<string, unknown>> }).notes[0];
+    // Said to be the guest's own addition, so the host is told of it (#4038).
+    expect((shown as { added?: string }).added).toBe(note.id);
     expect(note).toMatchObject({
       text: SENTINEL,
       authorName: 'Ann',
@@ -1114,6 +1116,7 @@ describe('pinned notes (#770)', () => {
     sent.length = 0;
     const edited = await c.editNote(opening, mine.id, ' Typo here ');
     expect(edited).toMatchObject({ ok: true, notes: { notes: [{ ...mine, text: 'Typo here' }, theirs] } });
+    expect(sent.find(([ch]) => ch === 'notes:changed')?.[1]).not.toHaveProperty('added');
     expect(sent.find(([ch]) => ch === 'notes:changed')?.[1]).toMatchObject({
       notes: [{ id: mine.id, text: 'Typo here' }, { id: theirs.id }]
     });

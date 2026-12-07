@@ -466,6 +466,8 @@ export interface Toast {
   history?: true;
   /** About a choice made in the workspace in front of the author: it goes once they leave that workspace (toastHere). */
   here?: true;
+  /** Says a live session's guests left notes (lib/note-notices.ts): a newer one takes its place, even while held. */
+  guestNotes?: true;
   /** A notice can outlive what its action is for, so the action is withdrawn once that has gone: `stops` names the
    *  AI request a Stop AI is for, and `opening` the opening of the project whose content the action goes to; `live`
    *  marks an Update live site (#3068), offered only while the store holds it (lib/publish-changes.ts takes it down). */
