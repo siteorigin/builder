@@ -2386,13 +2386,13 @@ describe('aiEdit metrics', () => {
 });
 
 describe('ai metrics', () => {
-  /** One measurement: main's span from `start` to `end`, the editor's loads of the page for it (each [load, ready, done]). */
+  /** One measurement: main's span from `start` to `end`, and main's loads of the page for it (each [load, ready, done]). */
   const inspect = (req: string, start: number, end: number, loads: Array<[number, number | null, number]>, ok = true): PerfRecord[] => [
     span('ai.inspect', end, end - start, { attrs: { req, width: 1280, revision: 4, ok } }),
     ...loads.flatMap(([load, ready, done], i) => [
-      r('inspect.load', load, { attrs: { req, attempt: i + 1 } }),
-      ...(ready === null ? [] : [r('inspect.ready', ready, { attrs: { req, attempt: i + 1 } })]),
-      r('inspect.done', done, { attrs: { req, attempt: i + 1, images: 10, fonts: 20, frame: 300 } })
+      m('inspect.load', load, { attrs: { req, attempt: i + 1 } }),
+      ...(ready === null ? [] : [m('inspect.ready', ready, { attrs: { req, attempt: i + 1 } })]),
+      m('inspect.done', done, { attrs: { req, attempt: i + 1, images: 10, fonts: 20, frame: 300 } })
     ])
   ];
   /**
@@ -4375,7 +4375,7 @@ describe('previewImages', () => {
   const trace = () =>
     new Trace([
       at('layout', 'start', 100),
-      r('inspect.done', 150, { attrs: { req: 'q1', attempt: 1, images: 40, fonts: 1, frame: 30, pictures: 20, pixels: 20 * 2560 * 1920 } }),
+      m('inspect.done', 150, { attrs: { req: 'q1', attempt: 1, images: 40, fonts: 1, frame: 30, pictures: 20, pixels: 20 * 2560 * 1920 } }),
       at('layout', 'end', 200, 0),
       r('previewImages.checked', 210, { attrs: { scenario: 'previewImages', window: 'layout', digest: 123456, height: 23855 } }),
       at('component', 'start', 300),
@@ -4384,7 +4384,7 @@ describe('previewImages', () => {
       at('component', 'end', 400, 0),
       r('previewImages.checked', 410, { attrs: { scenario: 'previewImages', window: 'component', digest: 654321, height: -1 } }),
       // A measurement outside every window is no window's.
-      r('inspect.done', 450, { attrs: { req: 'q2', attempt: 1, pictures: 20, pixels: 1 } }),
+      m('inspect.done', 450, { attrs: { req: 'q2', attempt: 1, pictures: 20, pixels: 1 } }),
       at('insert', 'start', 500),
       // A live preview measured twice counts once, as its last measurement found it.
       r('livePreview.measured', 501, { attrs: { session: 's1', pictures: 0, pixels: 0 } }),
