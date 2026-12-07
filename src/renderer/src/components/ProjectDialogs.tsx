@@ -1141,8 +1141,14 @@ function problemOf(message: string): Problem {
   if (/^The preview can’t run from a folder/.test(message)) return { about: 'location', text: message };
   // A folder by this name is already there: a new name or another folder answers it.
   if (/already exists and is not empty|^Enter a project name/i.test(message)) return { about: 'name', text: message };
-  // The chosen folder cannot be written to, or is inside the open project: only another folder answers it.
-  if (/does not have permission to write|outside the open project/i.test(message)) return { about: 'location', text: message };
+  // The chosen folder cannot be written to, is inside the open project, or inside what the project starts from (#4562),
+  // or is no folder: only another folder answers it.
+  if (
+    /does not have permission to write|outside the open project|^The project can’t be made inside |is not a folder\. Choose another folder/i.test(
+      message
+    )
+  )
+    return { about: 'location', text: message };
   return { about: 'other', text: message };
 }
 
@@ -1461,6 +1467,8 @@ function NewProjectForm({
   // be written or served, or one inside what it starts from is said before Create is pressed. Only the answer for the
   // name and folder now in the form counts; Create checks it all again.
   const [checked, setChecked] = useState<{ target: string; problem: Problem | null } | null>(null);
+  // Bumped each time a folder is chosen, the same one again included: what is there may have changed meanwhile.
+  const [chosenAgain, setChosenAgain] = useState(0);
   useEffect(() => {
     if (!name.trim() || !parent || progress) return;
     let current = true;
@@ -1476,7 +1484,7 @@ function NewProjectForm({
       current = false;
       clearTimeout(timer);
     };
-  }, [name, parent, source, target, progress]);
+  }, [name, parent, source, target, progress, chosenAgain]);
   const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
@@ -1770,6 +1778,8 @@ function NewProjectForm({
                   if (d) {
                     chosenParent.current = true;
                     setParent(d);
+                    setChecked(null);
+                    setChosenAgain((n) => n + 1);
                     if (problem && problem.about !== 'other') setProblem(null);
                   }
                 }}

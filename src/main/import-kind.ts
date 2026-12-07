@@ -166,7 +166,7 @@ export async function staticSiteIndex(path: string): Promise<string | null> {
   }
   if (!indexes.length || markdown) return null;
   if ([...names].some((n) => GENERATOR_SOURCE.test(n))) return null;
-  if ((names.has('config.toml') || names.has('config.yaml') || names.has('config.yml')) && names.has('content')) return null;
+  if (['config.toml', 'config.yaml', 'config.yml', 'config.json'].some((n) => names.has(n)) && names.has('content')) return null;
   // `index.html` first when there are several, as a web server takes it.
   const index = indexes.find((n) => n === 'index.html') ?? indexes.sort()[0];
   const head = await readHead(join(path, index), 4096).catch(() => null);

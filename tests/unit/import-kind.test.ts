@@ -116,6 +116,23 @@ describe('identifyImport (#3695)', () => {
     writeFileSync(at('jekyll', '_config.yml'), 'title: Blog\n');
     writeFileSync(at('jekyll', '_posts', '2020-01-01-hello.md'), '# Hello');
     expect(await identifyImport(at('jekyll'))).toEqual({ kind: 'markdown' });
+    // Each sign apart: a home page written as a template (front matter) alone, a generator's settings alone, Markdown
+    // posts at the top alone, and Hugo's older settings name, in JSON, beside its content folder.
+    mkdirSync(at('front-matter'));
+    writeFileSync(at('front-matter', 'index.html'), '\uFEFF+++\ntitle = "Home"\n+++\n<p>Hi</p>');
+    expect(await identifyImport(at('front-matter'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('eleventy'));
+    writeFileSync(at('eleventy', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('eleventy', 'eleventy.config.js'), 'export default {};');
+    expect(await identifyImport(at('eleventy'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('posts-beside'));
+    writeFileSync(at('posts-beside', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('posts-beside', 'hello.md'), '# Hello');
+    expect(await identifyImport(at('posts-beside'))).toEqual({ kind: 'markdown' });
+    mkdirSync(at('hugo-json', 'content', 'posts'), { recursive: true });
+    writeFileSync(at('hugo-json', 'index.html'), '<html><body>Hi</body></html>');
+    writeFileSync(at('hugo-json', 'config.json'), '{"title":"Blog"}');
+    expect(await identifyImport(at('hugo-json'))).toEqual({ kind: 'markdown' });
     // Pages without an index page at the top are no site's home: read as before.
     mkdirSync(at('no-index'));
     writeFileSync(at('no-index', 'about.html'), '<html><body>About</body></html>');

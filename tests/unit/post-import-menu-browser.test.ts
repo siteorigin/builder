@@ -483,13 +483,18 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
     it('stays after a website’s import, saying which of its own files came into Assets, which couldn’t, and what was left out (#4562)', async () => {
       const left = ['1 script (js/app.js): pages are imported without their scripts.'];
-      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left }), {
+      const siteFiles = { stylesheets: ['css/site.css', 'css/print.css'], fonts: 1, pictures: 2 };
+      await mount(withBread(), preview(false, { kind: 'static-site', source: 'bakery', skipped: left, siteFiles }), {
         ok: true,
         imported: 0,
         importedPages: 1,
         pages: brought().pages,
         siteFiles: { added: ['Website stylesheets', 'band'], failed: [{ file: 'fonts/broken.woff2', reason: 'it is not a font file.' }] }
       });
+      // The review says what its own files come as before anything is imported.
+      expect((await page.getByTestId('post-import-site-kept').innerText()).replace(/\s+/g, ' ')).toBe(
+        '2 stylesheets (css/site.css, css/print.css), together in “Website stylesheets.zip”. The pages take the theme’s design, so they aren’t applied. The 1 font and 2 pictures they use, each on its own.'
+      );
       await importing();
       const files = page.getByTestId('post-import-site-files');
       await files.waitFor();

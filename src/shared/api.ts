@@ -2468,6 +2468,12 @@ export interface PostImportPreview {
   /** What is not imported at all. */
   skipped: string[];
   /**
+   * A plain website's own files (#4562), added to Assets with its pages: its stylesheets (by their paths in the
+   * folder), kept together in one ZIP file, since the pages take the theme's design; and how many fonts and pictures
+   * they use come on their own.
+   */
+  siteFiles?: { stylesheets: string[]; fonts: number; pictures: number };
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;

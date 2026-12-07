@@ -10,7 +10,7 @@ import { app, dialog, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WebsiteStart, WordPressStart } from '@shared/api';
 import type {
@@ -598,7 +598,8 @@ async function insideSource(dir: string, source: string): Promise<string | null>
   // macOS and Windows tell no case apart in a folder's name.
   const fold = (p: string) => (process.platform === 'linux' ? p : p.toLowerCase());
   const rel = relative(fold(from), fold(to));
-  if (rel.startsWith('..') || isAbsolute(rel)) return null;
+  // Outside: up from it (`..`, never a folder in it named `..foo`), or on another drive.
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return `The project can’t be made inside ${basename(from)}, the folder it starts from: that folder is only read, never changed. Choose another folder.`;
 }
 
@@ -927,8 +928,15 @@ export class ProjectLifecycle {
     if (unservable) return { about: 'location', message: unservable };
     const inside = source ? await insideSource(dir, source) : null;
     if (inside) return { about: 'location', message: inside };
-    const parent = await fs.stat(parentDir).catch(() => null);
-    if (!parent?.isDirectory()) return { about: 'location', message: `${parentDir} is no longer there. Choose another folder.` };
+    // A folder not made yet (the projects folder before the first project) is made by Create in the nearest folder up
+    // that is there: that one must be a folder this app may write to.
+    let there = parentDir;
+    let parent = await fs.stat(there).catch(() => null);
+    while (!parent && dirname(there) !== there) {
+      there = dirname(there);
+      parent = await fs.stat(there).catch(() => null);
+    }
+    if (!parent?.isDirectory()) return { about: 'location', message: `${there} is not a folder. Choose another folder.` };
     if (await occupied(dir).catch(() => false))
       return {
         about: 'name',
@@ -936,7 +944,7 @@ export class ProjectLifecycle {
           ? `“${trimmed}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
           : `${dir} already exists and is not empty. Choose another name or folder.`
       };
-    const writable = await fs.access(parentDir, fsConstants.W_OK).then(
+    const writable = await fs.access(there, fsConstants.W_OK).then(
       () => true,
       () => false
     );
@@ -1032,6 +1040,9 @@ export class ProjectLifecycle {
       if (signal.aborted) throw new Error('Canceled');
       progress({ step: 'files', message: 'Preparing project files…' });
       const filing = perf.span('create.files');
+      // Where it is going is looked at again just before anything is written: a link may lead elsewhere by now.
+      const intoSource = opts.source ? await insideSource(dir, opts.source) : null;
+      if (intoSource) throw new FolderTakenError(intoSource);
       await fs.mkdir(dirname(dir), { recursive: true });
       try {
         await fs.mkdir(dir);

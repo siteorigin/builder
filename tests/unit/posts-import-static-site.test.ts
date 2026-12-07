@@ -5,7 +5,7 @@
  * as one batch the engine accepts. Nothing in the folder changes, and what can't come is said.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
@@ -22,6 +22,8 @@ const scratch = mkdtempSync(join(tmpdir(), 'static-site-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+/** Whether the temporary folder's volume ignores case in file names, as macOS's usually does. */
+const caseless = existsSync(tmpdir().toUpperCase());
 
 function write(root: string, rel: string, data: string | Buffer) {
   mkdirSync(join(root, rel, '..'), { recursive: true });
@@ -135,7 +137,8 @@ describe('reading a plain static website (#4562)', () => {
     expect(source.siteFiles!.stylesheets[0]).toMatchObject({ path: join(root, 'css', 'site.css'), stamp: expect.any(String) });
     const skipped = source.skipped.join('\n');
     expect(skipped).toContain('moved.html: it only sends visitors on to about.html, so it is not a page of its own.');
-    expect(skipped).toContain('2 stylesheets (css/site.css, css/print.css): the imported pages take the theme’s design');
+    // Kept in Assets, which the review says apart: never among what isn't imported.
+    expect(skipped).not.toContain('css/site.css');
     expect(skipped).toContain('1 stylesheet a page links that isn’t in the folder (css/gone.css).');
     expect(skipped).toContain('images/missing-bg.png');
     expect(skipped).toContain('1 script (js/app.js)');
@@ -173,11 +176,77 @@ describe('reading a plain static website (#4562)', () => {
     const latin = Buffer.concat([Buffer.from('<meta charset="iso-8859-1"><p>Caf'), Buffer.from([0xe9]), Buffer.from('</p>')]);
     expect(decodePage(latin)).toEqual({ text: expect.stringContaining('<p>Café</p>'), notUtf8: false });
     expect(decodePage(Buffer.concat([Buffer.from('<p>Caf'), Buffer.from([0xe9]), Buffer.from('</p>')])).notUtf8).toBe(true);
-    // Its title from its <title>, its text from its <main>; a comment hides what it holds.
+    // Its title from its <title>, its text from its <main>; a comment hides what it holds, and so does a script's or a
+    // template's text.
     expect(pageParts('<title>A &amp; B</title><!-- <main>no</main> --><main><p>Yes</p></main>')).toMatchObject({
       title: 'A & B',
       body: '<p>Yes</p>'
     });
+    expect(
+      pageParts(
+        '<head><script>const x = "<main>Loading</main>";</script></head><body><template><main>T</main></template><main><p>Real</p></main></body>'
+      ).body
+    ).toBe('<p>Real</p>');
+    // In a folder too, `index.html` is its page before `index.htm`.
+    const nested = mkdtempSync(join(scratch, 'nested-'));
+    write(nested, 'index.html', '<p>Home</p>');
+    write(nested, 'team/index.htm', '<p>Old</p>');
+    write(nested, 'team/index.html', '<p>New</p>');
+    const both = await readStaticSite(nested, {});
+    expect(both.pages!.map((p) => p.from)).toEqual(['index.html', 'team/index.html']);
+    expect(both.skipped).toContain('team/index.htm: the folder’s own page is team/index.html.');
+  });
+
+  it.skipIf(caseless)('takes one page of two whose names differ only in capitals', async () => {
+    const root = mkdtempSync(join(scratch, 'caps-'));
+    write(root, 'index.html', '<p>Home</p>');
+    write(root, 'News.html', '<p>One</p>');
+    write(root, 'news.html', '<p>Two</p>');
+    const source = await readStaticSite(root, {});
+    expect(source.pages!.map((p) => p.from)).toEqual(['index.html', 'News.html']);
+    expect(source.skipped).toContain('news.html: its name differs from News.html only in capitals.');
+  });
+
+  it('reads a link of a query alone as one to its own page, and addresses from the folder its base address names', async () => {
+    const root = mkdtempSync(join(scratch, 'base-'));
+    write(root, 'index.html', '<p>Home</p>');
+    write(root, 'about.html', '<p>Print <a href="?print=1">this page</a>.</p>');
+    write(
+      root,
+      'team/index.html',
+      '<html><head><base href="/"></head><body><p>See <a href="about.html">about</a>.</p><img src="images/logo.jpg" alt=""></body></html>'
+    );
+    write(root, 'images/logo.jpg', JPEG);
+    const source = await readStaticSite(root, {});
+    const [, about, team] = source.pages!;
+    expect(linksOf(about.body)).toEqual([['this page', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(linksOf(team.body)).toEqual([['about', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(source.media.find((m) => m.ref === 'images/logo.jpg')).toMatchObject({ path: join(root, 'images', 'logo.jpg') });
+  });
+
+  it('says a stylesheet too large to keep is too large, and counts only new pages toward the most an import brings', async () => {
+    const root = mkdtempSync(join(scratch, 'limits-'));
+    write(root, 'index.html', '<link rel="stylesheet" href="big.css"><p>Home</p>');
+    write(root, 'big.css', `body{}${' '.repeat(1024 * 1024 + 10)}`);
+    for (let i = 1; i <= 200; i++) write(root, `p${String(i).padStart(3, '0')}.html`, `<p>Page ${i}</p>`);
+    const source = await readStaticSite(root, {});
+    const skipped = source.skipped.join('\n');
+    expect(skipped).toContain('1 file the stylesheets use that is larger than the import takes (big.css: 1.0 MB)');
+    expect(skipped).not.toMatch(/big\.css.*isn’t in the folder|no page shows or links to \(.*big\.css/);
+    // 201 pages: the last waits for another import, which brings it once the first 200 are in the project.
+    expect(source.pages).toHaveLength(200);
+    expect(skipped).toContain(
+      '1 more page: an import brings at most 200 new ones. Import the same folder again afterwards to bring the rest.'
+    );
+    const siteKey = source.siteKey!;
+    const here = Object.fromEntries(
+      source.pages!.map((p) => {
+        const id = importedPageId(siteKey, p.postId!);
+        return [id, { id, route: `/${p.slug}/` }];
+      })
+    );
+    const next = await readStaticSite(root, here);
+    expect(next.pages).toHaveLength(201);
   });
 });
 
@@ -231,7 +300,31 @@ describe('planning a plain static website into a project (#4562)', () => {
     // The review says where it comes from and what it left out.
     const preview = postImportPreview('p1', plan);
     expect(preview.kind).toBe('static-site');
-    expect(preview.skipped.join('\n')).toContain('stylesheets');
+    expect(preview.siteFiles).toEqual({ stylesheets: ['css/site.css', 'css/print.css'], fonts: 1, pictures: 1 });
+  });
+
+  it('keeps a folder’s own page at the folder’s address before a page file of the same name, and spells it as routes are', async () => {
+    const root = mkdtempSync(join(scratch, 'clash-'));
+    write(root, 'index.html', '<html><body><p>Home</p></body></html>');
+    write(root, 'about.html', '<html><head><title>About file</title></head><body><p>File</p></body></html>');
+    write(root, 'about/index.html', '<html><head><title>About folder</title></head><body><p>Folder</p></body></html>');
+    write(root, 'Contact.html', '<html><head><title>Contact</title></head><body><p>Write</p></body></html>');
+    const state = createStarterState('blank', 'Riverside Bakery', false);
+    const plan = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    const at = new Map(plan.pages.map((p) => [p.from, [p.route, p.redirectFrom ?? null]]));
+    // `/about/` was the folder's page's: it stays there, and the file's own old address still leads to the file's page.
+    expect(at.get('about/index.html')).toEqual(['/about/', null]);
+    expect(at.get('about.html')).toEqual(['/about-2/', '/about.html']);
+    // A file named with a capital is the page at its address as routes spell it, its old address kept as it was.
+    expect(at.get('Contact.html')).toEqual(['/contact/', '/Contact.html']);
+    // An old address with letters beyond ASCII and a space is kept as a browser asks for it, unescaped.
+    write(root, 'Café Menu.html', '<html><body><p>Menu</p></body></html>');
+    const again = planPostImport(state, await readStaticSite(root, {}), '2026-12-07');
+    expect(again.pages.find((p) => p.from === 'Café Menu.html')).toMatchObject({
+      oldPath: '/Café Menu.html',
+      redirectFrom: '/Café Menu.html'
+    });
+    commit(state, again);
   });
 
   it('brings the same pages again as the same pages, wherever they have moved', async () => {

@@ -719,6 +719,13 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     });
     // Opened by Open project…, it is no project, as before.
     expect((await c.open(dir)).website).toBeUndefined();
+    // A home page with no title suggests no name.
+    const untitled = tmp('so-site-');
+    writeFileSync(join(untitled, 'index.html'), '<html><body><p>Hi</p></body></html>');
+    expect(await c.open(untitled, { dropped: true })).toEqual({
+      ok: false,
+      website: { path: untitled, folder: basename(untitled), siteName: null }
+    });
     // A website SiteOrigin Builder exported is said to be one: its project is opened instead.
     mkdirSync(join(dir, '_app'));
     expect(await c.open(dir, { dropped: true })).toEqual({ ok: false, message: WEBSITE_FOLDER });

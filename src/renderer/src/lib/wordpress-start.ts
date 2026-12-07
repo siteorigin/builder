@@ -58,6 +58,13 @@ async function read(start: Start): Promise<void> {
   // A backup protected by a password (#3709): Import asks for it, as it would for one chosen there, and its review
   // opens from there. With something else on screen, it is let go of and read again once the editor is free.
   if (!r.ok && r.password) {
+    // A website's folder never asks for one: what is there now is something else, and is let go of.
+    if (start.kind === 'static-site') {
+      void api.project.forgetBackupPassword(r.password.id);
+      if (mine)
+        toast('The project was made, but its website folder has changed since it was chosen. Import it from Pages’ options.', 'error');
+      return;
+    }
     if (mine && free(start.opening) && openImport(WORDPRESS_START_TARGET, start.opening, null, r.password)) return;
     void api.project.forgetBackupPassword(r.password.id);
     if (mine && !getState().snapshot?.readOnly) setState({ wordpressImport: again(start) });

@@ -46,6 +46,7 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
+      if (path === 'dialogs.chooseFolder') return Promise.resolve(window.__folder ?? null);
       if (path === 'projects.checkCreateDestination') {
         window.__checks.push(args);
         return Promise.resolve(window.__destination ?? null);
@@ -206,10 +207,14 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     expect(await page.evaluate(`window.__checks.at(-1).slice(0, 2)`)).toEqual(['Riverside', '/Users/test/Sites']);
     // Focus stays where the author is typing.
     expect(await page.evaluate(`document.activeElement.id`)).toBe('new-project-name');
-    await page.evaluate(`window.__destination = null`);
-    await page.locator('#new-project-name').fill('Riverside Bakery');
+    // Emptied meanwhile, and the same folder chosen again: checked afresh.
+    await page.evaluate(`window.__destination = null; window.__folder = '/Users/test/Sites'`);
+    await page.getByRole('button', { name: 'Choose…' }).click();
     await expect.poll(() => page.locator('#new-project-error').count()).toBe(0);
     expect(await create.isDisabled()).toBe(false);
+    await page.locator('#new-project-name').fill('Riverside Bakery');
+    await expect.poll(() => page.evaluate(`window.__checks.at(-1)[0]`)).toBe('Riverside Bakery');
+    expect(await page.locator('#new-project-error').count()).toBe(0);
     // A folder that can't take it is said as the folder's problem, and Create waits for another.
     const denied =
       'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';

@@ -336,10 +336,18 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
       .poll(() => so('modal'))
       .toEqual({ kind: 'post-import', opening: '/sites/riverside#3', target: { collectionId: null, pages: true }, preview: 'review-2' });
     expect(await so('pending')).toBeNull();
+    // A folder swapped for a backup asking for its password: let go of, never handed to Import.
+    await so('set', { modal: null, wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#5', kind: 'static-site' } });
+    await so('openSnapshot', '/sites/riverside#5');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(3);
+    await answer('reviewContentImport', { ok: false, password: { id: 'pw-1', name: 'backup.zip', wrong: false } });
+    await expect.poll(() => calls('forgetBackupPassword')).toEqual([['forgetBackupPassword', 'pw-1']]);
+    expect(await so('modal')).toBeNull();
+    expect(await so('pending')).toBeNull();
     // One that can't be read says so as a website folder's.
     await so('set', { modal: null, wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#4', kind: 'static-site' } });
     await so('openSnapshot', '/sites/riverside#4');
-    await expect.poll(() => calls('reviewContentImport')).toHaveLength(3);
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(4);
     await answer('reviewContentImport', { ok: false, message: 'It has no web pages.' });
     await expect
       .poll(() => page.getByText('The project was made, but its website folder couldn’t be read. It has no web pages.').count())

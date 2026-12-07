@@ -30,6 +30,7 @@ import {
   MAX_STYLESHEET_BYTES,
   WEBSITE_STYLESHEETS,
   importedFolderId,
+  importedPageId,
   overLimit,
   type ParsedSource,
   type ReportProgress,
@@ -61,6 +62,9 @@ function named(files: readonly string[]): string {
   const shown = files.slice(0, NAMED).join(', ');
   return files.length > NAMED ? `${shown} and ${(files.length - NAMED).toLocaleString('en')} more` : shown;
 }
+
+/** A megabyte, as file sizes are said. */
+const MB = 1024 * 1024;
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 
@@ -114,8 +118,9 @@ function inside(html: string, tag: string, last = false): string | null {
 
 /** What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. */
 export function pageParts(html: string): { title: string; description: string; body: string; refresh: string | null } {
-  // Comments hide what they hold: never a title, a text or a link.
-  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '');
+  // Comments hide what they hold, and so do scripts, styles, templates and what shows only without scripts: never a
+  // title, a text or a link (a script's string holding `<main>` is none of the page's).
+  const text = html.replace(/<!--[^]*?(?:-->|$)/g, '').replace(/<(script|style|template|noscript)\b[^>]*>[^]*?<\/\1\s*>/gi, '');
   const head = inside(text, 'head') ?? '';
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
@@ -132,18 +137,20 @@ export function pageParts(html: string): { title: string; description: string; b
   // which the site's menus are made of instead.
   const main = inside(text, 'main');
   const body =
-    main ??
-    (inside(text, 'body', true) ?? text.replace(/<head\b[^>]*>[^]*?<\/head\s*>/i, ''))
-      .replace(/<nav\b[^>]*>[^]*?<\/nav\s*>/gi, '')
-      .replace(/<(?:script|style|template|noscript)\b[^>]*>[^]*?<\/(?:script|style|template|noscript)\s*>/gi, '');
+    main ?? (inside(text, 'body', true) ?? text.replace(/<head\b[^>]*>[^]*?<\/head\s*>/i, '')).replace(/<nav\b[^>]*>[^]*?<\/nav\s*>/gi, '');
   return { title, description: description.slice(0, 1000), body, refresh };
 }
 
-/** The local files a page names in its markup beside its text: its stylesheets and its scripts, as written. */
-function pageFiles(html: string): { stylesheets: string[]; scripts: string[] } {
+/**
+ * The local files a page names in its markup beside its text: its stylesheets and its scripts, as written; and the
+ * address it reads every other one from (`<base href>`), when it sets one.
+ */
+function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
   const text = html.replace(/<!--[^]*?(?:-->|$)/g, '');
   const stylesheets: string[] = [];
   const scripts: string[] = [];
+  const baseTag = /<base\b[^>]*>/i.exec(text);
+  const base = baseTag ? (attributes(baseTag[0]).href?.trim() ?? null) || null : null;
   for (const m of text.matchAll(/<link\b[^>]*>/gi)) {
     const a = attributes(m[0]);
     if ((a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href) stylesheets.push(a.href.trim());
@@ -152,7 +159,7 @@ function pageFiles(html: string): { stylesheets: string[]; scripts: string[] } {
     const src = attributes(m[0]).src?.trim();
     if (src) scripts.push(src);
   }
-  return { stylesheets, scripts };
+  return { stylesheets, scripts, base };
 }
 
 /**
@@ -254,18 +261,23 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
   const skipped: string[] = [];
   const found = await walk(root, skipped, progress);
   if (found.links) skipped.push(`${plural(found.links, 'link', 'links')} to files or folders elsewhere: links are not followed.`);
-  // The home page first (`index.html` before `index.htm`), then every other page, a folder's own page before the pages in it.
-  const order = (f: Found) => [f.dir.length === 0 && INDEX.test(f.name) ? 0 : 1, f.rel.toLowerCase()] as const;
-  const indexFirst = (a: Found, b: Found) => (a.name.toLowerCase() === 'index.html' ? -1 : b.name.toLowerCase() === 'index.html' ? 1 : 0);
+  // The home page first, then every other page, a folder's own page before the pages in it, and in each folder
+  // `index.html` before `index.htm`, as a web server takes them.
+  const order = (f: Found) =>
+    [f.dir.length === 0 && INDEX.test(f.name) ? 0 : 1, f.rel.toLowerCase().replace(/(^|\/)index\.htm$/, '$1index.htm\uffff')] as const;
   found.pages.sort((a, b) => {
     const [x, y] = [order(a), order(b)];
-    return x[0] - y[0] || (x[0] === 0 ? indexFirst(a, b) : 0) || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
+    return x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0);
   });
   // Only one page for each address: `index.htm` beside `index.html` is the same folder's, and the second is left out.
   const byFile = new Map<string, string>();
   const byFolder = new Map<string, string>();
   const byStem = new Map<string, string>();
   const chosen: Array<Found & { key: string }> = [];
+  const siteKey = `folder:${importedFolderId(realRoot)}`;
+  // The pages an import already brought, which the import's limit leaves out: those still to come do come, later.
+  let fresh = 0;
+  let over = 0;
   for (const f of found.pages) {
     const lower = f.rel.toLowerCase();
     const folder = f.dir.join('/').toLowerCase();
@@ -273,10 +285,17 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       skipped.push(`${f.rel}: the folder’s own page is ${chosen.find((c) => c.key === byFolder.get(folder))!.rel}.`);
       continue;
     }
-    if (chosen.length >= MAX_IMPORT_PAGES) {
-      skipped.push(overLimit(found.pages.length - found.pages.indexOf(f), ['page', 'pages'], MAX_IMPORT_PAGES, null));
-      break;
+    // A website's addresses tell no capitals apart, nor do the computers most sites are made on.
+    if (byFile.has(lower)) {
+      skipped.push(`${f.rel}: its name differs from ${chosen.find((c) => c.key === byFile.get(lower))!.rel} only in capitals.`);
+      continue;
     }
+    const here = Object.hasOwn(pages, importedPageId(siteKey, lower));
+    if (!here && fresh >= MAX_IMPORT_PAGES) {
+      over++;
+      continue;
+    }
+    if (!here) fresh++;
     const key = `html:${lower}`;
     chosen.push({ ...f, key });
     byFile.set(lower, key);
@@ -286,6 +305,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       if (!byStem.has(stem)) byStem.set(stem, key);
     }
   }
+  if (over) skipped.push(overLimit(over, ['page', 'pages'], MAX_IMPORT_PAGES, 'folder'));
   if (!chosen.length) throw new Error(`${label} has no web pages (.html files) in it. Choose the folder that holds the site’s index.html.`);
   const homeKey = byFolder.get('');
 
@@ -334,15 +354,26 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       );
     const parts = pageParts(text);
     const files = pageFiles(text);
+    // Where its addresses are read from: its own folder, or the one its `<base href>` names in the site.
+    let dir = f.dir;
+    if (files.base !== null) {
+      const b = isLocal(files.base) ? splitHref(files.base).path : '';
+      const to = b ? within(f.dir, b) : null;
+      if (to) dir = b.endsWith('/') ? to : to.slice(0, -1);
+      else
+        notes.push(
+          'It reads its addresses from another site’s (its base address), which the import doesn’t follow: check its links and pictures.'
+        );
+    }
     for (const s of files.stylesheets)
       if (isLocal(s)) {
         const at = splitHref(s).path;
-        const segs = segmentsWithin(f.dir, at);
+        const segs = segmentsWithin(dir, at);
         const rel = segs ? segs.join('/') : at;
         if (!stylesheetRefsOf.has(rel)) stylesheetRefsOf.set(rel, new Set());
         stylesheetRefsOf.get(rel)!.add(f.rel);
       }
-    for (const s of files.scripts) if (isLocal(s)) scripts.add(segmentsWithin(f.dir, splitHref(s).path)?.join('/') ?? s);
+    for (const s of files.scripts) if (isLocal(s)) scripts.add(segmentsWithin(dir, splitHref(s).path)?.join('/') ?? s);
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
@@ -361,10 +392,11 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
         return kept?.type === 'collection' || kept?.type === 'entry' || kept?.type === 'document' ? null : kept;
       }
       const { path, query, section } = splitHref(t);
-      const page = pageAt(f.dir, path);
+      // Only a query (`?print=1`): this very page.
+      const page = path ? pageAt(dir, path) : f.key;
       if (page) return importedPageLink(page, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
-      const segs = within(f.dir, path);
+      const segs = within(dir, path);
       if (segs?.length && linkedFileFormat(path))
         return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
       // One of the project's own pages, at that address (an import into a project that has it).
@@ -379,7 +411,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
     let body: RichText;
     let unread = false;
     try {
-      body = htmlToRichText(parts.body, { image: (img) => media.key(img.src, f.dir), link }, report);
+      body = htmlToRichText(parts.body, { image: (img) => media.key(img.src, dir), link }, report);
     } catch (e) {
       body = [];
       unread = true;
@@ -402,9 +434,10 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
       (heading ? htmlToPlain(heading, { autop: false }) : '') ||
       (home ? label : slug.replace(/[-_]+/g, ' ').trim()) ||
       'Untitled page';
-    // Where it was on the old site, as a browser asked for it: a folder's own page at the folder's address.
+    // Where it was on the old site, spelled as an old address is kept (its letters as they are, never escaped): a
+    // folder's own page at the folder's address.
     const at = INDEX.test(f.name) ? f.dir : [...f.dir, f.name];
-    const oldPath = `/${at.map(encodeURIComponent).join('/')}${INDEX.test(f.name) && f.dir.length ? '/' : ''}`;
+    const oldPath = `/${at.join('/')}${INDEX.test(f.name) && f.dir.length ? '/' : ''}`;
     out.push({
       key: f.key,
       postId: f.rel.toLowerCase(),
@@ -435,9 +468,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
   // What no page shows or links to, and no stylesheet uses, stays in the folder: named, so nothing is lost unseen.
   const used = new Set<string>([
     ...media.items.flatMap((m) => (m.path ? [posix.normalize(relativeTo(root, m.path))] : [])),
-    ...siteFiles.stylesheets.map((s) => s.rel),
-    ...siteFiles.fonts.map((s) => s.rel),
-    ...siteFiles.pictures.map((s) => s.rel),
+    ...siteFiles.used,
     ...scripts
   ]);
   const unused = found.others.filter((o) => !used.has(o));
@@ -449,7 +480,7 @@ export async function readStaticSite(root: string, pages: RichPages, progress?: 
     kind: 'static-site',
     label,
     pictures: lookup.origin,
-    siteKey: `folder:${importedFolderId(realRoot)}`,
+    siteKey,
     posts: [],
     pages: out,
     media: media.items,
@@ -466,35 +497,45 @@ const relativeTo = (root: string, path: string) => posix.join(...path.slice(root
 /**
  * The site's own stylesheets its pages link (`linkedBy`: each by its path from the top, and the pages linking it), and
  * those they import, kept for Assets as the review found each; and the fonts and pictures they use, brought on their
- * own. One missing, or too large, is named in `skipped`.
+ * own. One missing, too large, or past the most kept is named in `skipped`. `used`: every file they name, kept or not.
  */
 async function readSiteFiles(
   lookup: PictureLookup,
   realRoot: string,
   linkedBy: Map<string, Set<string>>,
   skipped: string[]
-): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[] }> {
+): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string> }> {
   const stylesheets: SiteFile[] = [];
   const fonts: SiteFile[] = [];
   const pictures: SiteFile[] = [];
   const missing: string[] = [];
   const missingUses: string[] = [];
+  const tooLarge: string[] = [];
+  const past: string[] = [];
+  const used = new Set<string>();
   const seen = new Set<string>();
   const queue = [...linkedBy.keys()];
-  const find = async (rel: string, max: number): Promise<SiteFile | null> => {
+  /** The file at `rel`, as found; else null, its name kept with why. */
+  const find = async (rel: string, max: number, gone: string[]): Promise<SiteFile | null> => {
     const segs = segmentsWithin([], rel);
     const at = segs && (await lookup.find(segs, max));
-    return at ? { rel: segs.join('/'), path: at.path, ...(at.stamp ? { stamp: at.stamp } : {}) } : null;
+    if (at) return { rel: segs.join('/'), path: at.path, ...(at.stamp ? { stamp: at.stamp } : {}) };
+    const size = segs ? await lookup.oversize?.(segs, max) : null;
+    if (size) tooLarge.push(`${rel}: ${(size / MB).toFixed(1)} MB`);
+    else gone.push(rel);
+    return null;
   };
-  while (queue.length && stylesheets.length < MAX_SITE_FILES) {
+  while (queue.length) {
     const rel = queue.shift()!;
     if (seen.has(rel.toLowerCase())) continue;
     seen.add(rel.toLowerCase());
-    const file = await find(rel, MAX_STYLESHEET_BYTES);
-    if (!file) {
-      missing.push(rel);
+    used.add(rel);
+    if (stylesheets.length >= MAX_SITE_FILES) {
+      past.push(rel);
       continue;
     }
+    const file = await find(rel, MAX_STYLESHEET_BYTES, missing);
+    if (!file) continue;
     stylesheets.push(file);
     let css: string;
     try {
@@ -517,24 +558,31 @@ async function readSiteFiles(
       const segs = segmentsWithin(dir, path);
       const into = font ? fonts : pictures;
       const key = segs?.join('/');
-      if (!key || into.some((x) => x.rel === key)) continue;
-      if (into.length >= MAX_SITE_FILES) continue;
-      const got = await find(key, MAX_PICTURE_BYTES);
+      if (!key || used.has(key)) continue;
+      used.add(key);
+      if (into.length >= MAX_SITE_FILES) {
+        past.push(key);
+        continue;
+      }
+      const got = await find(key, MAX_PICTURE_BYTES, missingUses);
       if (got) into.push(got);
-      else missingUses.push(key);
     }
   }
-  if (stylesheets.length)
-    skipped.push(
-      `${plural(stylesheets.length, 'stylesheet', 'stylesheets')} (${named(stylesheets.map((s) => s.rel))}): the imported pages take the theme’s design, so ${stylesheets.length === 1 ? 'it isn’t' : 'they aren’t'} applied. ${stylesheets.length === 1 ? 'It is' : 'They are'} kept in Assets, in ${WEBSITE_STYLESHEETS}${fonts.length || pictures.length ? `, and the ${[fonts.length ? 'fonts' : '', pictures.length ? 'pictures' : ''].filter(Boolean).join(' and ')} ${stylesheets.length === 1 ? 'it uses' : 'they use'} are added to Assets` : ''}.`
-    );
   if (missing.length)
     skipped.push(
       `${plural(missing.length, 'stylesheet', 'stylesheets')} a page links that ${missing.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missing)}).`
     );
   if (missingUses.length)
     skipped.push(
-      `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in the folder, or ${missingUses.length === 1 ? 'is' : 'are'} too large (${named(missingUses)}).`
+      `${plural(missingUses.length, 'font or picture', 'fonts and pictures')} a stylesheet uses that ${missingUses.length === 1 ? 'isn’t' : 'aren’t'} in the folder (${named(missingUses)}).`
     );
-  return { stylesheets, fonts, pictures };
+  if (tooLarge.length)
+    skipped.push(
+      `${plural(tooLarge.length, 'file', 'files')} the stylesheets use that ${tooLarge.length === 1 ? 'is' : 'are'} larger than the import takes (${named(tooLarge)}): a stylesheet can be at most ${MAX_STYLESHEET_BYTES / MB} MB, and a font or picture ${MAX_PICTURE_BYTES / MB} MB.`
+    );
+  if (past.length)
+    skipped.push(
+      `${plural(past.length, 'more stylesheet, font or picture', 'more stylesheets, fonts and pictures')} (${named(past)}): an import keeps at most ${MAX_SITE_FILES} of each.`
+    );
+  return { stylesheets, fonts, pictures, used };
 }

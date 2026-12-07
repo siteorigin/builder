@@ -173,7 +173,25 @@ describe('importing a plain website’s folder through the controller (#4562)', 
       about: 'name',
       message: `${join(parent, 'riverside')} already exists and is not empty. Choose another name or folder.`
     });
-    expect(await c.checkCreateDestination('Riverside', join(parent, 'gone'))).toMatchObject({ about: 'location' });
+    // A folder not made yet is made by Create where the nearest folder up is: as the projects folder is, the first time.
+    expect(await c.checkCreateDestination('Riverside Bakery', join(parent, 'not', 'made', 'yet'))).toBeNull();
+    // A file where the folder would be is no folder.
+    write(parent, 'notes.txt', 'hi');
+    expect(await c.checkCreateDestination('Riverside Bakery', join(parent, 'notes.txt', 'sub'))).toMatchObject({ about: 'location' });
+    // Inside the source, however its folder is named (`..foo` is a folder in it), and the source itself.
+    expect(await c.checkCreateDestination('Riverside', join(site, '..foo'), site)).toMatchObject({ about: 'location' });
+    expect(await c.checkCreateDestination('css', site, site)).toMatchObject({ about: 'location' });
+    // Beside it, never inside it: a folder whose name begins with the source's is another folder.
+    expect(await c.checkCreateDestination('Riverside', `${site}-copy`, site)).toBeNull();
     expect(await c.checkCreateDestination('', parent)).toBeNull();
+  });
+
+  it('refuses to make a project inside the folder it starts from, writing nothing there', async () => {
+    const site = await bakery();
+    const before = snapshot(site);
+    const { c } = await open();
+    const r = await c.create({ name: 'Riverside', parentDir: join(site, '..foo'), starter: 'blank', sampleImages: false, source: site });
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/^The project can’t be made inside /) });
+    expect(snapshot(site)).toEqual(before);
   });
 });

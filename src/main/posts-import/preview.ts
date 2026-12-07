@@ -185,6 +185,16 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     // The new pages' the same way, the old front page brought into Home among them (#2775).
     pageSearchSettings: plan.pages.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
+    // A website's own files, which come into Assets with its pages (#4562).
+    ...(plan.siteFiles
+      ? {
+          siteFiles: {
+            stylesheets: plan.siteFiles.stylesheets.map((f) => f.rel),
+            fonts: plan.siteFiles.fonts.length,
+            pictures: plan.siteFiles.pictures.length
+          }
+        }
+      : {}),
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,

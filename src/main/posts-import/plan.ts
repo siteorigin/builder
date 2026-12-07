@@ -477,11 +477,12 @@ function onWebsite(mount: string, path: string): string | null {
 }
 
 /**
- * The page address an old page address reads as: a web page's file (`/about.html`, a plain website's, #4562) is the
- * page at `/about/`, where it is wanted, its own address kept working beside it. Any other address is itself.
+ * The page address an old page address reads as: a web page's file (`/About.html`, a plain website's, #4562) is the
+ * page at `/about/`, spelled as routes are, where it is wanted, its own address kept working beside it. Any other
+ * address is itself.
  */
 function pageAddress(at: string | null): string | null {
-  return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? at.replace(/\.html?$/i, '/') : at;
+  return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? normalizeRoute(at.replace(/\.html?$/i, '/')) : at;
 }
 
 /** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
@@ -1202,8 +1203,10 @@ export function planPostImport(
       pageRoute.set(p.key, starter.route);
       continue;
     }
-    const at = pageAddress(oldAt(p));
-    if (at !== null && freeForPage(at, pageIds.get(p.key))) {
+    // A page's file (`/about.html`) wants the page address it reads as only once every page that had that very
+    // address (`about/index.html`) is at it: it is placed with the rest, below.
+    const at = oldAt(p);
+    if (at !== null && pageAddress(at) === at && freeForPage(at, pageIds.get(p.key))) {
       pageRoutes.set(lower(at), p.key);
       pageRoute.set(p.key, at);
     }

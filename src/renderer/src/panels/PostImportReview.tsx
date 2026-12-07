@@ -384,6 +384,21 @@ const listed = (froms: string[]) =>
     ? froms.join(', ')
     : `${froms.slice(0, LOST_NAMED).join(', ')} and ${(froms.length - LOST_NAMED).toLocaleString()} more`;
 
+/** What a website's import keeps in Assets beside its pages (#4562), as the review says it. */
+function siteKept(files: NonNullable<PostImportPreview['siteFiles']>): string {
+  const sheets = files.stylesheets.length;
+  const uses = [
+    files.fonts ? plural(files.fonts, 'font', 'fonts') : '',
+    files.pictures ? plural(files.pictures, 'picture', 'pictures') : ''
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const kept = sheets
+    ? `${plural(sheets, 'stylesheet', 'stylesheets')} (${files.stylesheets.slice(0, 3).join(', ')}${sheets > 3 ? ` and ${(sheets - 3).toLocaleString()} more` : ''}), together in “Website stylesheets.zip”. The pages take the theme’s design, so ${sheets === 1 ? 'it isn’t' : 'they aren’t'} applied.`
+    : '';
+  return [kept, uses ? `The ${uses} ${sheets === 1 ? 'it uses' : 'they use'}, each on its own.` : ''].filter(Boolean).join(' ');
+}
+
 /** "From export.xml (https://riverside.example)" names a file; a folder, and a database dump (#3701), are named as one. */
 const sourceOf = (p: PostImportPreview) =>
   `${p.kind === 'markdown' || p.kind === 'static-site' ? `The folder “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
@@ -2204,6 +2219,8 @@ export function PostImportReviewModal({
                 )}
               </>
             ],
+            // A website's own files (#4562): kept, though the pages take the theme's design.
+            !!preview.siteFiles && ['Kept in Assets', <span data-testid="post-import-site-kept">{siteKept(preview.siteFiles)}</span>],
             // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
             preview.skipped.length > 0 && [
               'Not imported',
