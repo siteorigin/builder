@@ -150,11 +150,8 @@ import {
 import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
-<<<<<<< HEAD
-=======
 import { WideMonitor } from '../components/WideMonitor';
 import { VIEWPORT_PRESETS } from '@shared/styles';
->>>>>>> 282b6c25a (feat(preview): add a Wide desktop preview preset at 1440px)
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
