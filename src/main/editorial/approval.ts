@@ -310,11 +310,16 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   } catch (e) {
     // An entry that landed before what failed is accepted, and finished as any stop's is; its deploy, never begun, waits
     // for the next publish.
-    if (await entryLanded().catch(() => false))
-      return finish(await outcome('accepted', []), {
+    if (await entryLanded().catch(() => false)) {
+      const unsent = {
         result: 'next-publish',
         reason: 'The approval’s save did not finish cleanly, so the site was not deployed.'
-      });
+      } as const;
+      // Recorded first, so a recovery after a later failure never takes it for not known; finished all the same when it
+      // cannot be (and finish tries again).
+      if (bindingId) await staging.putDeploy({ mailboxId, submissionId, ...unsent, deployId: null, at: now() }).catch(() => undefined);
+      return finish(await outcome('accepted', []), unsent);
+    }
     await outcome('interrupted', [`The approval stopped: ${(e as Error).message}`]);
     return;
   }

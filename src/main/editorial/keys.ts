@@ -458,9 +458,9 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
           throw new EditorialKeyError('That grant belongs to another mailbox.');
         const id = grantIdOf(checked.data);
         const at = m.grants.findIndex((g) => grantIdOf(g) === id);
-        // Asked in turn with every other change: what it replaces, as it is now.
-        check?.(at < 0 ? undefined : m.grants[at]);
         if (at < 0 && m.grants.length >= MAX_GRANTS) throw new EditorialKeyError('This mailbox has as many grants as it can hold.');
+        // Asked in turn with every other change, once the store could take it: what it replaces, as it is now.
+        check?.(at < 0 ? undefined : m.grants[at]);
         if (at < 0) m.grants.push(checked.data);
         else m.grants[at] = checked.data;
       });

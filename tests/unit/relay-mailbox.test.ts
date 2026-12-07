@@ -1183,9 +1183,11 @@ describe('an acknowledgement that never reached the relay', () => {
   it('is never made for files no longer kept as they were signed for: the delivery is taken in again', async () => {
     const r = await syncWith('removed');
     expect(r.removed).toBe(true);
-    // Checked again right before the relay was told: taken in again, never let go while its proposal was missing.
+    // Checked again right before the relay was told: taken in again, and let go only once it was kept again.
     expect(r.staged).toBe(2);
-    if (!r.atRelay) expect(r.files).not.toBeNull();
+    expect(r.refused).toEqual([]);
+    expect(r.atRelay).toBe(false);
+    expect(r.files).not.toBeNull();
   });
 
   it('takes a busy answer from something on the way as passing trouble, never the message’s', async () => {

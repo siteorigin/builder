@@ -381,10 +381,11 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       if (await kept()) {
         live();
         await deps.staging.settle();
+        // Kept for good, as it was signed for: the project's to act on whatever becomes of telling the relay.
+        deps.event?.({ kind: 'submission', submissionId: context.submissionId });
         try {
           // Asked again right before the relay is told: still this folder's to take, and still what was signed for.
           await acknowledge(c, r, kept);
-          deps.event?.({ kind: 'submission', submissionId: context.submissionId });
           return;
         } catch (e) {
           // Not kept as it was any more: taken in again, as any delivery is.

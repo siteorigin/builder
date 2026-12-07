@@ -666,6 +666,27 @@ describe('an unattended approval', () => {
     expect(await staging.deploy(ref)).toBeNull();
   });
 
+  it('keeps the deploy of an entry whose save landed before what failed as not sent, through a reply that fails', async () => {
+    const { ref, digest } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const d = deps({
+      staging: { ...staging, putReply: () => Promise.reject(new Error('The disk is full.')) },
+      approveEntry: async () => {
+        await staging.putDecision(
+          { ...ref, payloadDigest: digest, decision: 'approve', outcome: 'updated', collectionId: 'c', entryId: 'e', at: 2 },
+          () => true
+        );
+        throw new Error('The journal could not be removed.');
+      }
+    });
+    await expect(considerUnattended(d, ref.mailboxId, ref.submissionId)).rejects.toThrow('The disk is full.');
+    expect(await staging.reply(ref)).toBeNull();
+    // Looked at again, with the disk working: replied to, and the deploy still known never to have been sent.
+    const again = deps();
+    await considerUnattended(again, ref.mailboxId, ref.submissionId);
+    expect(again.calls).toEqual(['replied']);
+    expect(await staging.deploy(ref)).toMatchObject({ result: 'next-publish' });
+  });
+
   it('replies to an entry whose save landed before what failed even when its deploy cannot be recorded', async () => {
     const { ref, digest } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
     const d = deps({
