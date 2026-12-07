@@ -272,6 +272,13 @@ describe('a picture the server will not take', () => {
     expect(error).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/would not take the image/) });
   });
 
+  it('leaves a grammar refused inside the stream to its own handling, keeping the picture', async () => {
+    server.script({ frames: [{ error: { code: 500, message: 'Failed to compile grammar for vision model' } }] });
+    const error = errorOf(await send(adapter({}, { context: { vision: true } }), pictured));
+    expect(error?.message).not.toMatch(/would not take the image/);
+    expect(error).not.toHaveProperty('noVision');
+  });
+
   it('still drops an option the server names, keeping the picture', async () => {
     server.script(
       refusal(400, 'Vision backend does not support stream_options', 'stream_options'),
@@ -523,6 +530,7 @@ describe('a picture in a request of its own (#4261)', () => {
   });
 
   it('is refused for a profiled model the server reports takes no pictures, as the app opens it', async () => {
+    server.models = { data: [{ id: 'Qwen3.5-4B-Q4_K_M.gguf' }] };
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 8192 }, modalities: { vision: false } } };
     const opened = await openLocalAdapter({ baseURL: server.baseURL, model: 'Qwen3.5-4B-Q4_K_M.gguf' });
     if ('error' in opened) throw new Error(opened.error);
@@ -536,9 +544,15 @@ describe('a picture in a request of its own (#4261)', () => {
   it.each([
     ['a 400 that names images', refusal(400, 'image input is not supported - hint: you may need to provide the mmproj')],
     ['a 400 in other words', refusal(400, 'This model does not support vision')],
+    ["LM Studio's words", refusal(400, 'Model does not support images')],
+    ["Ollama's words", refusal(500, 'this model is missing data required for image input')],
+    ["vLLM's words", refusal(400, 'At most 0 image(s) may be provided in one request.')],
+    ['words that also name processing', refusal(400, 'This model cannot process images')],
+    ['an unsupported input', refusal(400, 'Unsupported image input for this model')],
     ["llama.cpp's 500 for a model loaded without its vision part", refusal(500, 'image input is not supported')],
     ['a refusal of the content a picture made a list, naming nothing else', refusal(422, 'Expected a string', 'messages[0].content')],
-    ["a refusal of the picture's own part", refusal(422, 'Unknown part type', 'messages[0].content[1].type')]
+    ["a refusal of the picture's own part", refusal(422, 'Unknown part type', 'messages[0].content[1].type')],
+    ['a refusal of any part of the list a picture made', refusal(422, 'Expected a string', 'messages[0].content[0].text')]
   ])('reports a server that will not take the picture as a model that cannot see it: %s', async (_, reply) => {
     server.script(reply, textReply('A red door.'));
     expect(await read(seeing())).toEqual({
@@ -550,8 +564,11 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(chats()).toHaveLength(1);
   });
 
-  it('reports the same refusal sent inside the stream, before any of the reply', async () => {
-    server.script({ frames: [{ error: { code: 500, message: 'image input is not supported' } }] }, textReply('A red door.'));
+  it.each([
+    ['with a status', { code: 500, message: 'image input is not supported' }],
+    ['without one', { type: 'server_error', message: 'image input is not supported' }]
+  ])('reports the same refusal sent inside the stream, before any of the reply, %s', async (_, error) => {
+    server.script({ frames: [{ error }] }, textReply('A red door.'));
     expect(await read(seeing())).toEqual({
       ok: false,
       reason: 'no-vision',
@@ -560,12 +577,29 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(chats()).toHaveLength(1);
   });
 
+  it('leaves a failure inside the stream that is not about the picture as an ordinary one', async () => {
+    server.script({ frames: [{ error: { code: 500, message: 'Failed to compile grammar for vision model' } }] });
+    expect(await read(seeing())).toMatchObject({ ok: false, reason: 'failed' });
+    server.script({ frames: [{ error: { code: 500, message: 'failed to process image' } }] });
+    expect(await read(seeing())).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      code: 'invalid_request',
+      message: 'The local server would not take the image: failed to process image'
+    });
+  });
+
   it.each([
     ['a picture whose data the server could not read', refusal(400, 'invalid image input'), 'invalid_request'],
+    ['a picture the server could not decode', refusal(400, 'Cannot decode image'), 'invalid_request'],
+    [
+      'a picture too large for the encoder',
+      refusal(400, 'The image item (4096 tokens) exceeds the pre-allocated encoder cache size (2048)'),
+      'invalid_request'
+    ],
     ['a server out of memory for the picture', refusal(500, 'Vision backend ran out of memory'), 'invalid_request'],
     ['a refused key', refusal(401, 'Invalid API key for the vision model'), 'auth'],
     ['a model of that name the server does not have', refusal(404, "model 'test-vision' not found"), 'invalid_request'],
-    ["a refusal of the instruction's part", refusal(422, 'Expected a string', 'messages[0].content[0].text'), 'invalid_request'],
     ['a refusal that is about nothing in particular', refusal(400, 'Bad request'), 'invalid_request']
   ])('leaves %s as an ordinary failure, not a model that cannot see', async (_, reply, code) => {
     server.script(reply);

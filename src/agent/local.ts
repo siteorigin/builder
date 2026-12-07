@@ -258,9 +258,17 @@ function retriesFullSchema(text: string, param: string): boolean {
 
 /** A refusal that names pictures, as the orchestrator reads one to ask again without them. */
 const PICTURE_WORDS = /(?<![a-z])(?:images?|vision)(?![a-z])/i;
+/**
+ * A server saying its model takes no pictures (#4261): "image input is not supported" (llama.cpp without its vision
+ * part), "does not support images" (LM Studio), "missing data required for image input" (Ollama), and the like.
+ */
+const PICTURES_UNSUPPORTED =
+  /(?:not|n't|cannot|unable to)\b[^.]{0,30}\b(?:support|accept|take|handle|process|see)\w*[^.]{0,20}(?<![a-z])(?:images?|vision)(?![a-z])|(?<![a-z])(?:images?|vision)(?![a-z])[^.]{0,30}\b(?:not (?:supported|enabled|available)|unsupported)|unsupported (?:image|vision) input|missing data required for image|mmproj|no vision/i;
 /** A picture the server could not use this time (its data, its format, its size, the server's memory), rather than one its model can't take at all. */
 const PICTURE_UNUSABLE =
-  /(?:invalid|corrupt|malformed|unsupported) image|image (?:is )?(?:invalid|corrupt|too (?:large|big))|(?:decod|load|read|process)\w* (?:the )?image|out of memory|(?<![a-z])oom(?![a-z])/i;
+  /(?:invalid|corrupt|malformed) image|unsupported image (?:format|type)|image (?:is )?(?:invalid|corrupt|too (?:large|big))|(?:failed to|could not|couldn't|cannot|can't|unable to) (?:decode|load|read|open) (?:the )?image|failed to process (?:the )?image|encoder cache|out of memory|(?<![a-z])oom(?![a-z])/i;
+/** A model lookup that failed: the model's own name ("llama3.2-vision") may name pictures without being about them. */
+const NO_SUCH_MODEL = /not found|does not exist|no such model|unknown model/i;
 
 const CONTEXT_FULL = /context (size|length|window)|exceeds? .*context|n_ctx|too many tokens|prompt is too long/i;
 
@@ -737,31 +745,28 @@ export class LocalAdapter implements AgentModelAdapter {
 
   /**
    * Whether a failed request was refused for the picture it carried (#3864, #4261), a tool result's or a message's own:
-   * its error names images, or the message content a picture made a list of parts (or the picture's part of it), rather
-   * than an option the server can do without, or the context's size. llama.cpp answers a model loaded without its vision
+   * its error names images, or the message content a picture made a list of parts, rather than an option or grammar
+   * the server can do without, the context's size, or a model it does not have. llama.cpp answers a model loaded without its vision
    * part with a 500, before the stream opens or inside it (`status` unknown). A refused key, a busy server or one still
    * loading keeps its own handling, whatever it says. `unseen`: the model takes no pictures; `unusable`: it could not
    * use this one (PICTURE_UNUSABLE). Null for any other failure.
    */
   private pictureRefusal(status: number | undefined, body: string, sent: ChatMessage[], model: string): 'unseen' | 'unusable' | null {
     if ((status !== undefined && ![400, 404, 415, 422, 500].includes(status)) || !sent.some(showsPicture)) return null;
-    // The model's own name ("llama3.2-vision" not found) says nothing about pictures.
-    const text = model ? serverMessage(body).split(model).join('') : serverMessage(body);
+    const text = serverMessage(body);
     const param = serverParam(body);
     if (
       CONTEXT_FULL.test(text) ||
       /loading/i.test(text) ||
+      // The grammar's and the options' own refusals keep their own handling, whatever model they name.
       /^(?:response_format|stream_options)\b/.test(param) ||
-      (!param && /response_format|stream_options/.test(text))
+      (!param && (/response_format|stream_options/.test(text) || SCHEMA_REFUSED.test(text) || FORMAT_REFUSED.test(text))) ||
+      (!!model && text.includes(model) && NO_SUCH_MODEL.test(text))
     )
       return null;
-    const part = /^messages\[(\d+)\]\.content(?:\[(\d+)\])?/.exec(param);
-    if (part) {
-      const content = sent[Number(part[1])]?.content;
-      // A part the server names is the picture's only when it is the picture.
-      if (!Array.isArray(content) || (part[2] !== undefined && content[Number(part[2])]?.type !== 'image_url')) return null;
-    } else if (!PICTURE_WORDS.test(text)) return null;
-    return PICTURE_UNUSABLE.test(text) ? 'unusable' : 'unseen';
+    const part = /^messages\[(\d+)\]\.content\b/.exec(param);
+    if (part ? !Array.isArray(sent[Number(part[1])]?.content) : !PICTURE_WORDS.test(text)) return null;
+    return PICTURES_UNSUPPORTED.test(text) || !PICTURE_UNUSABLE.test(text) ? 'unseen' : 'unusable';
   }
 
   /** The error a picture refusal ends the turn with: `noVision` only when the model takes no pictures at all (#4261). */
