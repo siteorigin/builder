@@ -1,6 +1,17 @@
 import './StyleControls.css';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, EyeOff, Monitor, Palette, RotateCcw, RulerDimensionLine, Smartphone, Tablet } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  EyeOff,
+  Monitor,
+  Palette,
+  RotateCcw,
+  RulerDimensionLine,
+  Smartphone,
+  Tablet
+} from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type {
   ContainerScope,
@@ -28,6 +39,7 @@ import {
   colorAtStrength,
   hasStateStyles,
   isStateStyleProp,
+  OWN_STATES,
   isStylePropRef,
   menuTokens,
   pairSidesOverridden,
@@ -260,16 +272,23 @@ export function styleSwatch(def: StylePropDef, v: StyleValue | undefined, tokens
  * changes go whenever that is narrower than every size at rest, and for a container width whether it reaches the
  * element at this preview width, as the page measures it (`measured`: these are the selected element's own styles).
  * `stateControl` draws the State control, given the line's ID to be described by.
+ *
+ * Container width is there only where it can mean something without being looked for (#4047): the element sits in a
+ * query container at this preview, it holds container width rules (`contained`), or one is chosen. Elsewhere its place
+ * holds More style options, whose one item shows it, for this selection, on the same button.
  */
 export function ScopePicker({
   styles,
   state,
   measured = false,
+  contained = false,
   stateControl
 }: {
   styles?: ResponsiveStyles;
   state?: StyleState | null;
   measured?: boolean;
+  /** These styles hold a rule for a container width, in any state, changed or as they started. */
+  contained?: boolean;
   stateControl?: (describedBy: string | undefined) => ReactNode;
 }) {
   const scope = useStore((s) => s.styleScope);
@@ -335,6 +354,22 @@ export function ScopePicker({
     };
   });
 
+  // Container width shows by itself where the page measures a query container around the element, where its styles
+  // hold container width rules, and while one is chosen; elsewhere only once asked for, for the selection it was
+  // asked for on (another starts without it, as it starts back at All sizes).
+  const shownFor = selection ? queryKey(selection) : '';
+  const [revealedFor, setRevealedFor] = useState<string | null>(null);
+  const inQuery = measured && !!selection && query?.key === queryKey(selection) && typeof query.width === 'number';
+  const containerShown = !!range || contained || inQuery || revealedFor === shownFor;
+  const moreItems = (): MenuItem[] => [
+    { heading: 'More style options' },
+    {
+      label: 'Style by container width',
+      description: 'Narrow, medium and wide query containers',
+      onSelect: () => setRevealedFor(shownFor)
+    }
+  ];
+
   // Container width: a menu of the three ranges, and Any width for the screen sizes alone.
   const rangeMarked = CONTAINER_SCOPES.filter((c) => marks(c));
   const containerItems = (): MenuItem[] => [
@@ -358,7 +393,9 @@ export function ScopePicker({
     { info: true, label: CONTAINER_INFO }
   ];
   const openContainer = (el: HTMLElement, focusLast = false) =>
-    menu.openAt(el, containerItems, 'Container width', { focusLast, end: true });
+    containerShown
+      ? menu.openAt(el, containerItems, 'Container width', { focusLast, end: true })
+      : menu.openAt(el, moreItems, 'More style options', { focusLast, end: true });
   // The button carries a dot while its menu holds changes (the chosen range's too), and says which.
   const changedWords = rangeMarked.length
     ? `${listJoin(rangeMarked.map((c) => RANGE_SHORT[c]))} ${rangeMarked.length === 1 ? 'has' : 'have'} changes`
@@ -411,11 +448,19 @@ export function ScopePicker({
           onChange={choose}
           options={sizes}
         />
-        <Tooltip label="Container width" state={`${containerTip}${changedWords ? `. ${changedWords}` : ''}`}>
+        {/* One button either way, so focus stays on it when More style options shows Container width. */}
+        <Tooltip
+          label={containerShown ? 'Container width' : 'More style options'}
+          state={containerShown ? `${containerTip}${changedWords ? `. ${changedWords}` : ''}` : 'Style by container width'}
+        >
           <button
             type="button"
-            className={`style-scope-menu style-container-trigger${range ? ' on' : ''}`}
-            aria-label={`Container width, ${range ? RANGE_SHORT[range] : 'any width'}${changedWords ? `, ${changedWords}` : ''}`}
+            className={`style-scope-menu ${containerShown ? 'style-container-trigger' : 'style-scope-more'}${range ? ' on' : ''}`}
+            aria-label={
+              containerShown
+                ? `Container width, ${range ? RANGE_SHORT[range] : 'any width'}${changedWords ? `, ${changedWords}` : ''}`
+                : 'More style options'
+            }
             aria-describedby={range ? noteId : undefined}
             {...menu.triggerProps('container')}
             onClick={(e) => openContainer(e.currentTarget)}
@@ -425,9 +470,15 @@ export function ScopePicker({
               openContainer(e.currentTarget, e.key === 'ArrowUp');
             }}
           >
-            <RulerDimensionLine aria-hidden="true" />
-            <ChevronDown className="chev" aria-hidden="true" />
-            {rangeMarked.length > 0 && dot}
+            {containerShown ? (
+              <>
+                <RulerDimensionLine aria-hidden="true" />
+                <ChevronDown className="chev" aria-hidden="true" />
+                {rangeMarked.length > 0 && dot}
+              </>
+            ) : (
+              <Ellipsis aria-hidden="true" />
+            )}
           </button>
         </Tooltip>
         {menu.node}
@@ -460,6 +511,7 @@ export function StyleControls({
   states = true,
   measured = false,
   grouped,
+  ownStates,
   statePart,
   properties,
   onNewProperty,
@@ -525,6 +577,11 @@ export function StyleControls({
    * can show: they are offered there, and wherever such changes are already set (so they can be seen and reset).
    */
   grouped?: boolean;
+  /**
+   * Which of the element's own states besides hover (chosen, keyboard focus, pressed) it can ever be in, when that is
+   * known (`ownStatesOf`, #4047): the others are not offered unless it already holds rules for them, or one is chosen.
+   */
+  ownStates?: readonly StyleState[];
   /** The part of the selected element these styles are for, when not its whole self: the canvas shows that part in a state. */
   statePart?: string;
   /**
@@ -605,6 +662,15 @@ export function StyleControls({
     (candidates.some((p) => isStateStyleProp(p) || (groupOffered && isStateStyleProp(p, 'groupHover'))) ||
       hasStateStyles(styles) ||
       hasStateStyles(start));
+  // The element's own states besides hover that apply (#4047): those it can be in, any it holds rules for (so they can
+  // be seen and reset), and the one chosen, which stays until Default or another selection.
+  const holds = (st: StyleState) =>
+    [styles, stored, start].some((sx) =>
+      Object.entries(sx ?? {}).some(([k, v]) => parseStyleScopeKey(k)?.state === st && !!v && Object.keys(v).length > 0)
+    );
+  const ownOffered = ownStates && OWN_STATES.filter((st) => ownStates.includes(st) || chosenState === st || holds(st));
+  // Container width rules, in any state, changed or as the element started: Container width shows for them (#4047).
+  const contained = [styles, stored, start].some((sx) => CONTAINER_SCOPES.some((c) => has(sx, c, null, true)));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.
@@ -1116,10 +1182,19 @@ export function StyleControls({
         styles={marks}
         state={state}
         measured={measured}
+        contained={contained}
         stateControl={
           statesOffered
             ? (describedBy) => (
-                <StatePicker styles={marks} state={state} scope={scope} part={statePart} grouped={groupOffered} describedBy={describedBy} />
+                <StatePicker
+                  styles={marks}
+                  state={state}
+                  scope={scope}
+                  part={statePart}
+                  grouped={groupOffered}
+                  offered={ownOffered}
+                  describedBy={describedBy}
+                />
               )
             : undefined
         }

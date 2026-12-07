@@ -5,7 +5,7 @@ import type { ProjectState, ElementRef, ComponentDefinition, ListItem } from '@s
 import { isBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { findEntry } from '@shared/collections';
 import { usePanelHidden } from '../../lib/hideable';
-import { partStyleControls } from '@shared/styles';
+import { ownStatesOf, partStyleControls } from '@shared/styles';
 import { enclosingRepeatProp, itemLinkPairs, codeTakesOverrides, codeImportantProps, isHeaderMenuList } from '@engine/tree';
 import { itemActionHidden, itemActionHiddenFields } from '@engine/item-actions';
 import { templateKindOf } from '@engine/storefront-templates';
@@ -283,6 +283,8 @@ export function PartInspector({
     itemIndex >= 0 ? (listItems[itemIndex] as ListItem) : undefined,
     true
   );
+  // The part's own states besides hover that can hold on it (#4047): a static heading's are never offered.
+  const partOwnStates = ownStatesOf(node);
   // A cropped image part chooses its focal point on its own picture (the selected item's, for a repeated one),
   // over the rules the exported site puts under this placement's: the selected variants, then the design.
   const partImage =
@@ -698,6 +700,7 @@ export function PartInspector({
               <StyleControls
                 spacingHints
                 key={`item:${itemId}`}
+                ownStates={partOwnStates}
                 styles={ownItemStyles}
                 inherited={sharedPartStyles(def, part.nodeId, inst, partId!)}
                 wideColumns
@@ -776,6 +779,7 @@ export function PartInspector({
               <StyleControls
                 spacingHints
                 key="all"
+                ownStates={partOwnStates}
                 styles={inst.overrides?.[partId!]}
                 inherited={shownDesign(def, part.nodeId, designStyles(def, part.nodeId, inst.variants))}
                 layers={shownLayers(def, part.nodeId, designLayers(def, part.nodeId, inst.variants))}

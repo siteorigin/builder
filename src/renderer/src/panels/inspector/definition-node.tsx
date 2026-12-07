@@ -16,7 +16,7 @@ import type {
   LinkValue
 } from '@shared/types';
 import { isBinding, isCollectionLoop, styleScopeKey, parseStyleScopeKey } from '@shared/types';
-import { STYLE_BINDING_KINDS, STATE_WORDS, cascadeStyles, styleSetFor, partStyleControls } from '@shared/styles';
+import { STYLE_BINDING_KINDS, STATE_WORDS, cascadeStyles, ownStatesOf, styleSetFor, partStyleControls } from '@shared/styles';
 import type { EditOperation } from '@shared/ops';
 import { catalogueComponent } from '@catalogue/index';
 import { instancesOf, entranceCapable } from '@engine/tree';
@@ -499,6 +499,7 @@ export function DefinitionNodeInspector({
               <StyleControls
                 spacingHints
                 key={`${look.axis}:${look.variant}`}
+                ownStates={ownStatesOf(node)}
                 styles={lookOption!.styles?.[node.id]}
                 inherited={lookInherited}
                 layers={lookLayers}
@@ -598,6 +599,7 @@ export function DefinitionNodeInspector({
               stored={node.styles}
               tokens={tokens}
               allowed={styleSetFor(node)}
+              ownStates={ownStatesOf(node)}
               gridChild={gridChild}
               grouped={inGroupAt(state, owner, node.id)}
               image={defImage}

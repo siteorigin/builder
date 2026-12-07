@@ -24,7 +24,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { useStore, setOverlay, queryKey } from ${renderer('store')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
   `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
@@ -42,6 +42,9 @@ const ENTRY = [
   '};',
   'window.project = () => useStore.getState().snapshot.state;',
   'window.scope = () => useStore.getState().styleScope;',
+  'window.styleState = () => useStore.getState().styleState;',
+  // What the page reports of the query container around the selection (rects.js queryWidthOf), keyed to `ref`.
+  'window.measure = (ref, width) => flushSync(() => setOverlay({ queryWidth: { key: queryKey(ref), width } }));',
   'window.show = (state, selection) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection, mode: 'edit', styleScope: 'base', styleState: null, viewport: 1280 }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -96,6 +99,20 @@ function fixture() {
     { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'cq-narrow', property: 'opacity', value: 0.5 },
     { type: 'node.setStyle', owner, nodeId: 'n_main', scope: 'phone', property: 'hidden', value: true }
   ]).state;
+  // A static heading, an unlinked picture and a button beside the columns (#4047), and a heading that already holds a
+  // focus rule for a narrow container.
+  const home = s.pages[s.site.homePageId];
+  home.nodes.n_head = { id: 'n_head', kind: 'text', tag: 'h2', text: 'Welcome' };
+  home.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: null, alt: '' } };
+  home.nodes.n_btn = { id: 'n_btn', kind: 'link', link: { type: 'none', target: '' }, label: 'Go', appearance: 'primary' };
+  home.nodes.n_focused = {
+    id: 'n_focused',
+    kind: 'text',
+    tag: 'h3',
+    text: 'Focused',
+    styles: { 'cq-narrow:focus': { color: '#ff0000' } }
+  };
+  home.rootIds.push('n_head', 'n_pic', 'n_btn', 'n_focused');
   return { s, owner, sideCard: site.columns.sideCard.id };
 }
 
@@ -144,6 +161,9 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
   const home = (p: ProjectState) => p.pages[p.site.homePageId];
   const scopes = () => page.getByRole('radiogroup', { name: 'Edit styles for' });
   const row = (prop: string) => page.locator(`.style-row[data-prop="${prop}"]`);
+  type Measured = { measure: (ref: unknown, width: number | null) => void; styleState: () => string | null };
+  const measure = (nodeId: string, width: number | null) =>
+    page.evaluate(([sel, w]) => (globalThis as unknown as Measured).measure(sel, w), [{ owner, instancePath: [], nodeId }, width] as const);
   /** A container width, from the Container width menu beside the sizes. */
   const chooseContainer = async (name: RegExp) => {
     await page.locator('.style-container-trigger').click();
@@ -250,6 +270,8 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
 
   it('sets and clears a placement’s value for a container width over its design’s', async () => {
     await show(sideCard);
+    // It sits in the 400px sidebar, a query container, so Container width shows for it once the page says so (#4047).
+    await measure(sideCard, 400);
     await chooseContainer(/^Narrow container/);
     const arrange = row('layout').getByRole('combobox', { name: 'Arrange' });
     // Nothing of the placement's own there: the design's narrow container layout (a vertical stack) shows through, over
@@ -272,5 +294,66 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await arrange.selectOption('');
     await expect.poll(overrides).toBeUndefined();
     await expect.poll(shown).toBe('Vertical stack');
+  });
+
+  /** The State menu's choices, as listed. */
+  const stateChoices = async () => {
+    await page.locator('.style-state-trigger').click();
+    const names = await page.getByRole('menuitemradio').allTextContents();
+    await page.keyboard.press('Escape');
+    return names;
+  };
+
+  it('hides Container width where no query container is around the element, behind More style options (#4047)', async () => {
+    await show('n_head');
+    expect(await page.locator('.style-container-trigger').count()).toBe(0);
+    // No report, a report for another element, and a report of no query container all leave it hidden.
+    await measure('n_pic', 400);
+    expect(await page.locator('.style-container-trigger').count()).toBe(0);
+    await measure('n_head', null);
+    expect(await page.locator('.style-container-trigger').count()).toBe(0);
+    // Asked for, it shows on the same button, which keeps focus.
+    const more = page.getByRole('button', { name: 'More style options' });
+    await more.click();
+    await page.getByRole('menuitem', { name: /^Style by container width/ }).click();
+    const trigger = page.locator('.style-container-trigger');
+    await expect.poll(() => trigger.count()).toBe(1);
+    await expect.poll(() => trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    await chooseContainer(/^Narrow container/);
+    await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('Narrow container only');
+    // Another element starts without it again.
+    await show('n_pic');
+    expect(await page.locator('.style-container-trigger').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'More style options' }).count()).toBe(1);
+  });
+
+  it('shows Container width inside a query container, and where the element holds container width rules (#4047)', async () => {
+    await show('n_head');
+    await measure('n_head', 400);
+    await expect.poll(() => page.locator('.style-container-trigger').count()).toBe(1);
+    await show('n_focused');
+    expect(await page.locator('.style-container-trigger').count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'More style options' }).count()).toBe(0);
+  });
+
+  it('offers a static heading and picture only hover, and a button focus and pressed too (#4047)', async () => {
+    await show('n_head');
+    expect(await stateChoices()).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Hover/)]);
+    await show('n_pic');
+    expect(await stateChoices()).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Hover/)]);
+    await show('n_btn');
+    expect(await stateChoices()).toEqual([
+      expect.stringMatching(/^Default/),
+      expect.stringMatching(/^Hover/),
+      expect.stringMatching(/^Focus/),
+      expect.stringMatching(/^Active/)
+    ]);
+    // A heading that already holds a focus rule keeps Focus, so it can be seen and reset.
+    await show('n_focused');
+    expect(await stateChoices()).toEqual([
+      expect.stringMatching(/^Default/),
+      expect.stringMatching(/^Hover/),
+      expect.stringMatching(/^Focus/)
+    ]);
   });
 });

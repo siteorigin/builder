@@ -52,6 +52,7 @@ export function StatePicker({
   scope = 'base',
   part,
   grouped = false,
+  offered,
   describedBy
 }: {
   styles: ResponsiveStyles | undefined;
@@ -59,12 +60,20 @@ export function StatePicker({
   scope?: StyleScope;
   part?: string;
   grouped?: boolean;
+  /**
+   * The element's own states besides hover that the menu lists (#4047), when not all of them: a static heading is never
+   * chosen, focused or pressed. StyleControls keeps any that already holds changes, or is chosen, among them.
+   */
+  offered?: readonly StyleState[];
   /** The line under the band that says where changes go, while a state is chosen. */
   describedBy?: string;
 }) {
   const menu = useMenu();
   // Group states only where a group encloses the element, or where it already holds such changes.
-  const order: Array<StyleState | null> = [null, ...PICKER_STATES.filter((st) => grouped || !isGroupStyleState(st))];
+  const order: Array<StyleState | null> = [
+    null,
+    ...PICKER_STATES.filter((st) => (isGroupStyleState(st) ? grouped : st === 'hover' || !offered || offered.includes(st)))
+  ];
   const choose = (v: StyleState | null) => setState({ styleState: v, styleStatePart: v ? (part ?? null) : null });
   // A state is marked for its changes at the size or container width being edited, as the sizes are marked for the
   // chosen state, so following a dot always lands on changes that are there.
@@ -101,7 +110,11 @@ export function StatePicker({
   const open = (el: HTMLElement, focusLast = false) => menu.openAt(el, items, 'State', { focusLast, end: true });
   const others = changed.map(name);
   const tip = [
-    state ? `Styling ${STATE_LABEL[state].toLowerCase()} only` : 'Style hover, focus and pressed looks',
+    state
+      ? `Styling ${STATE_LABEL[state].toLowerCase()} only`
+      : order.includes('focus') || order.includes('active')
+        ? 'Style hover, focus and pressed looks'
+        : 'Style its hover look',
     others.length ? `${others.join(', ')} ${others.length === 1 ? 'has' : 'have'} changes` : ''
   ]
     .filter(Boolean)

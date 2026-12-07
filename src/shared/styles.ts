@@ -756,6 +756,29 @@ export const STATE_WORDS: Record<StyleState, string> = {
 export const hasStateStyles = (styles: ResponsiveStyles | undefined): boolean =>
   Object.keys(styles ?? {}).some((k) => !!parseStyleScopeKey(k)?.state);
 
+/** The states an element of its own can be in besides hover: chosen (a tab, toggle or disclosure), keyboard focus, pressed. */
+export const OWN_STATES: readonly StyleState[] = ['selected', 'focus', 'active'];
+/**
+ * Which of `OWN_STATES` can ever hold on a node of this kind (#4047), or undefined where that is not known (a
+ * container, or anything else): a static heading, paragraph, unlinked picture, icon or divider is never chosen,
+ * focused or pressed. Rich text keeps focus and pressed for the links it may hold (focus counts focus inside it); a
+ * button or link keeps them, and is chosen only where it sets a UI state (`aria-pressed`, `aria-expanded`).
+ */
+export function ownStatesOf(node: { kind: string; rich?: boolean; stateAction?: unknown }): StyleState[] | undefined {
+  switch (node.kind) {
+    case 'text':
+      return node.rich ? ['focus', 'active'] : [];
+    case 'image':
+    case 'icon':
+    case 'divider':
+      return [];
+    case 'link':
+      return node.stateAction ? ['selected', 'focus', 'active'] : ['focus', 'active'];
+    default:
+      return undefined;
+  }
+}
+
 /** The style properties that do something on a node of this kind; undefined offers all of them. */
 export function styleSetFor(node: { kind: string }): string[] | undefined {
   const margins = ['marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd'];

@@ -147,6 +147,18 @@ async function chooseIn(trigger, name) {
     .click();
 }
 const chooseState = (name) => chooseIn('.style-state-trigger', name);
+/** Container width shows outside a query container only once More style options asks for it (#4047). */
+async function showContainer() {
+  const more = dock.locator('.style-scope-more').first();
+  if (!(await more.count())) return;
+  await more.click();
+  await pause(300);
+  await win
+    .getByRole('menuitem', { name: /^Style by container width/ })
+    .first()
+    .click();
+  await pause(300);
+}
 async function clearSelection() {
   await win.mouse.click(700, 895);
   for (let i = 0; i < 4; i++) await win.keyboard.press('Escape');
@@ -227,7 +239,9 @@ await shot('band-hover', ['.style-scope'], { themes: LIGHT, area: 'dock' });
 await chooseState('Default');
 await pause(300);
 
-// ---- A container width: its menu, then chosen ----
+// ---- A container width: shown from More style options, its menu, then chosen ----
+await shot('band-more', ['.style-scope-more'], { themes: LIGHT, area: 'dock' });
+await showContainer();
 await openMenu('.style-container-trigger');
 await shot('menu-container', ['[role="menu"]'], { themes: LIGHT, area: 'dock', left: 160, still: true });
 await win.keyboard.press('Escape');
