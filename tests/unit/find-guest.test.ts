@@ -29,8 +29,21 @@ function withEntries(): ProjectState {
       publishedAt: '2026-01-02'
     },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_plans', title: 'What Acme Kilns fires next' },
-    { type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'structured' },
-    { type: 'entry.create', collectionId: 'work', entryId: 'en_vase', title: 'An Acme vase', draft: false }
+    {
+      type: 'collection.create',
+      collectionId: 'work',
+      name: 'Work',
+      kind: 'structured',
+      fields: { maker: { type: 'string', label: 'Maker', default: '' } }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'work',
+      entryId: 'en_vase',
+      title: 'An Acme vase',
+      values: { maker: 'Acme studio' },
+      draft: false
+    }
   ]).state;
 }
 
@@ -89,6 +102,11 @@ describe('a collaborator’s Find and replace (#2189)', () => {
       expect(new Set(entries.map((m) => m.field.entry!.entryId)), role).toEqual(new Set(['en_launch', 'en_plans', 'en_vase']));
       for (const m of entries.filter((m) => m.field.entry!.entryId !== 'en_plans'))
         expect([m.blocked, m.hostOnly], role).toEqual([HOST_PUBLISHED_ENTRY, true]);
+      // A record's own field as much as its title.
+      expect(
+        entries.some((m) => m.field.entry!.entryId === 'en_vase' && m.field.entry!.field === 'value'),
+        role
+      ).toBe(true);
       expect(entries.filter((m) => m.field.entry!.entryId === 'en_plans' && !m.blocked).length, role).toBeGreaterThan(0);
       // The draft's words go in the batch, and the host takes it.
       const ops = defaultBatch(s, ms, 'Birch');
@@ -98,7 +116,14 @@ describe('a collaborator’s Find and replace (#2189)', () => {
       ).toBe(true);
       expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), role, grant), role).toBeNull();
       expect(guestEditProblem(s, applyOperations(s, ops).state), role).toBeNull();
-      // A plan that still names a published entry (made before the host published it) is held whole, as the host would.
+      // A plan made while the draft was one, which the host has published since: held whole, as the host would.
+      const plan = defaultPlan(s, ms, 'Birch');
+      const published = applyOperations(s, [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', draft: false, publishedAt: '2026-02-01' }
+      ]).state;
+      expect(guestBatchProblem(published, plan, role, grant), role).toBe(HOST_PUBLISHED_ENTRY);
+      expect(guestEditProblem(published, applyOperations(published, plan.operations).state), role).toBe(HOST_PUBLISHED_ENTRY);
+      // And one naming a published entry's words outright.
       const stale = defaultPlan(
         s,
         found.filter((m) => m.field.entry),

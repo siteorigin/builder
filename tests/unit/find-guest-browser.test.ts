@@ -24,6 +24,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { FindReplaceModal } from ${renderer('panels/FindReplace')};`,
   `import { useStore } from ${renderer('store')};`,
+  'window.__store = useStore;',
   `import { remoteOpening, COPY_ONLY_REASON } from ${JSON.stringify(resolve('src/shared/remote-snapshot'))};`,
   // The editor as a guest admitted to the host's project shows it: the join's opening, and a copy editor's grant.
   'const { state, role, paused } = window.project;',
@@ -192,12 +193,8 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await live.locator('li.find-match:not(.blocked)').count()).toBe(0);
     expect(await live.locator('li input:checked').count()).toBe(0);
     expect(await live.innerText()).toContain('Only the host can change a published entry.');
-    expect(
-      await live
-        .getByRole('button', { name: /^Open .* in the post writer$/ })
-        .first()
-        .isEnabled()
-    ).toBe(true);
+    const openLive = live.getByRole('button', { name: /^Open .* in the post writer$/ }).first();
+    expect(await openLive.isEnabled()).toBe(true);
     // Nor are the site's details, whose fields in Site styles would only fail to save.
     expect(
       await groupOf(/Site details/)
@@ -213,5 +210,12 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
         .isEnabled()
     ).toBe(true);
     expect(await page.getByRole('dialog').innerText()).toMatch(/\d+ for the host only/);
+    // The published post opens, to read.
+    await openLive.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { post: unknown } } }).__store.getState().post)
+      )
+      .toEqual({ collectionId: 'posts', entryId: 'en_launch' });
   });
 });

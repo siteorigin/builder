@@ -12,6 +12,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import type { AssetRecord, ProjectState } from '@shared/types';
+import { placeAtPath } from '@shared/noteHandoff';
 import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -26,7 +27,10 @@ const ENTRY = [
   `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
   `import { PostWriter } from ${renderer('panels/PostWriter')};`,
   `import { useStore } from ${renderer('store')};`,
-  'window.__store = useStore;',
+  `import { addNote, notePlaceNow, notePlaceNowLabel } from ${renderer('lib/notes')};`,
+  `import { readUnsent } from ${renderer('lib/pending')};`,
+  `import { saveOpenPost } from ${renderer('lib/post-draft')};`,
+  'Object.assign(window, { __store: useStore, __notes: { addNote, notePlaceNow, notePlaceNowLabel }, __readUnsent: readUnsent, __saveOpenPost: saveOpenPost });',
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const role = window.__role;',
@@ -41,11 +45,15 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(PostWriter, { hidden: false }))));"
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/** The preload bridge: every call answers nothing, and is recorded (its path and arguments, as JSON) for the test. */
 const BRIDGE = `
+  window.__calls = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => any('')
+    apply: (_, __, args) => {
+      try { window.__calls.push({ path, args: JSON.parse(JSON.stringify(args)) }); } catch { window.__calls.push({ path, args: [] }); }
+      return any('');
+    }
   });
   window.builder = any('');
 `;
@@ -208,17 +216,35 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     }
   );
 
+  /** What the guest's own page holds: the editor's store, the notes and the writer's helpers it was given. */
+  type Win = {
+    __store: { getState: () => { snapshot: object; postView: string }; setState: (p: object) => void };
+    __notes: {
+      addNote: (text: string) => Promise<boolean>;
+      notePlaceNow: () => unknown;
+      notePlaceNowLabel: (state: unknown, place: unknown) => string;
+    };
+    __readUnsent: () => Array<{ key?: string; label: string; text: string }>;
+    __saveOpenPost: () => Promise<boolean>;
+    __calls: Array<{ path: string; args: unknown[] }>;
+  };
+  /** The host's project as the guest's editor is told it, with whatever else changes on the guest's side with it. */
+  const hostSends = (s: ProjectState, also: object = {}) =>
+    page.evaluate(
+      ([next, more]) => {
+        const store = (globalThis as unknown as Win).__store;
+        store.setState({ ...more, snapshot: { ...store.getState().snapshot, state: next, revision: 2 } });
+      },
+      [s, also] as const
+    );
+  const publish = (entryId: string) =>
+    applyOperations(state, [{ type: 'entry.update', collectionId: 'posts', entryId, draft: false, publishedAt: '2026-06-01' }]).state;
+
   it('locks a draft a guest is writing once the host publishes it (#4323)', async () => {
     await load('collaborator', 'en_draft1');
     expect(await page.getByLabel('Author').isDisabled()).toBe(false);
     expect(await page.getByTestId('post-host-published').count()).toBe(0);
-    const published = applyOperations(state, [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }
-    ]).state;
-    await page.evaluate((s) => {
-      const store = (window as unknown as { __store: { getState: () => { snapshot: object }; setState: (p: object) => void } }).__store;
-      store.setState({ snapshot: { ...store.getState().snapshot, state: s, revision: 2 } });
-    }, published);
+    await hostSends(publish('en_draft1'));
     await page.getByTestId('post-host-published').waitFor();
     await readsOnly();
   });
@@ -227,22 +253,65 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await load('collaborator', 'en_draft1');
     await page.locator('.post-writer .post-body').click();
     await page.keyboard.type('Late words.');
-    const published = applyOperations(state, [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }
-    ]).state;
-    type Store = { getState: () => { snapshot: object; postView: string }; setState: (p: object) => void };
-    await page.evaluate((s) => {
-      const store = (window as unknown as { __store: Store }).__store;
-      store.setState({ workspace: 'posts', snapshot: { ...store.getState().snapshot, state: s, revision: 2 } });
-    }, published);
+    await hostSends(publish('en_draft1'), { workspace: 'posts' });
     await page.getByTestId('post-host-published').waitFor();
     // What was typed is still in the writer to copy, and nothing offers to save it again.
     expect(await page.locator('.post-writer .post-body').innerText()).toContain('Late words.');
     expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    // A host ending the session now offers it back to copy (#1462), as the post's text, once.
+    const unsent = await page.evaluate(() => (globalThis as unknown as Win).__readUnsent());
+    expect(unsent.filter((u) => u.key === 'post-text:en_draft1')).toEqual([
+      { key: 'post-text:en_draft1', label: 'Edit post text', text: expect.stringContaining('Late words.') }
+    ]);
     const preview = bar().getByRole('button', { name: /Preview/ });
     expect(await preview.isEnabled()).toBe(true);
     await preview.click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __store: Store }).__store.getState().postView)).toBe('preview');
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__store.getState().postView)).toBe('preview');
+  });
+
+  it('never keeps a guest on a post the host published under text a field could not save (#4323)', async () => {
+    await load('collaborator', 'en_draft1');
+    await page.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
+    const excerpt = page.getByLabel('Excerpt');
+    await excerpt.fill('x'.repeat(321));
+    await excerpt.press('Tab');
+    await expect.poll(() => excerpt.getAttribute('aria-invalid')).toBe('true');
+    // Still a draft, the text is the guest's to shorten first: nothing else opens over it.
+    expect(await page.evaluate(() => (globalThis as unknown as Win).__saveOpenPost())).toBe(false);
+    await hostSends(publish('en_draft1'));
+    await page.getByTestId('post-host-published').waitFor();
+    expect(await excerpt.isDisabled()).toBe(true);
+    // Published, nothing of it saves here: the guest can go on to another post, the field offering its text to copy.
+    expect(await page.evaluate(() => (globalThis as unknown as Win).__saveOpenPost())).toBe(true);
+  });
+
+  it('pins a guest’s note to the published post it previews, by its address, which the host finds it at (#4323)', async () => {
+    await load('collaborator', 'en_live01');
+    await hostSends(state, { workspace: 'posts', postView: 'preview', mode: 'preview', postPreviewAt: null });
+    const place = (await page.evaluate(() => (globalThis as unknown as Win).__notes.notePlaceNow())) as {
+      previewPath: string;
+      collectionId: string;
+      entryId: string;
+    };
+    expect(place).toMatchObject({ collectionId: 'posts', entryId: 'en_live01', target: null });
+    expect(placeAtPath(state, place.previewPath)).toEqual({ collectionId: 'posts', entryId: 'en_live01', target: null });
+    expect(
+      await page.evaluate(
+        (p) => (globalThis as unknown as Win).__notes.notePlaceNowLabel((globalThis as unknown as { __project: unknown }).__project, p),
+        place
+      )
+    ).toBe(state.collections.posts.entries.en_live01.title);
+    await page.evaluate(() => void (globalThis as unknown as Win).__notes.addNote('Say when it opens.').catch(() => undefined));
+    const sent = await page.evaluate(() => (globalThis as unknown as Win).__calls.filter((c) => c.path === 'notes.add'));
+    expect(sent).toEqual([
+      {
+        path: 'notes.add',
+        args: [
+          'remote:join-1',
+          { text: 'Say when it opens.', previewPath: place.previewPath, target: null, viewportWidth: expect.any(Number) }
+        ]
+      }
+    ]);
   });
 
   it('leaves the featured image to a collaborator and the host, never a copy editor', async () => {

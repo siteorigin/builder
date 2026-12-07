@@ -831,6 +831,44 @@ describe('following the session', () => {
     expect(calls.remoteApply).toEqual([]);
   });
 
+  it('refuses a guest’s edit to a published entry without asking the host, naming it, and sends a draft’s (#4323)', async () => {
+    const posts = applyOperations(state, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' }
+    ]).state;
+    await shown({ role: 'collaborator' }, live(7, { state: posts as never }));
+    offs.push(...session.followRemote());
+    const draftEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans, revised' };
+    const liveEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here' };
+    // With a draft's edit before it: the whole batch held here, naming the published one.
+    expect(await store.api.project.apply({ operations: [draftEdit, liveEdit] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: 'Only the host can change a published entry.', details: { operationIndex: 1 } }
+    });
+    expect(calls.remoteApply).toEqual([]);
+    // Paused, the pause is what is said.
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(8, { state: posts as never, aiBusy: true }) });
+    expect(await store.api.project.apply({ operations: [liveEdit] }, { opening: 'remote:join-1' })).toMatchObject({
+      ok: false,
+      error: { code: 'CANCELLED', message: expect.stringMatching(/AI is making changes/) }
+    });
+    expect(calls.remoteApply).toEqual([]);
+    // A draft's edit, and a new draft written as it is made, go to the host.
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(9, { state: posts as never }) });
+    const made = [
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn fair' },
+      draftEdit
+    ];
+    const applying = store.api.project.apply({ operations: made, expectedRevision: 9 }, { opening: 'remote:join-1' });
+    await flush();
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(10, { state: posts as never }) });
+    expect(await applying).toMatchObject({ ok: true });
+    expect(calls.remoteApply).toEqual([{ joinId: 'join-1', batch: { operations: made, expectedRevision: 9 } }]);
+  });
+
   it('offers back what a copy editor typed when it is refused, on the page or in the Inspector (#1318)', async () => {
     const actions = await import(/* @vite-ignore */ PATHS.actions);
     const owner = { kind: 'page' as const, id: home };

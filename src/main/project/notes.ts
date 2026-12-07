@@ -3,9 +3,6 @@ import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
-import { normalizeRoute } from '@shared/routes';
-import { archivePages } from '@shared/archives';
-import { siteEntries } from '@shared/collections';
 import { utf8Length } from '@shared/live/messages';
 import {
   applyNoteChanges,
@@ -20,7 +17,7 @@ import {
   type NoteDraft,
   type NotePlace
 } from '@shared/live/notes';
-import { noteTargetShown } from '@shared/noteHandoff';
+import { noteTargetShown, placeAtPath } from '@shared/noteHandoff';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 
@@ -274,35 +271,6 @@ function pinned(state: ProjectState, pageId: string, target: ElementRef | null):
   if (target && !noteTargetShown(state, { pageId, target: { ...target, itemPath: undefined } }))
     return 'What the note is pinned to is no longer on that page. Pin it again, or leave it on the page.';
   return { pageId, target };
-}
-
-/**
- * What the site has at an address in the preview, as its website gives it out: an archive page of a collection, which
- * the website writes over a draft at its address; else a page by its route; else a collection's entry. An archive page
- * or entry is found only at the address the website serves it at (its case and spelling, a trailing slash or none),
- * since any other spelling of it is no page there.
- */
-function placeAtPath(
-  state: ProjectState,
-  path: string
-): { pageId: string } | { collectionId: string; entryId?: string; target: null } | undefined {
-  let pathname: string;
-  let served: string;
-  try {
-    pathname = new URL(path, 'http://preview.invalid').pathname;
-    served = decodeURIComponent(pathname);
-  } catch {
-    return undefined;
-  }
-  if (!served.endsWith('/')) served += '/';
-  const archive = archivePages(state).find((a) => a.route === served);
-  if (archive) return { collectionId: archive.collectionId, target: null };
-  const route = normalizeRoute(pathname);
-  const page = Object.values(state.pages).find((p) => normalizeRoute(p.route) === route);
-  if (page) return { pageId: page.id };
-  // An entry never has an address a page holds (siteEntries).
-  const entry = siteEntries(state).find((e) => e.route === served);
-  return entry ? { collectionId: entry.collection.settings.id, entryId: entry.entry.id, target: null } : undefined;
 }
 
 /** A new note from a draft whose place is checked, or why it cannot be one (its text). */

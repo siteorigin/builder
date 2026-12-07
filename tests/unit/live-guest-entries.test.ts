@@ -27,7 +27,7 @@ const asset = (id: string): AssetRecord => ({
 /** A blank site with a blog holding a published post and a draft, both pictured, and a structured collection of services with fields. */
 function project(): ProjectState {
   let state = createStarterState('blank', 'Guests', false);
-  state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
+  state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1'), pic2: asset('pic2') } } };
   const r = applyOperations(state, [
     { type: 'collection.create', collectionId: 'posts' },
     {
@@ -326,10 +326,11 @@ describe('what the host lets any guest save of an entry (#2187)', () => {
   it('lets a guest write a draft and add one', () => {
     const state = project();
     const r = applyOperations(state, [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer', featuredImage: 'pic1', seoTitle: 'Summer' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer', featuredImage: 'pic2', seoTitle: 'Summer' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' }
     ]);
     expect(guestEditProblem(state, r.state)).toBeNull();
+    expect(r.state.collections.posts.entries.en_draft1).toMatchObject({ title: 'Summer', featuredImage: 'pic2', draft: true });
   });
 
   it('refuses a published entry, an entry unpublished, redated, moved or deleted, and a new collection', () => {
@@ -414,6 +415,11 @@ describe('a published entry is the host’s alone (#4323)', () => {
     expect(refused(state, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_new001', title: 'Autumn' }, live])).toMatch(
       /published/
     );
+    // Nor a draft in one collection the published record of another.
+    const record = applyOperations(state, [{ type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', draft: false }]).state;
+    const mended: EditOperation = { type: 'entry.update', collectionId: 'services', entryId: 'en_serv01', values: { summary: 'Mended.' } };
+    expect(refused(record, [draft])).toBeNull();
+    expect(refused(record, [draft, mended])).toMatch(/published/);
   });
 
   it('refuses an edit written against a draft the host has published since', () => {

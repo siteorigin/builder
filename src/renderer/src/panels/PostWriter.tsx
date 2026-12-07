@@ -137,7 +137,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
-import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
+import { appliesLanded, registerFlush, registerUnsent, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
@@ -993,6 +993,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   ); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offFlush = registerFlush(() => draft.flush());
+    // A live session the host ends reads the text the host never had, to offer it back (#1462): one the writer could not
+    // save (the host published the post meanwhile, #4323) as well as one waiting to be. Named as its saves name it, so
+    // the same text on its way is counted once.
+    const offUnsent = registerUnsent(() => {
+      const el = root.current ?? rootEl.current;
+      const now = getState().snapshot?.state;
+      if (!draft.dirty || !el || !now) return null;
+      const label = `Edit ${entryNounLower(Object.hasOwn(now.collections ?? {}, post.collectionId) ? now.collections[post.collectionId] : collection)} text`;
+      return { key: draftKey, label, text: richTextToPlain(readArticle(el, now)) };
+    });
     const offOpen = setOpenWriter(
       () => draft.flush(),
       () => saveAllRef.current(),
@@ -1007,6 +1017,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     );
     return () => {
       offFlush();
+      offUnsent();
       offOpen();
       offHistory();
       // Gone without being saved first (the project closed): what it held is read now, from the element kept for it.
@@ -1859,6 +1870,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const saveAll = async (): Promise<boolean> => {
     // A synced entry holds nothing typed here: a saved value its controls mark (a link to a section gone) is not unsaved.
     if (isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection)) return draft.flush();
+    // Nor does one the host published while a guest wrote it (#4323), whose fields no longer take anything: text one of
+    // them holds goes with it, offered to copy as it goes, rather than keep the guest on this post for good. The text's
+    // own is the band's to copy or let go.
+    if (guestReadsPost(getState(), post)) return draft.flush();
     // The button pressed takes focus from the field being typed in, which commits it just before this runs: a refusal
     // from that moment on (an address another page has, an empty title) stops what the button does.
     const since = performance.now() - REFUSAL_WINDOW_MS;
