@@ -1172,11 +1172,11 @@ export class HostingPublishing {
   }
 
   /**
-   * Forget the connection `connectionId` names at `provider` (left out: its latest), leaving its other accounts'
+   * Forget the connection `connectionId` names at `provider` (left out: its only one), leaving its other accounts'
    * connections as they are (#2653). Each project keeps the site it publishes to, and the connection it names, for when
    * it is connected again; one bound to another account publishes as before. A sign-in is forgotten here first, then
    * revoked at the host: one the host could not revoke, or did not in time, is still forgotten, and the result's
-   * `warning` says so.
+   * `warning` says so. A Netlify or Cloudflare sign-in has a `warning` and `revokeUrl` either way, for what is left there.
    */
   hostingDisconnect(provider: unknown, connectionId?: unknown): Promise<HostingConnectResult> {
     const pending = this.hostingSigningIn;
@@ -1189,6 +1189,7 @@ export class HostingPublishing {
       this.hostingSignInSuperseded(provider, pending);
       let forgotten: HostingAuth | null = null;
       let gone: string | undefined;
+      let unanswered = false;
       try {
         const connections = (await this.hostingCredentials.list()).filter((c) => c.provider === provider);
         // None named, with several accounts connected: which one is never guessed (#2653).
@@ -1197,6 +1198,8 @@ export class HostingPublishing {
         // Only this provider's: an ID of another's forgets nothing.
         gone = connectionId === undefined ? connections[0]?.id : connections.find((c) => c.id === connectionId)?.id;
         if (gone) forgotten = await this.hostingCredentials.forget(gone);
+        // Read once forgotten: a renewal the forget waited behind is known to be unanswered only then.
+        if (gone) unanswered = this.hostingCredentials.renewalUnanswered(gone);
       } catch (e) {
         return { ok: false, code: 'failed', message: (e as Error).message };
       }
@@ -1230,9 +1233,11 @@ export class HostingPublishing {
           connection,
           ...forgottenId,
           accounts: [],
-          warning: revoked
-            ? 'Signed out of Cloudflare, and the sign-in’s access has ended. Cloudflare may still list SiteOrigin Builder under Connected Applications: to remove it, revoke it there.'
-            : 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke SiteOrigin Builder under Connected Applications in Cloudflare.',
+          // With a renewal unanswered, the token revoked may be one Cloudflare has already replaced.
+          warning:
+            revoked && !unanswered
+              ? 'Signed out of Cloudflare, and the sign-in’s access has ended. Cloudflare may still list SiteOrigin Builder under Connected Applications: to remove it, revoke it there.'
+              : 'Signed out of Cloudflare here, but Cloudflare could not confirm the sign-in was revoked. Revoke SiteOrigin Builder under Connected Applications in Cloudflare.',
           revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
         };
       return {

@@ -750,7 +750,8 @@ describe('connections and sign-ins (#2629)', () => {
     expect(await c.hostingDisconnect('cloudflare')).toMatchObject({
       ok: true,
       connection: { connected: false },
-      warning: expect.any(String)
+      warning: expect.stringMatching(/could not confirm the sign-in was revoked/),
+      revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
     });
     expect(aborted).toBe(true);
     expect(await c.hostingCredentials.list()).toEqual([]);
@@ -766,6 +767,32 @@ describe('connections and sign-ins (#2629)', () => {
       revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
     });
     expect(JSON.stringify(clean)).not.toContain('cfrt_');
+
+    // A renewal still unanswered: the token revoked may be one Cloudflare has replaced, so the access isn't said to
+    // have ended.
+    const unanswered = vi.spyOn(c.hostingCredentials, 'renewalUnanswered').mockReturnValueOnce(true);
+    const renewing = await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
+    expect(await c.hostingDisconnect('cloudflare')).toMatchObject({
+      ok: true,
+      warning: expect.stringMatching(/could not confirm the sign-in was revoked/)
+    });
+    expect(unanswered).toHaveBeenCalledWith(renewing.id);
+    unanswered.mockRestore();
+
+    // One of several signed out: said of it all the same.
+    const one = await c.hostingCredentials.connect('cloudflare', 'Studio', cfAuth);
+    const two = await c.hostingCredentials.connect('cloudflare', 'Agency', {
+      ...cfAuth,
+      accessToken: 'cfat_9Zy7Xw5Vu3Ts1Rq9Po7',
+      refreshToken: 'cfrt_9Zy7Xw5Vu3Ts1Rq9Po7'
+    });
+    expect(await c.hostingDisconnect('cloudflare', one.id)).toMatchObject({
+      ok: true,
+      connection: { connected: true },
+      warning: expect.stringMatching(/may still list SiteOrigin Builder/),
+      revokeUrl: CLOUDFLARE_CONNECTED_APPS_URL
+    });
+    await c.hostingCredentials.forget(two.id);
 
     // A pasted Cloudflare token is no sign-in: nothing to say of Connected Applications.
     await c.hostingCredentials.connect('cloudflare', 'Studio', { kind: 'token', token: 'cf-token-0123456789abcdef' });

@@ -8763,10 +8763,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showHost('Cloudflare');
       await link.waitFor();
       await cf.getByRole('button', { name: 'Paste a token instead' }).click();
+      // A token Cloudflare refuses connects nothing, so the way to remove the app stays.
+      await page.evaluate("window.__cf.refuse = 'Cloudflare refused the token.'");
+      await cf.getByLabel('API token', { exact: true }).fill('cf-refused-0123456789abcdef');
+      await cf.getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => cf.innerText()).toContain('Cloudflare refused the token.');
+      expect(await link.count()).toBe(1);
+      expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(1);
+      await page.evaluate('window.__cf.refuse = null');
       await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await cf.getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
       expect(await link.count()).toBe(0);
+      expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(0);
     });
 
     it('says a token connection is one, with Disconnect, and its disconnect says nothing more', async () => {
@@ -8778,15 +8787,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
       await cf.getByRole('button', { name: 'Disconnect' }).click();
       await answerDisconnect(page, 'Disconnect');
-      await signInButton('host-panel-cloudflare').waitFor();
-      await settled();
-      expect(await cf.getByRole('alert').count()).toBe(0);
-      // Signed in, then out with Cloudflare told: no warning either.
-      await signInButton('host-panel-cloudflare').click();
-      await waitingForBrowser();
-      await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio' }]));
-      await cf.getByRole('button', { name: 'Sign out' }).click();
-      await answerDisconnect(page, 'Sign out');
       await signInButton('host-panel-cloudflare').waitFor();
       await settled();
       expect(await cf.getByRole('alert').count()).toBe(0);

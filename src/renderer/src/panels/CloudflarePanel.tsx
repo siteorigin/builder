@@ -238,8 +238,8 @@ export function CloudflarePanel({
   const [signingIn, setSigningIn] = useState(false);
   const [tokenFirst, setTokenFirst] = useState(false);
   const signIn = !!connection.browserSignIn;
-  // Signed out here, but Cloudflare could not be told to revoke the sign-in: said until the next connection change,
-  // whichever way of publishing or host is shown meanwhile.
+  // What a sign-out left at Cloudflare (the app maybe still listed, or the revocation unconfirmed): said until
+  // Cloudflare is next connected or a later sign-out says its own, whichever way of publishing or host is shown meanwhile.
   const [warning, setWarning] = useSignOutWarning('cloudflare');
   // Publish waits while the browser is open: a publish to Cloudflare under way when the browser comes back would make
   // the main process refuse to keep the sign-in.
@@ -534,13 +534,16 @@ export function CloudflarePanel({
     const n = ++acts.current;
     setBusy('connect');
     setProblem('');
-    setWarning(null);
     setRefusedHere(false);
     let read = false;
     try {
       // A token replacing a refused one takes that account's place; any other is another account's, beside it.
       const r = await api.project.hostingConnect('cloudflare', token, replacing ? connectionNow.current : undefined);
-      if (r.ok) kept(r);
+      // A token refused connects nothing, so what the last sign-out left to do at Cloudflare stays said (#4427).
+      if (r.ok) {
+        setWarning(null);
+        kept(r);
+      }
       if (n !== acts.current) return;
       if (!r.ok) {
         fail(r, say(said(r, 'Cloudflare could not be connected.')));
@@ -640,7 +643,6 @@ export function CloudflarePanel({
     setBusy('disconnect');
     setVerified('');
     setProblem('');
-    setWarning(null);
     setRefusedHere(false);
     // Publish waits until the dialog shows the connections as they are now: the target's account may be the one gone.
     const release = hold();

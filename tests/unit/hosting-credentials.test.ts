@@ -428,6 +428,8 @@ describe('the hosting credential store', () => {
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
     // Never called off: cut off after the host rotated the refresh token, the renewal would lose it.
     expect(signals.at(-1)?.aborted).toBe(false);
+    // Said of it, so a sign-out meanwhile never counts revoking the old token as the end of the access (#4427).
+    expect(store.renewalUnanswered(cf.id)).toBe(true);
     // Still in doubt: the refresh token may have been rotated, so it is not sent again.
     expect(await store.access(cf.id)).toMatchObject({
       ok: false,
@@ -452,6 +454,7 @@ describe('the hosting credential store', () => {
       scopes: CF_SCOPES
     });
     expect(asked).toHaveLength(1);
+    await vi.waitFor(() => expect(store.renewalUnanswered(cf.id)).toBe(false));
   });
 
   it('removes a sign-in the host refused after it was given up on', async () => {

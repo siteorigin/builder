@@ -126,6 +126,11 @@ export interface HostingCredentialStore {
   access(id: string, opts?: { provider?: HostingProviderId; minValidMs?: number }): Promise<HostingAccess>;
   /** Forget connection `id`, and say what it held so a sign-in can be revoked at the host: null when there was none. */
   forget(id: string): Promise<HostingAuth | null>;
+  /**
+   * Whether a renewal of connection `id`, given up on, has still not answered: the host may have rotated the refresh
+   * token, so revoking the one kept proves nothing of the sign-in having ended (#4427).
+   */
+  renewalUnanswered(id: string): boolean;
   /** Every secret kept, for a website to be searched for before it is published: never shown, logged or sent. */
   values(): Promise<string[]>;
 }
@@ -568,6 +573,9 @@ export function createHostingCredentialStore(
         if (gone) all.connections = all.connections.filter((c) => c !== gone);
         return { result: gone && plainAuth(gone.auth), changed: !!gone };
       });
+    },
+    renewalUnanswered(id) {
+      return inDoubt.has(id);
     },
     values() {
       return locked(async () => {
