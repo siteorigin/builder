@@ -23,7 +23,11 @@ vi.stubGlobal('window', {
 vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 vi.stubGlobal('CSS', { escape: (s: string) => s });
 // Nothing is drawn here: only the collection's options button is found, once Content shows that collection.
+const doc: { activeElement: unknown } = { activeElement: null };
 vi.stubGlobal('document', {
+  get activeElement() {
+    return doc.activeElement;
+  },
   querySelector: (selector: string) =>
     selector === '.posts-panel [data-testid="collection-options-journal"]' && store.getState().contentCollection === 'journal'
       ? options
@@ -80,6 +84,7 @@ describe('the way from an empty index’s warning to its collection (#4213)', ()
     unregister();
     unregister = () => undefined;
     options.focus.mockClear();
+    doc.activeElement = null;
     store.setState({
       snapshot: { state: draftOnly(), revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot,
       leftTab: 'pages',
@@ -135,6 +140,20 @@ describe('the way from an empty index’s warning to its collection (#4213)', ()
     await settle();
     expect([store.getState().contentCollection, store.getState().post]).toEqual(['posts', { collectionId: 'posts', entryId: 'en_bbbb1' }]);
     expect(options.focus).not.toHaveBeenCalled();
+  });
+
+  it('goes nowhere once the author goes on in the dialog while the entry saves', async () => {
+    let release: (ok: boolean) => void = () => undefined;
+    let saves = 0;
+    unregister = writing(() => (saves++ ? Promise.resolve(true) : new Promise<boolean>((r) => (release = r))));
+    doc.activeElement = { id: 'go-to-collection' };
+    dest.openEditorDestination(JOURNAL);
+    // Another control in the dialog (an export starting, say) takes focus.
+    doc.activeElement = { id: 'export-website' };
+    release(true);
+    await settle();
+    expect(store.getState().modal).toBe(HEALTH);
+    expect([store.getState().contentCollection, store.getState().post]).toEqual(['posts', { collectionId: 'posts', entryId: 'en_bbbb1' }]);
   });
 
   it('waits for a new entry still opening, keeping Project health', async () => {
