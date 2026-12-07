@@ -1,6 +1,7 @@
 import { Lock, Trash2, Sparkles, Ellipsis } from 'lucide-react';
 import type { ProjectState, ElementRef, OwnerRef } from '@shared/types';
 import { lockCommand } from '../../lib/locks';
+import { selectionVisibilityMenu } from '../../lib/visibility-menu';
 import { useStore } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import { type MenuItem, useMenu } from '../../components/ui';
@@ -37,6 +38,13 @@ export function lockMenu(state: ProjectState, selection: ElementRef | null): Men
   return cmd && !cmd.locked
     ? [{ separator: true }, { label: 'Lock', icon: <Lock />, hint: 'Against changes', onSelect: () => void cmd.run() }]
     : [];
+}
+
+/** Hide and Show for the selection, as Layers offers them on its row (none for what Layers can't hide, or with layers selected together). */
+export function useVisibilityMenu(state: ProjectState, selection: ElementRef | null, several = false): MenuItem[] {
+  // Followed, so the commands name the size being previewed now and not the one when the Inspector last rendered.
+  useStore((s) => s.viewport);
+  return selectionVisibilityMenu(state, selection, several);
 }
 
 /** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it: what

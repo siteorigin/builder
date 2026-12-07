@@ -172,7 +172,7 @@ import {
   useDevUrl
 } from './styling';
 import { itemTitle, revealContentField, revealListField, selectAndFocus, useFieldRefusals, useFieldReveal } from './reveal';
-import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
+import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { ColumnLayout, GroupScope, OwnerScope, PartsButton } from './scopes';
 import { EntryNoteSection } from './element-controls';
 import { applyListOp, applyTableEdit, nodeAlive, propAlive, readProp, rowAlive } from './edits';
@@ -327,6 +327,7 @@ export function InstanceInspector({
   const reveal = useFieldReveal(selection);
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const visibility = useVisibilityMenu(state, selection, !!plan?.several);
   const groupStyle = useGroupStyleItems(
     plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null,
     plan?.several ? groupCount(plan.group) : '',
@@ -622,6 +623,7 @@ export function InstanceInspector({
         : []),
       { separator: true },
       ...styleItems,
+      ...visibility,
       ...lockMenu(state, selection)
     ],
     shell
