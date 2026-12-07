@@ -211,13 +211,13 @@ const blockNames = [
   'Product price',
   'Add to cart'
 ];
-step('Insert lists the theme blocks in a Blocks group, first, before the column layouts');
+step('Insert lists the theme blocks in a Blocks group, after the ready-made sections while the target is the page (#4046)');
 await openInsert();
 await blocksGroup.waitFor();
 const groups = await panel.locator('.insert-group').evaluateAll((els) => els.map((g) => g.dataset.group ?? g.dataset.kind));
 assert.ok(
-  groups.indexOf('blocks') >= 0 && groups.indexOf('blocks') < groups.indexOf('columns'),
-  `the blocks come before the column layouts (${groups.join(', ')})`
+  groups.indexOf('blocks') > groups.indexOf('section') && groups.indexOf('section') === 0,
+  `the sections come before the blocks (${groups.join(', ')})`
 );
 assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
 assert.deepEqual(await blocksGroup.locator('.insert-tile strong').allInnerTexts(), blockNames, 'every block, in the theme’s order');

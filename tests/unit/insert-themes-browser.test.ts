@@ -153,6 +153,22 @@ describe.skipIf(!browserInstalled)('components from every installed theme in Ins
     await expect.poll(heads).toEqual(expect.arrayContaining(['Heroes & intros', 'Heroes & intros from Aurora']));
   });
 
+  it('leads with the ready-made sections, not the leaf blocks, while a page-level position is the target (#4046)', async () => {
+    await show();
+    await expect.poll(() => panel().locator('.insert-group').count()).toBeGreaterThan(0);
+    const order = () =>
+      panel()
+        .locator('.insert-group')
+        .evaluateAll((els) => els.map((g) => (g as HTMLElement).dataset.group ?? (g as HTMLElement).dataset.kind));
+    const groups = await order();
+    expect(groups).toContain('blocks');
+    expect(groups.indexOf('blocks')).toBeGreaterThan(groups.indexOf('section'));
+    expect(groups[0]).toBe('section');
+    expect(await heads()).toContain('Blocks');
+    const strip = panel().locator('.insert-where-next');
+    await expect.poll(async () => (await strip.innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Sections? (go|goes) /i);
+  });
+
   it('finds both themes’ designs of one name in search, each named by its theme, and places the other theme’s from it', async () => {
     await show();
     await panel().getByRole('combobox', { name: 'Search items to add' }).fill(hero);

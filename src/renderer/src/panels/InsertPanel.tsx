@@ -2437,20 +2437,30 @@ export function InsertPanel() {
     return () => latestManage.current(it);
   };
 
-  // Each theme's groups together, the site's first; a theme's blocks lead its groups, right after the column layouts
-  // they are made to fill.
+  // Each theme's groups together, the site's first. A theme's blocks lead its groups, right after the column layouts
+  // they are made to fill, when they go into an open slot or a container; where they would only be wrapped in a new
+  // section of their own (a page or section selected), the ready-made sections lead and the blocks follow them.
   // Keyed by theme as well as name: two installed themes may share a name, and their groups stay apart.
+  const blocksLast = !!blockTo?.lead.startsWith('in a new section');
   const groups = new Map<string, Item[]>();
   const groupKey = (it: Item) => `${it.theme?.id ?? it.pattern?.packId ?? ''}\u0000${it.group}`;
   let groupsOf: string | undefined;
+  let held: Item[] = [];
+  const release = () => {
+    for (const it of held) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
+    held = [];
+  };
   for (const it of sections) {
     if (it.theme?.id !== groupsOf) {
+      release();
       groupsOf = it.theme?.id;
       const block = sections.find((b) => b.theme?.id === groupsOf && b.kind === 'block');
-      if (block) groups.set(groupKey(block), []);
+      if (block && !blocksLast) groups.set(groupKey(block), []);
     }
-    groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
+    if (blocksLast && it.kind === 'block') held.push(it);
+    else groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   }
+  release();
   // The themes' patterns after the sections they are made of.
   for (const it of patternItems) groups.set(groupKey(it), [...(groups.get(groupKey(it)) ?? []), it]);
   // In Variants each section's options sit together, under the section's name.
