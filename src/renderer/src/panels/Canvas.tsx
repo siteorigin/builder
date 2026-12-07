@@ -24,7 +24,7 @@ import { applyOps } from '../store';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
-import { treeFor } from '@shared/model';
+import { refExists, treeFor } from '@shared/model';
 import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
