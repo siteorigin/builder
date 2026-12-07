@@ -580,18 +580,33 @@ describe('a picture in a request of its own (#4261)', () => {
   it('leaves a failure inside the stream that is not about the picture as an ordinary one', async () => {
     server.script({ frames: [{ error: { code: 500, message: 'Failed to compile grammar for vision model' } }] });
     expect(await read(seeing())).toMatchObject({ ok: false, reason: 'failed' });
-    server.script({ frames: [{ error: { code: 500, message: 'failed to process image' } }] });
+    // A picture the server could not use this time is the stream's own failure, as it was before: a busy server's.
+    server.script({ frames: [{ error: { code: 500, message: 'Vision backend ran out of memory' } }] });
+    expect(await read(seeing())).toEqual({
+      ok: false,
+      reason: 'failed',
+      code: 'overloaded',
+      message: 'The local server reported an error: Vision backend ran out of memory'
+    });
+    // A prompt too long for the model is the context's, whatever it says about pictures (vLLM).
+    server.script(
+      refusal(
+        400,
+        'The decoder prompt (length 5000) is longer than the maximum model length of 4096. For image inputs, the number of image tokens depends on the number of images.'
+      )
+    );
     expect(await read(seeing())).toMatchObject({
       ok: false,
       reason: 'failed',
       code: 'invalid_request',
-      message: 'The local server would not take the image: failed to process image'
+      message: expect.stringMatching(/context window/)
     });
   });
 
   it.each([
     ['a picture whose data the server could not read', refusal(400, 'invalid image input'), 'invalid_request'],
     ['a picture the server could not decode', refusal(400, 'Cannot decode image'), 'invalid_request'],
+    ['a picture the server could not process', refusal(400, 'Could not process image'), 'invalid_request'],
     [
       'a picture too large for the encoder',
       refusal(400, 'The image item (4096 tokens) exceeds the pre-allocated encoder cache size (2048)'),

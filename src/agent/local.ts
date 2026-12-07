@@ -263,14 +263,15 @@ const PICTURE_WORDS = /(?<![a-z])(?:images?|vision)(?![a-z])/i;
  * part), "does not support images" (LM Studio), "missing data required for image input" (Ollama), and the like.
  */
 const PICTURES_UNSUPPORTED =
-  /(?:not|n't|cannot|unable to)\b[^.]{0,30}\b(?:support|accept|take|handle|process|see)\w*[^.]{0,20}(?<![a-z])(?:images?|vision)(?![a-z])|(?<![a-z])(?:images?|vision)(?![a-z])[^.]{0,30}\b(?:not (?:supported|enabled|available)|unsupported)|unsupported (?:image|vision) input|missing data required for image|mmproj|no vision/i;
+  /(?:not|n't|cannot|unable to)\b[^.]{0,30}\b(?:support|accept|take|handle|process|see)\w*[^.]{0,20}(?<![a-z])(?:images|vision|image (?:input|content|part)s?)(?![a-z])|(?<![a-z])(?:images?|vision)(?![a-z])[^.]{0,30}\b(?:not (?:supported|enabled|available)|unsupported)|unsupported (?:image|vision) input|missing data required for image|mmproj|no vision/i;
 /** A picture the server could not use this time (its data, its format, its size, the server's memory), rather than one its model can't take at all. */
 const PICTURE_UNUSABLE =
-  /(?:invalid|corrupt|malformed) image|unsupported image (?:format|type)|image (?:is )?(?:invalid|corrupt|too (?:large|big))|(?:failed to|could not|couldn't|cannot|can't|unable to) (?:decode|load|read|open) (?:the )?image|failed to process (?:the )?image|encoder cache|out of memory|(?<![a-z])oom(?![a-z])/i;
+  /(?:invalid|corrupt|malformed) image|unsupported image (?:format|type)|image (?:is )?(?:invalid|corrupt|too (?:large|big))|(?:failed to|could not|couldn't|cannot|can't|unable to) (?:decode|load|read|open|process) (?:the |this )?image(?![a-z ]*(?:input|content|part))|encoder cache|out of memory|(?<![a-z])oom(?![a-z])/i;
 /** A model lookup that failed: the model's own name ("llama3.2-vision") may name pictures without being about them. */
 const NO_SUCH_MODEL = /not found|does not exist|no such model|unknown model/i;
 
-const CONTEXT_FULL = /context (size|length|window)|exceeds? .*context|n_ctx|too many tokens|prompt is too long/i;
+const CONTEXT_FULL =
+  /context (size|length|window)|exceeds? .*context|n_ctx|too many tokens|prompt is too long|longer than the maximum model length|max_model_len/i;
 
 const contextMessage = "The request is too long for this model's context window.";
 const LOADING = 'The local model is still loading.';
@@ -865,13 +866,14 @@ export class LocalAdapter implements AgentModelAdapter {
         return;
       }
       if (result.kind === 'error') {
-        // A picture the server refuses once the stream has opened, before any of the reply (#4261), as below.
+        // A model that takes no pictures, said once the stream has opened, before any of the reply (#4261), as below. A
+        // picture the server could not use this time (its memory, say) keeps the stream's own handling.
         const code = result.errorBody ? (JSON.parse(result.errorBody) as { error?: { code?: unknown } }).error?.code : undefined;
         const refusal =
           !result.streamed && result.errorBody
             ? this.pictureRefusal(typeof code === 'number' ? code : undefined, result.errorBody, body.messages as ChatMessage[], req.model)
             : null;
-        if (refusal) {
+        if (refusal === 'unseen') {
           yield fail(this.pictureError(refusal, result.errorBody!), corrections.length > 0);
           return;
         }
