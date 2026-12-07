@@ -148,9 +148,6 @@ export function ImagesPicker({
   // A live session's guest has no files of the project's computer to add, and a read-only project takes none.
   const guest = useStore(isRemoteShell);
   const canImport = !guest && !locked && !snapshot?.readOnly;
-  // As this draw has them, for an import that finishes later: the author may have changed either meanwhile.
-  const latest = useRef({ raw: chosenRaw, room });
-  latest.current = { raw: chosenRaw, room };
   // What the last change to the order did, said to screen readers.
   const [said, setSaid] = useState('');
   // Where focus goes once the order is drawn again: the same control on the row moved, or the next row's.
@@ -184,6 +181,10 @@ export function ImagesPicker({
       (!series.key || inSeries(a, series.key)) &&
       (!needle || `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
   );
+  // As this draw has them, for an import that finishes later: the author may have changed any of them meanwhile.
+  const filtered = !!(q || series.key);
+  const latest = useRef({ raw: chosenRaw, room, filtered });
+  latest.current = { raw: chosenRaw, room, filtered };
   const full = chosen.length >= room;
   // As Replace everywhere: a picture with any of its files gone can't go into a gallery until it is repaired in Assets.
   const damageOf = (id: string): 'original' | 'copies' | null => {
@@ -269,15 +270,11 @@ export function ImagesPicker({
       const joined = next.length - live.length;
       if (joined) setSaid(`${joined} ${joined === 1 ? 'image' : 'images'} imported and chosen.`);
       // A search or series chosen before would hide what just arrived. Clearing it draws the grid again, so focus on
-      // one of its images moves to the new grid's.
-      const inGrid = !!document.activeElement?.closest('.insp-pick-grid') && !!root.current?.contains(document.activeElement);
+      // one of its images goes to Import… first: it stays, and a key pressed there adds nothing to the gallery.
+      if (latest.current.filtered && root.current?.querySelector('.insp-pick-grid')?.contains(document.activeElement))
+        root.current.querySelector<HTMLElement>('.insp-pick-import')?.focus({ preventScroll: true });
       setQ('');
       series.choose('');
-      if (inGrid)
-        requestAnimationFrame(() => {
-          if (!root.current?.contains(document.activeElement))
-            root.current?.querySelector<HTMLElement>('.insp-pick-tile[tabindex="0"]')?.focus();
-        });
     } finally {
       importRun.current = false;
       if (alive.current) setImporting(false);

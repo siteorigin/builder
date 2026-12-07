@@ -381,19 +381,19 @@ describe.skipIf(!browserInstalled)(
         expect(await takesFiles()).toBe(true);
         await drop('c.png');
         await expect.poll(imports).toEqual([['/dropped/c.png']]);
-        // An image focused meanwhile keeps focus when the search it was found by is cleared.
-        await page.locator('.insp-pick-grid [role="option"]').first().focus();
         expect(await addButton().getAttribute('aria-disabled')).toBe('true');
         await addButton().click({ force: true });
         // A second drop while one is running starts nothing.
         await drop('d.png');
         expect(await imports()).toHaveLength(1);
+        // Focus on an image the cleared search is about to redraw stays in the picker.
+        await page.locator('.insp-pick-grid [role="option"]').first().focus();
         await finish('c');
         await expect.poll(orderNames).toEqual([lib.state.assets.assets[order()[0]].name, 'Imported c']);
         expect(await page.getByRole('searchbox', { name: 'Search images' }).inputValue()).toBe('');
         expect(await page.evaluate('window.added')).toBeUndefined();
         expect(await addButton().getAttribute('aria-disabled')).toBeNull();
-        await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('role')")).toBe('option');
+        await expect.poll(onImport).toBe(true);
       });
 
       it('chooses only what the list has room for, and says so', async () => {
