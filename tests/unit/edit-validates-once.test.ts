@@ -200,6 +200,32 @@ describe('an edit (#966)', () => {
   });
 });
 
+describe('the advice an opened project is shown (#4292)', () => {
+  it('leaves no document to check again for the next edit of one page, every theme component included', async () => {
+    // A theme's own design, which the advice never checks and the save gate does.
+    const start = structuredClone(createStarterState('business', 'Theme designs', false));
+    const card = projectDesign(start, {
+      componentId: 'theme.card',
+      name: 'Theme card',
+      properties: { heading: P.str('Heading', 'Card') },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', prop('heading'))])
+    });
+    start.components[card.id] = { ...start.components[card.id], owner: 'theme' } as (typeof start.components)[string];
+    const s = await opened(start);
+    try {
+      const cache = (s as unknown as { validation: { unadvised(state: ProjectState): number } }).validation;
+      // Opening read Project health whole: the advice of every document is kept, as is the save gate's.
+      expect(cache.unadvised(s.state)).toBe(0);
+      expect((await browserTitle(s, 'Kept')).ok).toBe(true);
+      s.diagnostics();
+      expect(cache.unadvised(s.state)).toBe(0);
+    } finally {
+      await s.close();
+    }
+  });
+});
+
 describe('the whole check (#966)', () => {
   it('puts each part of the advice where the single pass put it among the other findings', () => {
     const s = structuredClone(createStarterState('business', 'Order', false));

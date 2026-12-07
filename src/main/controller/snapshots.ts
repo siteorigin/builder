@@ -6,6 +6,7 @@ import type { WebContents } from 'electron';
 import { homedir } from 'node:os';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
+import type { AdviceValidation, Diagnostic } from '@pipeline/validate';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { ProjectSession } from '../project/session';
 import { missingFileDiagnostics } from '../project/asset-files';
@@ -61,6 +62,22 @@ function safeUsages(s: ProjectSession): Record<string, number> {
   }
 }
 
+/** No advice: what the editor is shown of a state's before any state of its opening has had its advice worked out. */
+const NO_ADVICE: AdviceValidation = [[], []];
+
+/**
+ * A state whose advice the editor waits for (#4292), in the opening and under the theme packs it was asked for in, and
+ * the turn that works it out (null once that turn has come). The sample content kept is not part of it: every snapshot
+ * leaves out what is kept as it is when it is made, whatever advice it shows.
+ */
+interface AdviceWait {
+  session: ProjectSession;
+  opening: string;
+  state: ProjectState;
+  packs: number;
+  turn: NodeJS.Immediate | null;
+}
+
 /** The open project as the editor and a live session's guests see it. */
 export class SnapshotFeed {
   /** What this sees of the Controller: read when needed, never a copy. */
@@ -90,7 +107,20 @@ export class SnapshotFeed {
 
   private feedTo: WebContents | null = null;
 
-  snapshot(): ProjectSnapshot | null {
+  /**
+   * The advice the editor was last shown worked out for its state, by session, with its opening: it stands in for that
+   * of a state not worked out yet (healthOf). Weakly, so it goes with its project and never keeps it.
+   */
+  private advised = new WeakMap<ProjectSession, { opening: string; advice: AdviceValidation }>();
+
+  /** The state whose advice the editor is to be sent once it is worked out (healthOf), if any. */
+  private adviceWait: AdviceWait | null = null;
+
+  /**
+   * The open project as it is now. Whole, its Project health worked out, unless `feed` (what the editor is sent): then
+   * the advice is sent once it is worked out, on a later turn, so an edit never waits for it (healthOf).
+   */
+  snapshot(feed = false): ProjectSnapshot | null {
     const s = this.context.session;
     if (!s) return null;
     const timing = perf.span('controller.snapshot', { revision: s.revision });
@@ -102,7 +132,7 @@ export class SnapshotFeed {
       history: s.historyInfo(),
       versions: s.versionsInfo(),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
-      diagnostics: [...s.diagnostics(), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
+      diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.peers.lifecycle.runtimeStatus(),
       recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
       aiBusy: this.context.aiBusy(),
@@ -133,6 +163,88 @@ export class SnapshotFeed {
     return snap;
   }
 
+  /**
+   * Project health's problems in the open project (ProjectSession.diagnostics). For the editor (`feed`), an edit that
+   * changes what every page is checked against (the site styles, the components, the collections, a page's title)
+   * leaves the advice to work out across the whole site (#4292): its checks of this state are sent at once, with the
+   * advice the editor was last shown, and the advice is worked out on the next turn and sent then. An edit of one
+   * page's content has its advice at once, as only that page is checked again. The advice is only ever Project
+   * health's: what a save gate checks is worked out as the edit is made. A project open read-only, or one closing, is
+   * checked whole, as it is shown.
+   */
+  private healthOf(s: ProjectSession, feed: boolean): Diagnostic[] {
+    const opening = this.peers.lifecycle.workspaceKey;
+    if (!feed) return s.diagnostics();
+    // Shown whole now: no advice is waited for.
+    if (!opening || s.readOnly) {
+      this.forgetAdvice();
+      return s.diagnostics();
+    }
+    // A state whose advice its turn could not work out waits for the next change, never tried again on each send.
+    const wait = this.adviceWait;
+    const failed = !!wait && !wait.turn && wait.session === s && wait.state === s.state && wait.packs === packsGeneration();
+    let ready: AdviceValidation | undefined;
+    try {
+      if (!failed) ready = s.adviceReady();
+    } catch {
+      /* worked out again, and said, on the next turn (settleAdvice): the edit is made, and its snapshot is sent */
+    }
+    if (ready) {
+      this.forgetAdvice();
+      this.advised.set(s, { opening, advice: ready });
+      return s.diagnostics();
+    }
+    this.awaitAdvice(s, opening);
+    const shown = this.advised.get(s);
+    return s.diagnosticsWith(shown?.opening === opening ? shown.advice : NO_ADVICE);
+  }
+
+  /**
+   * Work out the advice of `s`'s state on the next turn and send the editor the project then. One turn for the newest
+   * state the editor is waiting for, however many edits were sent before it came; never twice for the same state (one
+   * whose advice could not be worked out waits for the next change).
+   */
+  private awaitAdvice(s: ProjectSession, opening: string) {
+    const wait = this.adviceWait;
+    const [state, packs] = [s.state, packsGeneration()];
+    if (wait && wait.session === s && wait.opening === opening && wait.state === state && wait.packs === packs) return;
+    this.adviceWait = { session: s, opening, state, packs, turn: wait?.turn ?? setImmediate(() => this.settleAdvice()) };
+  }
+
+  /**
+   * The advice the editor waits for, worked out (under the theme packs loaded now) and sent, while its state is still
+   * the open project's in the same opening. One a later change replaced waits for that change's snapshot.
+   */
+  private settleAdvice() {
+    const wait = this.adviceWait;
+    if (!wait) return;
+    wait.turn = null;
+    if (this.context.session !== wait.session || this.peers.lifecycle.workspaceKey !== wait.opening || wait.session.state !== wait.state) {
+      this.adviceWait = null;
+      return;
+    }
+    try {
+      wait.session.documentDiagnostics(wait.state);
+    } catch (e) {
+      // Kept as waited for, so the same state is not tried again: the next change is.
+      console.warn(`Project health's advice could not be worked out: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    this.adviceWait = null;
+    try {
+      this.sendSnapshot();
+    } catch (e) {
+      // The editor asks for the whole project again (resyncEditor) when the next change does not fit its copy.
+      console.warn(`Project health's advice could not be sent: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Stop waiting for advice: nobody holds the editor's copy it was for. */
+  private forgetAdvice() {
+    if (this.adviceWait?.turn) clearImmediate(this.adviceWait.turn);
+    this.adviceWait = null;
+  }
+
   broadcast() {
     this.sendSnapshot();
     this.context.live.editorChanged();
@@ -143,7 +255,7 @@ export class SnapshotFeed {
    * whole to another window than the one last sent to, and after `forgetEditorCopy`.
    */
   sendSnapshot(): boolean {
-    const snap = this.snapshot();
+    const snap = this.snapshot(true);
     if (!snap) return false;
     const w = this.context.getWindow();
     const to = w && !w.isDestroyed() ? w.webContents : null;
@@ -165,6 +277,7 @@ export class SnapshotFeed {
   /** The editor's copy of the project is gone (its window closed, the project closed): the next one sent is whole. */
   forgetEditorCopy() {
     this.feed.reset();
+    this.forgetAdvice();
   }
 
   /**
@@ -181,7 +294,7 @@ export class SnapshotFeed {
    * against it. Null when no project is open.
    */
   editorFeed(): ProjectChange | null {
-    const snap = this.snapshot();
+    const snap = this.snapshot(true);
     const w = this.context.getWindow();
     this.feed.reset();
     this.feedTo = w && !w.isDestroyed() ? w.webContents : null;

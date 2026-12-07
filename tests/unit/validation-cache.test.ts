@@ -63,6 +63,15 @@ function project() {
   return { s, home: s.site.homePageId, hero: hero.id };
 }
 
+/** pg_two's picture described: an edit of that page's content alone. */
+const altOnTwo = {
+  type: 'node.setContent',
+  owner: page('pg_two'),
+  nodeId: 'n_pic__two',
+  field: 'image',
+  value: { assetId: IMAGE.id, alt: 'A photo' }
+} as EditOperation;
+
 const heading = (home: string, hero: string, text: string): EditOperation =>
   ({ type: 'instance.setProp', owner: page(home), nodeId: hero, prop: 'heading', value: text }) as EditOperation;
 const altOn = (list: Diagnostic[], id: string) => list.find((d) => d.code === 'ALT_MISSING' && d.owner?.id === id);
@@ -372,5 +381,182 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
     expect(expectFresh(cache, states.at(-1)!).filter((d) => d.code === 'ASSET_MISSING').length).toBeGreaterThan(0);
     // An earlier state again (undo), and every one of them once more.
     for (const st of [...states].reverse()) expectFresh(cache, st);
+  });
+});
+
+describe('a page’s contrast and layout advice kept through edits of what it does not read (#4292)', () => {
+  const LOW = 'TEXT_CONTRAST_LOW';
+  const ABSOLUTE = 'LAYOUT_ABSOLUTE_UNANCHORED';
+  /** project() with a post, and on pg_one text in an acid accent on a pale card, and a badge placed against the whole page. */
+  function advised() {
+    const { s } = project();
+    let st = structuredClone(s);
+    st.tokens.overrides['color.accent'] = '#d4ff3a';
+    st.tokens.overrides['color.surface'] = '#faf9f5';
+    const one = st.pages.pg_one;
+    Object.assign(one.nodes, {
+      n_card: {
+        id: 'n_card',
+        kind: 'element',
+        tag: 'div',
+        children: ['n_words'],
+        styles: { base: { background: { token: 'color.surface' }, color: { token: 'color.accent' } } }
+      },
+      n_words: { id: 'n_words', kind: 'text', tag: 'p', text: 'Fresh bread every morning' },
+      n_badge: { id: 'n_badge', kind: 'element', tag: 'div', name: 'Badge', children: [], styles: { base: { position: 'absolute' } } }
+    });
+    one.rootIds.push('n_card', 'n_badge');
+    st = apply(st, [
+      { type: 'collection.create', collectionId: 'posts' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        title: 'A post',
+        publishedAt: '2026-01-02',
+        draft: false,
+        body: ['Words.']
+      }
+    ] as EditOperation[]);
+    return st;
+  }
+  const on = (list: Diagnostic[], code: string) => list.find((d) => d.code === code && d.owner?.id === 'pg_one');
+  /** Whether each of pg_one's findings is the very one worked out before `edit`, beside a validation of each state alone. */
+  function kept(s: ProjectState, edit: (st: ProjectState) => ProjectState) {
+    const cache = new ValidationCache();
+    const before = expectFresh(cache, s);
+    const after = expectFresh(cache, edit(s));
+    const same = (code: string) => {
+      expect(on(before, code), code).toBeDefined();
+      return on(after, code) === on(before, code);
+    };
+    return { contrast: same(LOW), layout: same(ABSOLUTE), alt: same('ALT_MISSING') };
+  }
+
+  it('keeps them through another page renamed or moved, an entry edited and the site renamed', () => {
+    const s = advised();
+    const edits: Array<[string, (st: ProjectState) => ProjectState]> = [
+      ['another page renamed', (st) => apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation])],
+      ['another page moved', (st) => apply(st, [{ type: 'page.update', pageId: 'pg_two', route: '/second/' } as EditOperation])],
+      [
+        'an entry edited',
+        (st) => apply(st, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', title: 'Renamed post' } as EditOperation])
+      ],
+      ['the site renamed', (st) => apply(st, [{ type: 'site.update', name: 'Renamed' } as EditOperation])]
+    ];
+    for (const [what, edit] of edits)
+      // Each page's accessibility, which may read every page and entry, is worked out again.
+      expect(kept(s, edit), what).toEqual({ contrast: true, layout: true, alt: false });
+  });
+
+  it('works each out again when something it reads changes', () => {
+    const s = advised();
+    const edits: Array<[string, (st: ProjectState) => ProjectState, { contrast: boolean; layout: boolean }]> = [
+      [
+        'a site style',
+        (st) => apply(st, [{ type: 'token.set', tokenId: 'color.text', value: '#111111' } as EditOperation]),
+        { contrast: false, layout: true }
+      ],
+      [
+        'the site stylesheet',
+        (st) => ({ ...st, site: { ...st.site, globalCss: 'p { letter-spacing: 0.01em; }' } }),
+        { contrast: false, layout: true }
+      ],
+      [
+        'the library',
+        (st) => apply(st, [{ type: 'asset.update', assetId: IMAGE.id, name: 'Renamed photo' } as EditOperation]),
+        { contrast: false, layout: true }
+      ],
+      ['the components', (st) => ({ ...st, components: { ...st.components } }), { contrast: false, layout: false }],
+      [
+        'the theme packs loaded again',
+        (st) => {
+          registerPacks([...listThemes()]);
+          return apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Again' } as EditOperation]);
+        },
+        { contrast: false, layout: false }
+      ]
+    ];
+    for (const [what, edit, expected] of edits) expect(kept(s, edit), what).toEqual({ ...expected, alt: false });
+  });
+
+  it('works a page’s contrast out again whenever the page places a managed design, which may read any document', () => {
+    const { managed } = FOUNDATION_AUTHOR;
+    const card = {
+      ...managed({
+        category: 'content',
+        tags: [],
+        icon: 'sparkles',
+        description: '',
+        componentId: 'test.read-card',
+        name: 'Read card',
+        properties: {},
+        parts: {},
+        slots: {},
+        build: (b) => b.el('root', 'div', {}, [])
+      }),
+      owner: 'project' as const
+    };
+    const s = structuredClone(advised());
+    s.components[card.id] = card;
+    const placed = makeInstance(card, {});
+    s.pages.pg_one.nodes[placed.id] = placed;
+    s.pages.pg_one.rootIds.push(placed.id);
+    const rename = (st: ProjectState) => apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation]);
+    expect(kept(s, rename)).toEqual({ contrast: false, layout: true, alt: false });
+    // Kept as every other part is while nothing but another page's content changes.
+    expect(kept(s, (st) => apply(st, [altOnTwo]))).toEqual({ contrast: true, layout: true, alt: true });
+  });
+
+  it('keeps a document’s part apart for each owner and name it is checked under', () => {
+    const s = advised();
+    const keep = new ValidationCache().keeper(s);
+    const tree = s.pages.pg_one;
+    const as = (label: string) => keep.treeReading({ owner: page('pg_one'), tree, label }, 'test', [s.components], () => ({ label }));
+    expect(as('One')).toEqual({ label: 'One' });
+    expect(as('Renamed')).toEqual({ label: 'Renamed' });
+    expect(as('One')).toBe(as('One'));
+    expect(keep.treeReading({ owner: page('pg_two'), tree, label: 'One' }, 'test', [s.components], () => ({ label: 'Two' }))).toEqual({
+      label: 'Two'
+    });
+  });
+});
+
+describe('how much of a state’s advice is left to work out (#4292)', () => {
+  /** A cache that has worked out `s`'s advice, as a session's does for each state it shows. */
+  function advisedCache(s: ProjectState) {
+    const cache = new ValidationCache();
+    expectFresh(cache, s);
+    cache.advised(s);
+    return cache;
+  }
+
+  it('is the documents an edit changed, while the rest are kept in the same context', () => {
+    const { s } = project();
+    const cache = advisedCache(s);
+    expect(cache.unadvised(s)).toBe(0);
+    const edited = apply(s, [altOnTwo]);
+    coreValidation(edited, cache);
+    expect(cache.unadvised(edited)).toBe(1);
+  });
+
+  it('is every document once something they all read changes, or the theme packs are loaded again', () => {
+    const { s } = project();
+    const pages = Object.keys(s.pages).length;
+    const renamed = apply(s, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation]);
+    expect(advisedCache(s).unadvised(renamed)).toBeGreaterThan(pages);
+    const cache = advisedCache(s);
+    registerPacks([...listThemes()]);
+    expect(cache.unadvised(s)).toBeGreaterThan(pages);
+  });
+
+  it('counts the documents a validation in another context has checked since, such as a refused edit’s', () => {
+    const { s } = project();
+    const cache = advisedCache(s);
+    const edited = apply(s, [altOnTwo]);
+    coreValidation(edited, cache);
+    // A save gate checks a candidate that renames a page, which it then refuses: its context checked every page.
+    coreValidation(apply(edited, [{ type: 'page.update', pageId: 'pg_one', title: 'Refused' } as EditOperation]), cache);
+    expect(cache.unadvised(edited)).toBeGreaterThan(1);
   });
 });

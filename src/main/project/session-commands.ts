@@ -18,6 +18,7 @@ import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';
 import {
   adviceValidation,
+  type AdviceValidation,
   blocksSaving,
   coreValidation,
   type CoreValidation,
@@ -60,6 +61,7 @@ export interface CommandsHost {
   assetLook: Promise<boolean>;
   checksOf: (state: ProjectState) => {
     core?: CoreValidation;
+    advice?: AdviceValidation;
     diagnostics?: Diagnostic[];
     saving?: Diagnostic[];
     usages?: Record<string, number>;
@@ -72,6 +74,7 @@ export interface CommandsHost {
     {
       packs: number;
       core?: CoreValidation;
+      advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
       saving?: Diagnostic[];
       usages?: Record<string, number>;
@@ -83,12 +86,13 @@ export interface CommandsHost {
   documentDiagnostics: (state: ProjectState) => Diagnostic[];
   keptSamples: { kept: ReadonlySet<string>; fixtures: ReadonlySet<string> };
   local: (...parts: string[]) => string;
-  memo: <K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(
+  memo: <K extends 'advice' | 'diagnostics' | 'saving' | 'usages' | 'updates'>(
     state: ProjectState,
     key: K,
     compute: (state: ProjectState) => NonNullable<
       {
         core?: CoreValidation;
+        advice?: AdviceValidation;
         diagnostics?: Diagnostic[];
         saving?: Diagnostic[];
         usages?: Record<string, number>;
@@ -97,6 +101,7 @@ export interface CommandsHost {
     >
   ) => {
     core?: CoreValidation;
+    advice?: AdviceValidation;
     diagnostics?: Diagnostic[];
     saving?: Diagnostic[];
     usages?: Record<string, number>;
@@ -326,6 +331,38 @@ export function diagnostics(session: CommandsHost): Diagnostic[] {
 }
 
 /**
+ * The advice Project health shows of the open project's state (adviceOf), when it has been worked out already, or
+ * when it is quick to work out: every document but one (the page an edit of its content changed) has its advice kept
+ * from a state validated in the same context. Undefined when more would be checked again (#4292).
+ */
+export function adviceReady(session: CommandsHost): AdviceValidation | undefined {
+  const state = session.state;
+  const known = session.checksOf(state).advice;
+  if (known || session.validation.unadvised(state) > 1) return known;
+  return adviceOf(session, state);
+}
+
+/**
+ * Document problems as `diagnostics` gives them, but with `advice` in place of the state's own, which is not worked
+ * out (#4292): the advice of a state before, shown while this state's is worked out after its snapshot has been sent.
+ * The checks of this state that a save gate makes are its own.
+ */
+export function diagnosticsWith(session: CommandsHost, advice: AdviceValidation): Diagnostic[] {
+  try {
+    const missing = session.missingCode();
+    const problems = withoutKeptSamples(
+      problemsWith(session, session.state, advice),
+      session.keptSamples.kept,
+      session.keptSamples.fixtures
+    );
+    return missing.length ? [...missing, ...problems] : problems;
+  } catch (e) {
+    if (session.readOnly) return [];
+    throw e;
+  }
+}
+
+/**
  * What Project health finds wrong with `state`'s documents (this session's state or one it held, such as the one a
  * live session's guests are sent), without the sample content the author kept as it is: nothing read from disk, so
  * nothing of this computer's own. Worked out once per state.
@@ -386,10 +423,24 @@ export function themeUpdates(session: CommandsHost): ThemeUpdates {
 
 /** Every problem `validateState` finds in `state`, as Project health shows them, worked out once. */
 export function problemsOf(session: CommandsHost, state: ProjectState): Diagnostic[] {
-  return session.memo(state, 'diagnostics', (st) => [
-    ...joinValidation(session.coreOf(st), adviceValidation(st, session.validation)),
-    ...browserGlobalDiagnostics(st)
-  ]);
+  return session.memo(state, 'diagnostics', (st) => problemsWith(session, st, adviceOf(session, st)));
+}
+
+/** The advice only Project health shows of `state` (adviceValidation), worked out once. */
+function adviceOf(session: CommandsHost, state: ProjectState): AdviceValidation {
+  return session.memo(state, 'advice', (st) => {
+    // The save gate's checks first, as the whole check makes them: each document they keep a part of (a theme's
+    // component, which the advice never reads) is kept before the advice is, and so counts as advised (#4292).
+    session.coreOf(st);
+    const advice = adviceValidation(st, session.validation);
+    session.validation.advised(st);
+    return advice;
+  });
+}
+
+/** What Project health shows of `state` with `advice` among its other problems, in the order `validateState` gives them. */
+function problemsWith(session: CommandsHost, state: ProjectState, advice: AdviceValidation): Diagnostic[] {
+  return [...joinValidation(session.coreOf(state), advice), ...browserGlobalDiagnostics(state)];
 }
 
 /** Problems that stop a state from being saved. */

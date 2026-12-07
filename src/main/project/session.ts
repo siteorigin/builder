@@ -40,7 +40,7 @@ import { headCodeChange } from '@engine/head-code-review';
 import { searchServiceChange } from '@engine/search-review';
 import { consentChange } from '@pipeline/consent-review';
 import { filledSlots } from '@engine/definitions';
-import { type CoreValidation, type Diagnostic, introducedDiagnostics, refusalText } from '@pipeline/validate';
+import { type AdviceValidation, type CoreValidation, type Diagnostic, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { CONTENT_MODE_UNLOCK, contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { libraryFiles } from './asset-files';
@@ -548,6 +548,7 @@ export class ProjectSession extends EventEmitter {
     {
       packs: number;
       core?: CoreValidation;
+      advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
       saving?: Diagnostic[];
       usages?: Record<string, number>;
@@ -2743,6 +2744,12 @@ export class ProjectSession extends EventEmitter {
   documentDiagnostics(state: ProjectState): Diagnostic[] {
     return sessionCommands.documentDiagnostics(this.host, state);
   }
+  adviceReady(): AdviceValidation | undefined {
+    return sessionCommands.adviceReady(this.host);
+  }
+  diagnosticsWith(advice: AdviceValidation): Diagnostic[] {
+    return sessionCommands.diagnosticsWith(this.host, advice);
+  }
 
   /** What the author keeps of sample content now: a new object whenever that changes. */
   get samplesKept(): object {
@@ -2777,7 +2784,7 @@ export class ProjectSession extends EventEmitter {
    * A check of `state`, worked out once. Only states the session holds or is about to hold come here, and those are
    * never changed after they are made; a check that throws is not kept.
    */
-  private memo<K extends 'diagnostics' | 'saving' | 'usages' | 'updates'>(
+  private memo<K extends 'advice' | 'diagnostics' | 'saving' | 'usages' | 'updates'>(
     state: ProjectState,
     key: K,
     compute: (state: ProjectState) => NonNullable<ReturnType<ProjectSession['checksOf']>[K]>
@@ -2795,6 +2802,7 @@ export class ProjectSession extends EventEmitter {
   }
   private checksOf(state: ProjectState): {
     core?: CoreValidation;
+    advice?: AdviceValidation;
     diagnostics?: Diagnostic[];
     saving?: Diagnostic[];
     usages?: Record<string, number>;
