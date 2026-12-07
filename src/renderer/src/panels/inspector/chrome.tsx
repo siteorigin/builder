@@ -12,12 +12,14 @@ import {
   CircleAlert
 } from 'lucide-react';
 import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
-import { followNote } from '@shared/site-name';
+import { followNote, TAGLINE_PROP } from '@shared/site-name';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { displayName } from '@engine/tree';
 import { type SelectionLock, lockCommand } from '../../lib/locks';
 import { useStore } from '../../store';
 import { CutTip } from '../../components/CutTip';
+import { SiteDetailsNote } from '../../components/LinkedText';
+import { SITE_DETAILS_CONTROLS } from '../../lib/site-settings';
 import { Section as PanelSection } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
 import { isHeadingLevel } from '../../lib/component-contract';
@@ -71,7 +73,9 @@ export function redirectHint(description: string | undefined, note: string): Rea
 export function siteNameHint(state: ProjectState, node: InstanceNode, prop: string, useSiteName: () => void): ReactNode | undefined {
   const note = followNote(state, node, prop);
   if (!note) return undefined;
-  if (note.follows || prop !== 'siteName') return note.text;
+  // The footer's tagline follows the site's description, which Site details sets: those words open it there (#4052).
+  if (note.follows || prop !== 'siteName')
+    return prop === TAGLINE_PROP ? <SiteDetailsNote text={note.text} control={SITE_DETAILS_CONTROLS.description} /> : note.text;
   return (
     <>
       {note.text}{' '}

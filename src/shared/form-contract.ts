@@ -149,22 +149,39 @@ function isHttpsEndpoint(value: unknown): boolean {
   }
 }
 
+/** A form service's own site, where an author signs up and makes the endpoint or key the form needs (#4052). */
+export interface FormServiceLink {
+  /** The service's name, as the setup words say it: those words become the link. */
+  name: string;
+  url: string;
+}
+
 /**
- * The one setting each form service needs, how to get it, and what the editor says until it is filled in.
- * `invalid` is for text that is there but cannot work (an endpoint that is not a full HTTPS address).
+ * The one setting each form service needs, how to get it in plain words, the services those words name with a link
+ * to each, and what the editor says until it is filled in. `invalid` is for text that is there but cannot work (an
+ * endpoint that is not a full HTTPS address). Getform is not suggested (#4052): its forms made since it became Forminit
+ * keep only answers sent under its own `fi-` names, and drop the name, email and message this form sends.
  */
-export const FORM_SERVICES: Record<string, { prop: string; setup: string; missing: string; invalid?: string }> = {
+export const FORM_SERVICES: Record<
+  string,
+  { prop: string; setup: string; links?: readonly FormServiceLink[]; missing: string; invalid?: string }
+> = {
   endpoint: {
     prop: 'endpoint',
     setup:
-      'Create a form with Formspree, Basin, Getform or a similar service and paste the HTTPS endpoint it gives you, such as https://formspree.io/f/abc123.',
-    missing: 'Add the HTTPS endpoint your form service gives you.',
+      'A website can’t send email by itself, so a form service receives each message for you, keeps it and can email it to you. Make a free form at Formspree or Basin, then paste the address the service gives that form (its HTTPS endpoint), such as https://formspree.io/f/abc123.',
+    links: [
+      { name: 'Formspree', url: 'https://formspree.io' },
+      { name: 'Basin', url: 'https://usebasin.com' }
+    ],
+    missing: 'Add the address your form service gives this form (its HTTPS endpoint).',
     invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://.'
   },
   web3forms: {
     prop: 'accessKey',
     setup:
-      'Enter the email address messages should go to at web3forms.com, and Web3Forms emails you an access key. The key is public by design: it can only send messages to that address.',
+      'Enter the email address messages should go to at Web3Forms, and it emails you an access key to paste here. Each message is then emailed to that address. The key is public by design: it can only send messages there.',
+    links: [{ name: 'Web3Forms', url: 'https://web3forms.com' }],
     missing: 'Add your Web3Forms access key.'
   },
   netlify: {
@@ -181,7 +198,7 @@ export const FORM_SERVICES: Record<string, { prop: string; setup: string; missin
  */
 export const PROJECT_ENDPOINT_WORDS = {
   setup:
-    'Paste the HTTPS endpoint a form service such as Formspree, Basin or Getform gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
+    'Paste the HTTPS endpoint a form service such as Formspree or Basin gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
   missing: 'Add the HTTPS endpoint your form service gives you, or one of the site’s own API endpoints, such as /api/contact.',
   invalid:
     'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
@@ -393,6 +410,8 @@ export interface FormServiceSetup {
   hidden: string[];
   /** How to get the setting from the service. */
   setup: string;
+  /** The services `setup` names, each a link to its own site. */
+  links: readonly FormServiceLink[];
   /** Why the form cannot send yet, while the setting is missing or unusable. */
   problem?: string;
   /** Whether the setting can name one of the site's own API endpoints: the form's code sends to one, on a Node.js server. */
@@ -501,6 +520,7 @@ export function formServiceSetup(
       ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])
     ],
     setup: service.setup,
+    links: service.links ?? [],
     problem: formConnectionProblem(def, props, site),
     ...(projectEndpoints ? { projectEndpoints } : {}),
     ...(files ? { files } : {}),

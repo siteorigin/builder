@@ -313,7 +313,7 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
   it('offers none on a static website, with Developer mode off, or when the project cannot be changed', async () => {
     const node = project('static');
     await show(node.s, node.node.id);
-    await page.getByText(/Create a form with Formspree/).waitFor();
+    await page.getByText(/a form service receives each message for you/).waitFor();
     expect(await picks().count()).toBe(0);
     const n = project();
     await show(n.s, n.node.id, false);
@@ -367,7 +367,7 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     const other = project('static');
     await show(other.s, other.node.id, false);
     await bind('vercel');
-    await page.getByText(/Create a form with Formspree/).waitFor();
+    await page.getByText(/a form service receives each message for you/).waitFor();
     expect(await warning().count()).toBe(0);
   });
 });
