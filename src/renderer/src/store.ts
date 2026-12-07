@@ -3496,33 +3496,46 @@ export function shownAt(revision: number, workspaceKey: string, ms = 3000): Prom
 // An Undo that brings back what Delete took selects it again (#4199), as Delete let it go.
 // ---------------------------------------------------------------------------
 
-/** A deletion made in this window: its History entry, what it took, and what stood for that as selected. */
+/**
+ * A deletion made in this window: its History entry (null while it is on its way), what it took, and what stood for
+ * that as selected.
+ */
 interface Deletion {
   workspaceKey: string;
-  entryId: string;
+  entryId: string | null;
   owner: OwnerRef;
   ids: string[];
   selection: ElementRef;
   layerSet: LayerSet | null;
 }
-/** As many as History keeps. */
-const DELETIONS_KEPT = 100;
-const deletions: Deletion[] = [];
+/** The deletions an Undo can still take back: those on their way, and those History still holds for the opening shown. */
+let deletions: Deletion[] = [];
 
 /**
- * Note a deletion that landed (lib/actions deleteSelection, deleteLayers): an Undo of its History entry selects what
- * it brings back, as `selection` and `layerSet` (the layers selected together, the same one leading).
+ * Note a deletion as it is sent (lib/actions deleteSelection, deleteLayers): an Undo of it selects what it brings back,
+ * as `selection` and `layerSet` (the layers selected together, the same one leading). It is noted before it lands, since
+ * the editor can show it, and the author press Undo, before its reply comes. Call what this returns with its reply's
+ * History entry once it lands, or with nothing when it does not.
  */
-export function noteDeletion(r: { entryId?: string; workspaceKey: string }, what: Omit<Deletion, 'workspaceKey' | 'entryId'>) {
-  if (!r.entryId) return;
-  deletions.push({ workspaceKey: r.workspaceKey, entryId: r.entryId, ...what });
-  if (deletions.length > DELETIONS_KEPT) deletions.shift();
+export function noteDeletion(workspaceKey: string, what: Omit<Deletion, 'workspaceKey' | 'entryId'>): (entryId?: string) => void {
+  const mine: Deletion = { workspaceKey, entryId: null, ...what };
+  deletions.push(mine);
+  return (entryId) => {
+    if (!entryId) return void (deletions = deletions.filter((d) => d !== mine));
+    mine.entryId = entryId;
+    // What History has let go of (a redo branch replaced, the oldest past its limit), or another opening's, goes.
+    const snap = getState().snapshot;
+    const held = new Set(snap?.history?.entries.map((e) => e.id));
+    deletions = deletions.filter(
+      (d) => d === mine || (d.workspaceKey === snap?.workspaceKey && (d.entryId === null || held.has(d.entryId)))
+    );
+  };
 }
 
 /**
  * An Undo of a deletion on its way: what it brings back is selected in the update that shows it (shownUpdate), unless
- * the author picked something else (or a slot) after it was sent. `picked`: what was selected when it was sent; `sent`:
- * the revision shown then; `revision`: its reply's, once that has come.
+ * the author picked something else (or a slot) after it was sent. `picked`: what was selected when it was sent, or
+ * what an Undo before it selected since; `sent`: the revision shown then; `revision`: its reply's, once that has come.
  */
 interface Restoring {
   deletion: Deletion;
@@ -3530,7 +3543,8 @@ interface Restoring {
   sent: number;
   revision: number | null;
 }
-let restoring: Restoring | null = null;
+/** In the order sent: a notice's Undo can be clicked while a press of Undo is on its way. */
+let restoring: Restoring[] = [];
 
 const deletedBack = (d: Deletion, state: ProjectState) => {
   const tree = treeFor(state, d.owner);
@@ -3538,13 +3552,17 @@ const deletedBack = (d: Deletion, state: ProjectState) => {
 };
 
 /**
- * Follow an Undo of History entry `entryId`, sent with `before` shown, when it takes back a deletion made here. It shows
- * as what was deleted coming back, which can come before its reply: an Undo of an older deletion from its notice puts
- * it back as a new change, which History knows only by its revision.
+ * Follow an Undo of History entry `entryId`, sent with `before` shown, when it takes back a deletion made here: noted
+ * with that entry, or still on its way with what it took gone from `before` (an Undo pressed as soon as it showed, the
+ * newest change). It shows as what was deleted coming back, which can come before its reply: an Undo of an older
+ * deletion from its notice puts it back as a new change, which History knows only by its revision. One that brings
+ * nothing back is let go once its reply's revision shows.
  */
 function followRestore(before: ProjectSnapshot | null, entryId: string | undefined, run: Promise<ApplyResult | null | undefined>) {
-  const deletion = before && entryId ? deletions.find((d) => d.workspaceKey === before.workspaceKey && d.entryId === entryId) : undefined;
-  if (!before || !deletion || deletedBack(deletion, before.state)) return;
+  if (!before) return;
+  const here = deletions.filter((d) => d.workspaceKey === before.workspaceKey && !deletedBack(d, before.state));
+  const deletion = here.find((d) => entryId !== undefined && d.entryId === entryId) ?? here.findLast((d) => d.entryId === null);
+  if (!deletion) return;
   const s = getState();
   const mine: Restoring = {
     deletion,
@@ -3552,10 +3570,10 @@ function followRestore(before: ProjectSnapshot | null, entryId: string | undefin
     sent: before.revision,
     revision: null
   };
-  restoring = mine;
-  const drop = () => void (restoring === mine && (restoring = null));
+  restoring.push(mine);
+  const drop = () => void (restoring = restoring.filter((r) => r !== mine));
   void run.then((r) => {
-    if (restoring !== mine) return;
+    if (!restoring.includes(mine)) return;
     if (!r?.ok) return drop();
     mine.revision = r.revision;
     // Shown already without bringing it back (what came back is selected as it shows), or its project left: done.
@@ -3566,16 +3584,23 @@ function followRestore(before: ProjectSnapshot | null, entryId: string | undefin
 
 /**
  * What the Undo followed brings back selected, as `snap` shows it in the editor's `view` (the page shown, kept valid
- * with it), while what was selected before `snap` (`prev`) is still what was selected when it was sent. Only where the
- * author edits it: its page on the canvas with nothing in front of it, or the component or layout being edited. Null
- * when not, which leaves the selection as it is (one on another page is offered by its notice, #903).
+ * with it), while what is selected (`now`) is still what was when it was sent. Only where the author edits it: its page
+ * on the canvas with nothing in front of it, or the component or layout being edited. Null when not, which leaves the
+ * selection as it is (one on another page is offered by its notice, #903).
  */
-function restoredSelection(r: Restoring, prev: State, view: State, snap: ProjectSnapshot): Pick<State, 'selection' | 'layerSet'> | null {
+function restoredSelection(
+  r: Restoring,
+  now: Restoring['picked'],
+  view: State,
+  snap: ProjectSnapshot
+): Pick<State, 'selection' | 'layerSet'> | null {
   const { deletion: d, picked } = r;
-  if (prev.selection !== picked.selection || prev.layerSet !== picked.layerSet || prev.slotTarget !== picked.slotTarget) return null;
+  if (now.selection !== picked.selection || now.layerSet !== picked.layerSet || now.slotTarget !== picked.slotTarget) return null;
   if (snap.workspaceKey !== d.workspaceKey || view.mode !== 'edit' || activeWorkspace(view)) return null;
-  // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach (lib/component-open).
+  // A theme component shown over the canvas from the Components tab (#3470), or Component Studio's board, puts what is
+  // under it out of reach (lib/component-open, Editor's Escape).
   if (view.componentPreview && view.leftTab === 'components' && view.componentPreview.opening === snap.workspaceKey) return null;
+  if (view.definitionMode?.studio?.board) return null;
   const shown = view.definitionMode
     ? { kind: 'component', id: view.definitionMode.definitionId }
     : view.templateMode
@@ -3596,18 +3621,26 @@ function restoredSelection(r: Restoring, prev: State, view: State, snap: Project
  */
 export function shownUpdate(snap: ProjectSnapshot, s: State = getState()): Partial<State> {
   const view = keepViewValid(snap.state, s);
-  const update: Partial<State> = { snapshot: snap, runtime: snap.runtime, ...view, ...keepSeoSubject(snap.state, s.seoSubject) };
-  const r = restoring;
-  if (!r) return update;
-  if (snap.workspaceKey !== r.deletion.workspaceKey) {
-    restoring = null;
-    return update;
+  let update: Partial<State> = { snapshot: snap, runtime: snap.runtime, ...view, ...keepSeoSubject(snap.state, s.seoSubject) };
+  if (!restoring.length) return update;
+  let now: Restoring['picked'] = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget };
+  for (const r of restoring) {
+    const back = snap.workspaceKey === r.deletion.workspaceKey && snap.revision > r.sent && deletedBack(r.deletion, snap.state);
+    // Not shown yet; or shown (by its reply's revision) without bringing it back; or its project left.
+    if (!back && snap.workspaceKey === r.deletion.workspaceKey && (r.revision === null || snap.revision < r.revision)) continue;
+    restoring = restoring.filter((x) => x !== r);
+    const sel = back ? restoredSelection(r, now, { ...s, ...update }, snap) : null;
+    if (!sel) continue;
+    update = { ...update, ...sel };
+    // What it selected is no choice of the author's: an Undo still on its way goes on from it.
+    const after = { selection: sel.selection, layerSet: sel.layerSet, slotTarget: null };
+    const was = now;
+    for (const o of restoring)
+      if (o.picked.selection === was.selection && o.picked.layerSet === was.layerSet && o.picked.slotTarget === was.slotTarget)
+        o.picked = after;
+    now = after;
   }
-  const back = snap.revision > r.sent && deletedBack(r.deletion, snap.state);
-  // Not shown yet; or shown (by its reply's revision) without bringing it back.
-  if (!back && (r.revision === null || snap.revision < r.revision)) return update;
-  restoring = null;
-  return back ? { ...update, ...(restoredSelection(r, s, { ...s, ...update }, snap) ?? {}) } : update;
+  return update;
 }
 
 export function undoAction(r: { entryId?: string; revision: number; workspaceKey: string }): Toast['action'] {
