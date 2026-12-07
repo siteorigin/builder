@@ -1853,7 +1853,8 @@ export function quoteEnter(root: HTMLElement): (() => boolean) | null {
   // The words before the caret, a line break counting as "\n".
   let lead = '';
   const walk = doc.createTreeWalker(before.cloneContents(), NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data : '';
+  for (let n = walk.nextNode(); n; n = walk.nextNode())
+    lead += n.nodeName === 'BR' ? '\n' : n.nodeType === Node.TEXT_NODE ? (n as Text).data : '';
   // The line the caret is on has no words: the whole quote is empty, or the caret is on the line after its last break.
   if (lead !== '' && !lead.endsWith('\n')) return null;
   const breaks = [...block.querySelectorAll('br')];

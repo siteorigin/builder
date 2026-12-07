@@ -254,7 +254,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await html()).toBe('<p>Before</p><p>After</p>');
   });
 
-  it('adds a quote line on Enter in a quote\'s words, and keeps an empty line with words after it', async () => {
+  it("adds a quote line on Enter in a quote's words, and keeps an empty line with words after it", async () => {
     await writer({ html: '<blockquote>One</blockquote>' }, 'One');
     await page.keyboard.press('Enter');
     await page.keyboard.type('Two');
@@ -297,7 +297,7 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await marks('strong')).toEqual({ bold: true, italic: false });
   });
 
-  it('makes a quote\'s plain words italic with Italic, and takes italic off the words that carry it', async () => {
+  it("makes a quote's plain words italic with Italic, and takes italic off the words that carry it", async () => {
     await writer({ html: '<blockquote>A five gallon pot</blockquote><blockquote>Read <em>more</em> tips</blockquote>' });
     await drawnAsTheWriter();
     const italic = () => run(`toggleItalic(document.getElementById('body'))`);
