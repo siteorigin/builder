@@ -172,7 +172,11 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     const field = page.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: /^Question/ });
     await field.waitFor();
     await expect
-      .poll(() => page.evaluate("document.activeElement?.matches('.list-editor-body input, .list-editor-body textarea') ?? false"))
+      .poll(() =>
+        page.evaluate(
+          "document.activeElement === document.querySelector('.list-editor-body:not([hidden]) input, .list-editor-body:not([hidden]) textarea')"
+        )
+      )
       .toBe(true);
     await expect
       .poll(() =>

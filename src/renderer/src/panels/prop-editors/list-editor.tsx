@@ -80,6 +80,15 @@ const listWords = (names: string[]) =>
 const FIRST_CONTROL =
   'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
+/** The first control of an open form that a keyboard user fills in: not a field's help or action button, nor a toolbar's. */
+function firstControl(body: HTMLElement): HTMLElement | null {
+  return (
+    [...body.querySelectorAll<HTMLElement>(FIRST_CONTROL)].find(
+      (el) => el.getAttribute('aria-disabled') !== 'true' && !el.closest('.field-head, [role="toolbar"]')
+    ) ?? null
+  );
+}
+
 /** Scrolls an open row (its heading down through its form) into view in its scrolling ancestor: all of it when it fits, else from the heading. */
 function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
   let scroller: HTMLElement | null = head.parentElement;
@@ -88,7 +97,11 @@ function scrollRowIntoView(head: HTMLElement, body: HTMLElement) {
   const height = body.getBoundingClientRect().bottom - top;
   const view = scroller ? scroller.clientHeight : window.innerHeight;
   if (height > view) head.scrollIntoView({ block: 'start' });
-  else body.scrollIntoView({ block: 'nearest' });
+  else {
+    // The heading too, so the Inspector's scroll margin (its sticky header) is kept clear of it.
+    body.scrollIntoView({ block: 'nearest' });
+    head.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 /**
@@ -231,18 +244,21 @@ export function ListEditor({
         !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
-      requestAnimationFrame(() => {
-        if (!fromAdd(document.activeElement)) return;
-        const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(added.id)}`);
-        const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(added.id)}`);
-        // Typing follows an Add, so focus goes to the new row's first control (its heading when it has none) and the
-        // row is scrolled into view: all of it when it fits, otherwise from its heading down.
-        const first = body && !body.hidden ? body.querySelector<HTMLElement>(FIRST_CONTROL) : null;
-        const target = first ?? head ?? null;
-        if (!target) return focusRow(added.id);
-        target.focus({ preventScroll: true });
-        if (head && body) scrollRowIntoView(head, body);
-      });
+      // The row opens on the next commit: look again a frame later if its form isn't there yet.
+      const land = (tries: number) =>
+        requestAnimationFrame(() => {
+          if (!fromAdd(document.activeElement)) return;
+          const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(added.id)}`);
+          const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(added.id)}`);
+          if (body?.hidden && tries > 0) return void land(tries - 1);
+          // Typing follows an Add, so focus goes to the new row's first control (its heading when it has none) and the
+          // row is scrolled into view: all of it when it fits, otherwise from its heading down.
+          const target = (body && !body.hidden ? firstControl(body) : null) ?? head ?? null;
+          if (!target) return focusRow(added.id);
+          target.focus({ preventScroll: true });
+          if (head && body && !body.hidden) scrollRowIntoView(head, body);
+        });
+      land(2);
     } else if (a.kind === 'moved') {
       // The move lands with a later saved revision. Until then the item is still where it was (another item's move
       // may land first) and the request stays pending. Once the item is anywhere but where the move put it, or the
