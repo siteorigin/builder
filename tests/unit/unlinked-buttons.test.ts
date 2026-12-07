@@ -10,10 +10,11 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateProject } from '@generator/index';
-import { unlinkedButtons, unlinkedMenuLinks } from '@generator/checks';
+import { footerSocialUnlinked, unlinkedButtons, unlinkedMenuLinks, unlinkedSocialLinks } from '@generator/checks';
 import { linkSvelte } from '@generator/runtime-files';
 import { unlinkedButtonWarnings, unlinkedMenuLinkWarnings } from '../../src/main/export';
 import { hideAt, hideButtonOp, unlinkedAt, unlinkedField, unlinkedNote } from '../../src/renderer/src/lib/unlinked';
+import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { bannerDesign, heroDesign, pricingDesign, sectionDesign } from './fixtures/unlinked-buttons-designs';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -952,5 +953,92 @@ describe('header menu links without a destination (#208)', () => {
     home(s).nodes[again.id] = again;
     home(s).rootIds.push(again.id);
     expect(unlinkedMenuLinks(s, home(s)).map((m) => m.nodeId)).toEqual([placed.id, again.id]);
+  });
+});
+
+describe('footer social links without a profile (#4049)', () => {
+  const footerOf = (s: ProjectState) => s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+  const owner = { kind: 'shell', id: 'footer' } as const;
+  /** Two social links added as the Inspector's Add social link adds them: with nothing but the footer's defaults. */
+  const withTwoAdded = () => {
+    const s = fresh();
+    const footer = footerOf(s);
+    const add = { type: 'instance.listInsert' as const, owner, nodeId: footer.id, prop: 'social' };
+    const next = applyOperations(s, [add, add]).state;
+    const items = footerOf(next).props.social as Array<{ id: string; label: string; link: unknown }>;
+    return { s: next, footer: footerOf(next), items };
+  };
+
+  it('adds social links with no profile, and finds each one, even when two share a name', () => {
+    const { s, footer, items } = withTwoAdded();
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.link)).toEqual([
+      { type: 'none', target: '' },
+      { type: 'none', target: '' }
+    ]);
+    expect(unlinkedSocialLinks(s, s.site.shell.footer)).toEqual([
+      { nodeId: footer.id, itemId: items[0].id, label: 'Instagram', direct: true },
+      { nodeId: footer.id, itemId: items[1].id, label: 'Instagram', direct: true }
+    ]);
+    // A footer's social links are not a header's menu links.
+    expect(unlinkedMenuLinks(s, s.site.shell.footer)).toEqual([]);
+  });
+
+  it('says so in Project health at each one’s Profile, until it has an address', () => {
+    const { s, footer, items } = withTwoAdded();
+    const found = validateState(s).filter((d) => d.code === 'SOCIAL_LINK_UNLINKED');
+    expect(found).toEqual(
+      items.map((it) =>
+        expect.objectContaining({
+          severity: 'warning',
+          owner,
+          nodeId: footer.id,
+          at: { prop: 'social', itemId: it.id, field: 'link' }
+        })
+      )
+    );
+    expect(found[0].message).toMatch(/the “Instagram” social link has no profile address/);
+    // Two findings with the same words are still two.
+    expect(new Set(found.map((d) => d.site)).size).toBe(2);
+    // Each leads to its own social link's Profile.
+    expect(destinationForDiagnostic(s, found[1])).toEqual({
+      kind: 'prop',
+      owner,
+      nodeId: footer.id,
+      prop: 'social',
+      itemId: items[1].id,
+      field: 'link'
+    });
+    const linked = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: footer.id,
+        prop: 'social',
+        itemId: items[0].id,
+        field: 'link',
+        value: { type: 'url', target: 'https://instagram.com/studio' }
+      }
+    ]).state;
+    expect(validateState(linked).filter((d) => d.code === 'SOCIAL_LINK_UNLINKED')).toEqual([
+      expect.objectContaining({ at: { prop: 'social', itemId: items[1].id, field: 'link' } })
+    ]);
+    expect(footerSocialUnlinked(linked, linked.components[footer.definitionId], footerOf(linked).props)).toEqual([
+      { itemId: items[1].id, label: 'Instagram' }
+    ]);
+  });
+
+  it('names a social link with no name by what it is, and leaves other components’ lists alone', () => {
+    const s = fresh();
+    const footer = footerOf(s);
+    footer.props.social = [{ id: 'nameless', icon: 'facebook', label: '  ', link: { type: 'none', target: '' } }];
+    expect(unlinkedSocialLinks(s, s.site.shell.footer)).toEqual([
+      { nodeId: footer.id, itemId: 'nameless', label: 'Social link', direct: true }
+    ]);
+    // A header is not a footer, whatever its properties are called.
+    const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+    const social = [{ id: 'x', label: 'X', link: { type: 'none', target: '' } }];
+    expect(footerSocialUnlinked(s, s.components[header.definitionId], { social })).toEqual([]);
+    expect(footerSocialUnlinked(s, s.components[footer.definitionId], { social })).toEqual([{ itemId: 'x', label: 'X' }]);
   });
 });

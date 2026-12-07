@@ -48,7 +48,7 @@ import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, MEDIA_QUERIES, placementStyleControls } from '@shared/styles';
 import { stylePreviewDecls, previewPick, pickRef, handOverShown, endPick } from '../../lib/style-preview';
-import { codePartImage, codePartImageProps, type UnlinkedButton } from '@generator/checks';
+import { codePartImage, codePartImageProps, footerSocialUnlinked, shippedCode, type UnlinkedButton } from '@generator/checks';
 import { photoVariants } from '@generator/photo-tone';
 import { repeatedPartList } from '@shared/item-styles';
 import { catalogueComponent } from '@catalogue/index';
@@ -130,7 +130,7 @@ import {
   heldByLock,
   deleteLayers
 } from '../../lib/actions';
-import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField } from '../../lib/unlinked';
+import { unlinkedAt, hideButtonOp, hideAt, unlinkedNote, unlinkedField, SOCIAL_UNLINKED_NOTE } from '../../lib/unlinked';
 import { pickImagesField } from '../../lib/gallery-picks';
 import { itemFocusScope, itemHasOwnFocus, listPictureParts } from '../../lib/list-pictures';
 import { footerCopyPlan } from '../../lib/page-navigation';
@@ -231,6 +231,8 @@ const FRAMING_ROWS = ['aspectRatio', 'objectFit', 'objectPosition'];
 
 const COPY_HEADER_MENU = 'Copy header menu to footer links';
 
+/** A footer social link's Profile opens as a web address, ready to type in, while it goes nowhere (#4049). */
+const SOCIAL_LINK_STARTS = { link: 'url' } as const;
 const linkCount = (n: number) => `${n} link${n === 1 ? '' : 's'}`;
 
 /**
@@ -681,6 +683,15 @@ export function InstanceInspector({
   // Buttons with no link are left out of the site: flag each at the field that sets its link. Hide is offered there
   // only when that field and the label belong to the same one button (not a link or label every item shares).
   const unlinked = unlinkedAt(state, owner, node.id);
+  // The footer's social links that go nowhere, which it leaves out: each says so at its Profile (#4049).
+  const footer = shippedCode(state, def) === 'shell.footer';
+  const socialUnlinked = new Set(
+    footer && !isBinding(node.props.social)
+      ? footerSocialUnlinked(state, def, {
+          social: Object.hasOwn(node.props, 'social') ? node.props.social : def.properties.social?.default
+        }).map((x) => x.itemId)
+      : []
+  );
   const hideAction = (b: UnlinkedButton | undefined) =>
     b?.hide
       ? {
@@ -738,8 +749,10 @@ export function InstanceInspector({
     const form = formNotes(key);
     const details = detailShown.filter((d) => d.prop === key && d.itemId !== undefined && d.field !== undefined);
     const linked = unlinked.some((b) => b.link?.prop === key && b.link.itemId);
-    if (!linked && !details.length) return form;
+    const social = key === 'social' && socialUnlinked.size > 0;
+    if (!linked && !details.length && !social) return form;
     return (item: ListItem, i: number): ListItemNote | undefined => {
+      if (social && socialUnlinked.has(item.id)) return { field: 'link', error: SOCIAL_UNLINKED_NOTE };
       const b = linked ? unlinked.find((x) => x.link?.prop === key && x.link.itemId === item.id) : undefined;
       const own = hideAt(b, item.id);
       const note =
@@ -1111,6 +1124,7 @@ export function InstanceInspector({
                     }
                     read={() => readProp(owner, node.id, key)}
                     submenus={key === 'links' && headerMenuId === node.id}
+                    linkStarts={footer && key === 'social' ? SOCIAL_LINK_STARTS : undefined}
                     alive={propAlive(owner, node.id, key)}
                     itemAlive={(itemId, field) => rowAlive(owner, node.id, key, itemId, field)}
                     onTable={(edit) =>

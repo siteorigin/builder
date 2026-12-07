@@ -8,6 +8,9 @@ import { treeFor } from '@shared/model';
 export const unlinkedNote = (b: Pick<UnlinkedButton, 'hide'>) =>
   `No link yet, so visitors won’t see this button. Choose where it goes${b.hide ? ', or hide it' : ''}.`;
 
+/** Said under a footer social link's Profile, and on its closed row, while it has none: the footer leaves it out. */
+export const SOCIAL_UNLINKED_NOTE = 'No profile address yet, so this icon doesn’t show in the footer. Add the address.';
+
 /**
  * The unlinked buttons a page or header/footer node renders and reports as its own: a placed component's buttons
  * (each with the field that sets it, when the placement's content does), or the node itself when it is a button.

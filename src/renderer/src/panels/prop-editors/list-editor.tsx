@@ -151,6 +151,7 @@ export function ListEditor({
   order,
   submenus,
   refused,
+  linkStarts,
   error
 }: {
   name: string;
@@ -177,6 +178,8 @@ export function ListEditor({
    */
   submenus?: boolean;
   refused?: (at: { field?: string; itemId?: string }) => string | undefined;
+  /** The kind each named link field opens as while it goes nowhere, by field (a footer's social profiles: a web address). */
+  linkStarts?: Readonly<Record<string, 'url'>>;
   /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string;
 }) {
   // Opens on the item of this list already revealed on the page (a part of it was selected, and the list is shown
@@ -855,6 +858,7 @@ export function ListEditor({
                                     : undefined
                                 }
                                 everywhere={everywhere}
+                                linkStart={linkStarts?.[key]}
                               />
                             </ImagePlaceItem.Provider>
                           </FieldHome>

@@ -2184,6 +2184,64 @@ export function unlinkedMenuLinks(state: ProjectState, tree: NodeTree): Unlinked
   return out;
 }
 
+/** A social link in a footer with no profile to go to, which the footer leaves out: its icon never shows. */
+export interface UnlinkedSocialLink {
+  /** The footer's node in the page or shell tree (the outermost placement, for a footer inside a component). */
+  nodeId: string;
+  /** The social link, in the footer's `social`. */
+  itemId: string;
+  /** What screen readers call it (its Name), or "Social link" while it has none. */
+  label: string;
+  /** Set when the footer is placed at `nodeId` itself with its own social links, so the item's Profile can be opened. */
+  direct?: boolean;
+}
+
+/**
+ * The items of the shipped footer's social links that have no destination, by item ID, with what each is
+ * called. The footer renders an item only when its link goes somewhere (Foundation's ShellFooter), so these never show.
+ */
+export function footerSocialUnlinked(
+  state: ProjectState,
+  def: ComponentDefinition,
+  props: Record<string, unknown>
+): Array<{ itemId: string; label: string }> {
+  if (shippedCode(state, def) !== 'shell.footer' || !Array.isArray(props.social)) return [];
+  const schema = def.properties.social;
+  const fields = schema?.type === 'list' ? schema.fields : {};
+  const field = (item: unknown, k: string) =>
+    item && typeof item === 'object' && Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : fields[k]?.default;
+  const out: Array<{ itemId: string; label: string }> = [];
+  (props.social as unknown[]).forEach((item, i) => {
+    if (resolveLink(field(item, 'link') as LinkValue | undefined, { state })) return;
+    const label = String(field(item, 'label') ?? '').trim() || 'Social link';
+    out.push({ itemId: String((item as { id?: unknown } | null)?.id ?? i), label });
+  });
+  return out;
+}
+
+/**
+ * Social links in the theme's footer with no profile to go to: the footer leaves each one
+ * out, so its icon never shows and nothing on the page says why.
+ */
+export function unlinkedSocialLinks(state: ProjectState, tree: NodeTree): UnlinkedSocialLink[] {
+  const out: UnlinkedSocialLink[] = [];
+  const seen = new Set<string>();
+  walkRendered(state, tree, {
+    everyState: true,
+    code: (def, props, reportId, _placement, n, _scope, inDef) => {
+      const direct = !inDef && n.id === reportId && !isBinding(n.props.social);
+      for (const { itemId, label } of footerSocialUnlinked(state, def, props)) {
+        // A footer repeated for each item of a list shows the same social link each time: one change fixes them all.
+        const key = JSON.stringify([reportId, itemId]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ nodeId: reportId, itemId, label, ...(direct ? { direct: true } : {}) });
+      }
+    }
+  });
+  return out;
+}
+
 /** Where a piece of shown content is stored: a field of the page or shell node itself, or a field of its placement. */
 export type ContentSource =
   | { kind: 'node'; field: 'text' | 'label' | 'link' | 'image' }

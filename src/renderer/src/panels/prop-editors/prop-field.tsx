@@ -54,6 +54,7 @@ function PropFieldBody({
   order,
   submenus,
   refused,
+  linkStarts,
   setProps,
   copyOnly,
   sameTab,
@@ -117,6 +118,8 @@ function PropFieldBody({
    * `field`) was refused, said at that field in place of an error toast (see claimRefusals).
    */
   refused?: (at: { field?: string; itemId?: string }) => string | undefined;
+  /** For a list: the kind each named link field of an item opens as while it goes nowhere (see ListEditor). */
+  linkStarts?: Readonly<Record<string, 'url'>>;
   /** For a computed list: change other properties of the placement (its category, say) as one edit, from its empty state. */
   setProps?: (patch: Record<string, unknown>, label: string) => void;
   /** A live session's copy editor's field (#1318): a picture is replaced from the library and described, nothing more. */
@@ -161,6 +164,7 @@ function PropFieldBody({
           order={order}
           submenus={submenus}
           refused={refused}
+          linkStarts={linkStarts}
           error={refused?.({}) ?? missingNote(schema, value)}
         />
       </FieldHome>

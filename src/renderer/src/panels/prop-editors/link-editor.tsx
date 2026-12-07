@@ -50,7 +50,8 @@ export function LinkEditor({
   sameTab,
   kindId: givenKindId,
   caption,
-  words
+  words,
+  startAs
 }: {
   value: LinkValue;
   onChange: (v: LinkValue, edit?: PendingEdit) => void;
@@ -63,6 +64,11 @@ export function LinkEditor({
   /** The ID of the kind of link's select, for a caller whose visible label (“Link”) is a label for it. */ kindId?: string;
   /** That visible label, kept in the select's name when its own name ("… link type") doesn't already say it. */ caption?: string;
   /** The link's own words, when the caller knows them: a counted click's name while it has none of its own. */ words?: string;
+  /**
+   * The kind a link with no destination opens as, its field ready to type in (a footer's social link starts as a web
+   * address, #4049). It saves nothing until something is typed, and choosing No link keeps the link as it is.
+   */
+  startAs?: 'url';
 }) {
   const v = value ?? { type: 'none', target: '' };
   const counts = useContext(CountsLinks);
@@ -78,7 +84,13 @@ export function LinkEditor({
   );
   // A type that needs a destination before it is a valid link (an address, a number) waits here until one
   // is entered; a new value (an undo, another selection) ends the wait.
-  const [pending, setPending] = useState<LinkValue['type'] | null>(null);
+  const [chosen, setPending] = useState<LinkValue['type'] | null>(null);
+  // No link chosen here, for a link that opens as another kind: it then stays No link, cleared or not.
+  const [declined, setDeclined] = useState(false);
+  // The kind a link that goes nowhere opens as (startAs), read from the saved value as it is now, so its field stays
+  // in place while the saved link is cleared under it (an undo, a change on disk).
+  const opening = startAs && v.type === 'none' && !declined ? startAs : null;
+  const pending = chosen ?? opening;
   // What is wrong with a destination typed for an address, email or phone link, shown beside the field, which
   // keeps the text, unsent, until it is corrected or discarded with Escape (the project would refuse it).
   const [problem, setProblem] = useState<string | null>(null);
@@ -150,6 +162,7 @@ export function LinkEditor({
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
+    setDeclined(t === 'none');
     if (t === v.type) return setPending(null);
     if (t === 'none') onChange({ type: 'none', target: '' });
     else if (t === 'collection' && indexes.length)
@@ -437,7 +450,7 @@ export function LinkEditor({
                   // A long address wraps, so the part that tells two links on one site apart is never hidden.
                   wrap={type !== 'tel'}
                   value={target}
-                  autoFocus={!!pending}
+                  autoFocus={!!chosen}
                   aria-describedby={
                     [problem ? problemId : '', still ? pendingId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined
                   }
