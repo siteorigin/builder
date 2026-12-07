@@ -26,9 +26,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
 /**
  * About what a request without the page tools takes before its message: a selection's, a component's or a question's.
  * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
- * motion style the site takes from its theme (#3510).
+ * motion style the site takes from its theme (#3510). It grew from 3728 to 3961 with the style tools' filter layers,
+ * blend mode and outline properties (#4522, #4800, #4806).
  */
-export const SMALL_OVERHEAD_TOKENS = 3728;
+export const SMALL_OVERHEAD_TOKENS = 3968;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
