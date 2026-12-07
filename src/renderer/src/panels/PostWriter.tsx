@@ -2145,10 +2145,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     setMode('preview');
     // Once the canvas shows again; a preview still starting opens the post once it is ready.
     requestAnimationFrame(() => {
-      // The writer (and the button pressed) is hidden now: focus goes to the sidebar's way back to it.
+      // The writer (and the button pressed) is hidden now: focus goes to the sidebar's way back to it, or the Previewing
+      // bar's while Preview has the sidebar put away (#4051).
       const now = document.activeElement;
       if (!now || now === document.body || now === from || now.closest('[hidden]'))
-        document.querySelector<HTMLElement>('.posts-panel .posts-previewing .btn')?.focus();
+        [...document.querySelectorAll<HTMLElement>('.posts-panel .posts-previewing .btn, .preview-pill > button:last-child')]
+          .find((b) => b.offsetParent !== null)
+          ?.focus();
       // The preview ended before it began (a page chosen): the canvas stays on the page the editor names (#578).
       if (getState().postView !== 'preview' || getState().post?.entryId !== post.entryId) return;
       const c = getState().snapshot?.state.collections[post.collectionId];

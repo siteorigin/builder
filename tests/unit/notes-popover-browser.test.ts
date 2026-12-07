@@ -413,7 +413,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.waitForFunction(`${read}.postView === 'preview'`);
     expect(await page.evaluate(read)).toMatchObject({
       mode: 'preview',
-      leftTab: 'posts',
+      // Preview puts the sidebar away for the canvas (#4051).
+      leftTab: null,
       post: { collectionId: 'posts', entryId: 'en_kiln' },
       postView: 'preview'
     });

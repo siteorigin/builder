@@ -47,6 +47,7 @@ import {
   toggleSidebar,
   useStore,
   aiOpenAsked,
+  leftTabAsked,
   layoutChange,
   layoutDrivenNow,
   type LeftTab,
@@ -61,6 +62,7 @@ import { entryRoute } from '@shared/collections';
 import { saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from './lib/workspace';
 import { focusWritingShown } from './lib/focus-writing';
+import { chosenLeftTab } from './lib/preview-panels';
 import { holdingWriterPlace } from './lib/writer-place';
 import { waitingPreview } from './lib/posts';
 import { followSmallWindowEdits, keepingPages } from './lib/small-window-pages';
@@ -885,8 +887,12 @@ export function Editor() {
       const from = beforeZoom.current;
       beforeZoom.current = null;
       // Only in the same workspace: one entered or left since (#2886) is the author's own choice of list.
-      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace)
-        setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
+      if (from && from.opening === opening && !s.leftTab && s.workspace === from.workspace) {
+        // Site Preview has the sidebar put away (#4051): it is the list that comes back when Preview ends.
+        const tucked = s.previewPanels;
+        if (tucked && !tucked.chose.left) setState({ previewPanels: { ...tucked, leftTab: from.leftTab } });
+        else setState({ leftTab: from.leftTab, focusWriting: s.focusWriting });
+      }
       return;
     }
     if (!s.leftTab || !(s.dockOpen || s.aiOpen)) return;
@@ -898,6 +904,11 @@ export function Editor() {
     () =>
       useStore.subscribe((s, prev) => {
         if (beforeZoom.current && s.leftTab && s.leftTab !== prev.leftTab) beforeZoom.current = null;
+        // Site Preview ended in a one-panel window with the right side's panel back (#4051): the sidebar's list it put
+        // away comes back as the window widens, as one given way for the room would.
+        const owed = prev.previewPanels && !s.previewPanels && !s.leftTab ? chosenLeftTab(prev) : null;
+        if (owed && compactSidePanels(window.innerWidth))
+          beforeZoom.current = { opening: s.snapshot?.workspaceKey, leftTab: owed as LeftTab, workspace: s.workspace };
       }),
     []
   );
@@ -1263,7 +1274,13 @@ export function Editor() {
 
   useEffect(() => {
     const unsub = useStore.subscribe((s, prev) => {
-      if (s.leftTab !== prev.leftTab || s.rightTab !== prev.rightTab) saveLocal({ leftTab: s.leftTab ?? undefined, rightTab: s.rightTab });
+      // The author's list, not the sidebar site Preview put away for the canvas (#4051): their saved layout stays.
+      // Nor the list Preview's end could not give back for want of room: the update that ends it saves a list only if it
+      // asked for one.
+      const ended = !!prev.previewPanels && !s.previewPanels && !leftTabAsked();
+      const left = ended ? chosenLeftTab(prev) : chosenLeftTab(s);
+      if (left !== chosenLeftTab(prev)) saveLocal({ leftTab: (left as LeftTab) ?? undefined, rightTab: s.rightTab });
+      else if (s.rightTab !== prev.rightTab) saveLocal({ rightTab: s.rightTab });
       // Over this computer's own project: a guest's column is the session's, not the project's.
       // Only the author's own choice: never the column given way for another panel, or for want of room.
       if (s.aiOpen !== prev.aiOpen && aiOpenAsked() && !layoutDrivenNow() && s.screen === 'editor' && !isRemoteShell(s))

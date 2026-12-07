@@ -130,6 +130,7 @@ import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
 import type { CanvasDraftOffer } from './lib/canvas-drafts';
+import { chosenLeftTab, previewPutsPanelsAway, type PreviewPanels } from './lib/preview-panels';
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import type { NewEntryDraft } from './lib/new-entry';
@@ -746,6 +747,11 @@ export interface State {
    */
   dockSteppedAside: boolean;
   /**
+   * The panels site Preview put away to give the canvas the window's width (#4051), while it shows: leaving it gives
+   * them back (lib/preview-panels). Never saved.
+   */
+  previewPanels: PreviewPanels | null;
+  /**
    * The widths the sidebar and the right side were given (lib/layout fits them to the window when it is too small for
    * both). The right side has one width, whichever of the AI, the Inspector and Site styles shows (#3021).
    */
@@ -1180,6 +1186,7 @@ const live = create<State>((set) => ({
   aiOpen: false,
   focusWriting: null,
   dockSteppedAside: false,
+  previewPanels: null,
   leftWidth: PANEL_DEFAULTS.left,
   rightWidth: PANEL_DEFAULTS.right,
   styleScope: 'base',
@@ -1649,11 +1656,23 @@ let aiAsked = false;
  */
 export const aiOpenAsked = (): boolean => aiAsked;
 
+/** Whether the update being applied named `leftTab` itself (leftTabAsked). */
+let leftAsked = false;
+/**
+ * Read by a subscriber while an update is applied: whether that update asked for the sidebar itself. The panels site
+ * Preview gives back as it ends (#4051) are no choice of the author's, and are not saved as one.
+ */
+export const leftTabAsked = (): boolean => leftAsked;
+
 export const setState = (p: Partial<State>) => {
   const before = getState();
   // Kept for this update's subscribers, and given back to an outer update once a subscriber's own update is done.
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
+  const outerLeftAsked = leftAsked;
+  leftAsked = 'leftTab' in p;
+  // The panels the caller named itself: what the store adds below (the dock given back, room made) is no choice (#4051).
+  const named = { left: 'leftTab' in p, right: 'dockOpen' in p || 'aiOpen' in p };
   // The right panel waiting for a pick (#3765) waits no more once anything shows or hides the right side.
   if (before.dockAwaitsPick && !('dockAwaitsPick' in p) && ('dockOpen' in p || 'aiOpen' in p)) p = { ...p, dockAwaitsPick: false };
   // A panel the author asks for while focus writing mode hides them all ends the mode, so it shows (#3028). Not a move
@@ -1665,6 +1684,12 @@ export const setState = (p: Partial<State>) => {
     p = { ...p, contentReturn: null, contentRequest: null };
   const win = typeof window !== 'undefined';
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
+  p = previewPutsPanelsAway(before, p, {
+    fresh: 'screen' in p,
+    layout: layoutDriven,
+    compact: win && compactSidePanels(window.innerWidth),
+    named
+  });
   const one = oneRightPanel(before, p);
   // The AI column put away for the dock is the author's choice too (#3008): the project opens on the dock next time.
   if (one.aiOpen === false && !('aiOpen' in p) && !('screen' in p)) aiAsked = true;
@@ -1686,7 +1711,7 @@ export const setState = (p: Partial<State>) => {
   // The panel showing as the SEO view or Site settings opens is where leaving it goes back to: the list of a workspace
   // whose list was hidden, Pages for a hidden sidebar, or a project just opened with the view showing.
   if ((p.workspace === 'seo' || p.workspace === 'site') && (before.workspace !== p.workspace || 'screen' in p))
-    rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : (before.leftTab ?? before.workspace ?? 'pages'));
+    rememberPanelBefore(p.workspace, 'screen' in p ? 'pages' : ((chosenLeftTab(before) as LeftTab | null) ?? before.workspace ?? 'pages'));
   // A theme component shown from the Components tab goes as the tab closes or the project changes (#3470).
   if (
     before.componentPreview &&
@@ -1705,6 +1730,7 @@ export const setState = (p: Partial<State>) => {
     useStore.setState(setAsideFollows(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))), narrowed));
   } finally {
     aiAsked = outerAsked;
+    leftAsked = outerLeftAsked;
   }
 };
 

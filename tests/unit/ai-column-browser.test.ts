@@ -454,6 +454,56 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     expect(await state('[s.leftTab, s.dockOpen, s.aiOpen]')).toEqual([null, false, false]);
   });
 
+  /** The sidebar and right panel patches saved with the project since the last clear (#4051). */
+  const tabSaves = () =>
+    page!.evaluate<object[]>(
+      `window.__saved.filter((p) => Object.hasOwn(p, 'leftTab') || Object.hasOwn(p, 'rightTab')).map((p) => Object.hasOwn(p, 'leftTab') ? { leftTab: p.leftTab ?? null, rightTab: p.rightTab } : { rightTab: p.rightTab })`
+    );
+  const mode = (name: 'Edit' | 'Preview') =>
+    page!.getByRole('radiogroup', { name: 'Mode', exact: true }).getByRole('radio', { name, exact: true }).click();
+  const settle = async (leftTab: string) => {
+    await page!.evaluate(`window.__set({ leftTab: ${JSON.stringify(leftTab)} })`);
+    await expect.poll(tabSaves).toContainEqual({ leftTab, rightTab: 'inspect' });
+    await page!.evaluate('window.__saved.length = 0');
+  };
+
+  it('puts both side panels away in site Preview, rails kept, and Edit gives them back without saving either (#4051)', async () => {
+    await open(1440);
+    await settle('layers');
+    await mode('Preview');
+    await expect.poll(async () => (await layout()).sidebar).toBe(0);
+    let l = await layout();
+    expect([l.dock, l.ai]).toEqual([0, 0]);
+    expect(l.rail).toContain('Inspector');
+    expect(await page!.locator('.rail [data-rail="layers"]').isVisible()).toBe(true);
+    expect(await page!.locator('.preview-pill').getByRole('button', { name: 'Back to editing' }).isVisible()).toBe(true);
+    expect(await tabSaves()).toEqual([]);
+    // A view chosen on the right rail while the sidebar is put away saves that view, and the sidebar's list as it was.
+    await page!.locator('.rail-right [data-rail="styles"]').click();
+    expect(await state('[s.leftTab, s.dockOpen, s.rightTab]')).toEqual([null, true, 'styles']);
+    expect(await tabSaves()).toEqual([{ rightTab: 'styles' }]);
+    await mode('Edit');
+    await expect.poll(async () => (await layout()).sidebar).toBeGreaterThan(0);
+    l = await layout();
+    expect(l.dock).toBeGreaterThan(0);
+    expect(await state('[s.leftTab, s.rightTab]')).toEqual(['layers', 'styles']);
+    expect(await tabSaves()).toEqual([{ rightTab: 'styles' }]);
+  });
+
+  it('keeps the saved list when site Preview ends in a one-panel window, and gives it back as the window widens (#4051)', async () => {
+    await open(1728);
+    await settle('layers');
+    await mode('Preview');
+    await expect.poll(async () => (await layout()).sidebar).toBe(0);
+    await page!.setViewportSize({ width: 900, height: 860 });
+    await mode('Edit');
+    await expect.poll(async () => (await layout()).dock).toBeGreaterThan(0);
+    expect(await state('s.leftTab')).toBe(null);
+    expect(await tabSaves()).toEqual([]);
+    await page!.setViewportSize({ width: 1728, height: 860 });
+    await expect.poll(() => state('s.leftTab')).toBe('layers');
+  });
+
   it('is the right side’s one panel in the compact layout, sharing the window’s one slot with the sidebar', async () => {
     await open(900);
     // One panel shows at a time: the right panel, the sidebar giving way as the editor opened.
