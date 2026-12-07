@@ -505,9 +505,14 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     it('holds a clicked member for the section while it stays selected, and only there', async () => {
       const person = team.people[0];
       const revealed = () => page.evaluate(() => (globalThis as unknown as { revealed: () => { itemId: string } | null }).revealed());
-      const hold = () =>
+      // Held, then the section selected at once, as a click on the page does it.
+      const holdAndSelect = () =>
         page.evaluate(
-          ([ref, id]) => (globalThis as unknown as { hold: (r: unknown, l: string, i: string) => void }).hold(ref, 'people', id),
+          ([ref, id]) => {
+            const g = globalThis as unknown as { hold: (r: unknown, l: string, i: string) => void; store: (p: unknown) => void };
+            g.hold(ref, 'people', id);
+            g.store({ selection: ref });
+          },
           [team.placement, person.id] as const
         );
       // No list here to take it over: only the hold keeps it.
@@ -515,8 +520,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       await page.evaluate(() => (globalThis as unknown as { unmount: () => void }).unmount());
       // The Inspector closed: the item waits for it, past the second a shown Inspector gets.
       await store({ dockOpen: false, selection: null });
-      await hold();
-      await store({ selection: team.placement });
+      await holdAndSelect();
       await page.waitForTimeout(1300);
       expect((await revealed())?.itemId).toBe(person.id);
       // Another element selected lets go of it at once.
@@ -524,8 +528,7 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       expect(await revealed()).toBeNull();
       // With the Inspector on screen and no list taking it over, it goes after a second.
       await store({ dockOpen: true, rightTab: 'inspect', selection: null });
-      await hold();
-      await store({ selection: team.placement });
+      await holdAndSelect();
       expect((await revealed())?.itemId).toBe(person.id);
       await expect.poll(revealed, { timeout: 3000 }).toBeNull();
     });
