@@ -12,7 +12,7 @@ export const FIND_ACTIVE_HIGHLIGHT = 'chat-find-active';
 const UNSEARCHED =
   '.sr-only, [aria-hidden="true"], svg, input, textarea, select, .turn-foot, .result-foot, .steps-earlier, .report-toggle, .chat-empty';
 /** Where a run of words ends: a match never spans two paragraphs, list items, cells or messages. */
-const BLOCKS = 'p, li, td, th, h1, h2, h3, h4, h5, h6, pre, blockquote, div, dt, dd, ul, ol, table, figcaption';
+const BLOCKS = 'p, li, td, th, h1, h2, h3, h4, h5, h6, pre, blockquote, div, dt, dd, ul, ol, table, figcaption, .detail';
 
 /**
  * A match in the transcript: its range, and what keeps Find on it as the log changes: its message, which match it is in
@@ -28,6 +28,12 @@ export interface TranscriptHit {
 
 /** How many characters before a match tell it from the others. */
 const BEFORE = 24;
+/** The words just before a match, without the marks a reply still streaming shows until they become formatting (`**`). */
+const wordsBefore = (text: string, at: number) =>
+  text
+    .slice(0, at)
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .slice(-BEFORE);
 
 /**
  * Every match of the search in the log's shown words, in reading order. Words split across formatting (a bold word, a
@@ -77,7 +83,7 @@ export function transcriptHits(log: HTMLElement, match: FindMatch): TranscriptHi
       range.setEnd(...point(b, true));
       const nth = counts.get(message) ?? 0;
       counts.set(message, nth + 1);
-      hits.push({ range, message, nth, before: text.slice(Math.max(0, a - BEFORE), a) });
+      hits.push({ range, message, nth, before: wordsBefore(text, a) });
     }
   };
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {

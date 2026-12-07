@@ -2664,15 +2664,18 @@ export function Chat() {
     const list = listed?.list ?? [];
     if (!listed && !getState().conversation?.messages.length) return;
     // A new conversation left before anything was sent is not saved, so its draft is offered here instead.
-    const unsent = unsentDrafts(
-      getState().chatDrafts,
-      list.map((c) => c.id),
-      getState().conversation?.id,
-      getState().chatImages,
-      getState().chatTextFiles,
-      getState().chatCopiedComponent,
-      getState().chatScreenshots
-    );
+    // Without the list, which drafts belong to saved conversations is unknown: none is offered.
+    const unsent = !listed
+      ? []
+      : unsentDrafts(
+          getState().chatDrafts,
+          list.map((c) => c.id),
+          getState().conversation?.id,
+          getState().chatImages,
+          getState().chatTextFiles,
+          getState().chatCopiedComponent,
+          getState().chatScreenshots
+        );
     // The conversation open now, as it is at the moment of the copy: a reply still arriving is copied as far as it has come.
     const current = getState().conversation;
     const copyable = !!current?.messages.length;

@@ -92,6 +92,9 @@ describe('transcriptMarkdown', () => {
     expect(markdown).toContain('const a = 1;\n```\n\n## You\n\nThanks');
     const long = transcriptMarkdown(chat([reply('a1', '~~~~\n~~~\nstill code')])).markdown;
     expect(long).toContain('~~~~\n~~~\nstill code\n~~~~\n');
+    // Words after a closing marker make it part of the code, and a Windows line end changes nothing.
+    expect(transcriptMarkdown(chat([reply('a1', '```\n``` not a close\ncode')])).markdown).toContain('code\n```\n');
+    expect(transcriptMarkdown(chat([reply('a1', 'Here:\r\n```ts\r\nconst a = 1;')])).markdown).toContain('const a = 1;\n```\n');
   });
 
   it('leaves closed fences and inline triple backticks as they are', () => {
@@ -199,5 +202,6 @@ describe('transcriptMatcher and plainMarkdown', () => {
       'Also reset billing address and snake_case'
     );
     expect(plainMarkdown('## Heading\n- item one\n1. first')).toBe('Heading\nitem one\nfirst');
+    expect(plainMarkdown('reset _billing_ address, __really__')).toBe('reset billing address, really');
   });
 });

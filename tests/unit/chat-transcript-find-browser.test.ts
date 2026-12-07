@@ -183,7 +183,9 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
   const find = async (q: string) => {
     await box().focus();
     await page.keyboard.press('Meta+f');
-    await expect.poll(() => field().evaluate((el) => el.matches(':focus'))).toBe(true);
+    await expect
+      .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null"))
+      .toBe('Find in this conversation');
     await field().fill(q);
     await frames();
   };
@@ -204,7 +206,7 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(await count()).toBe('1 of 4');
     await field().press('Escape');
     await expect.poll(() => page.locator('.chat-find').count()).toBe(0);
-    await expect.poll(() => box().evaluate((el) => el.matches(':focus'))).toBe(true);
+    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).toBe('Message');
     expect(await painted()).toEqual({ all: 0, active: '', inView: false });
   });
 

@@ -36,13 +36,13 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
  */
 function closeFences(text: string): string {
   let open: string | null = null;
-  for (const line of text.split('\n')) {
+  for (const line of text.split(/\r?\n/)) {
     const f = FENCE.exec(line);
     if (!f) continue;
     const [, marker, rest] = f;
     if (!open) {
       if (marker[0] !== '`' || !rest.includes('`')) open = marker;
-    } else if (marker[0] === open[0] && marker.length >= open.length && !rest.trim()) open = null;
+    } else if (marker[0] === open[0] && marker.length >= open.length && /^[ \t]*$/.test(rest)) open = null;
   }
   return open ? `${text}\n${open}` : text;
 }
@@ -174,12 +174,14 @@ export function transcriptMatcher(query: string): ((text: string) => Iterable<[n
 }
 
 /**
- * Markdown's markup taken out of words, so a search finds what the reader sees ("**billing** [address](…)"). Underscores
- * stay, since code and names (snake_case) show them; an emphasis marked with them is also searched in the raw words.
+ * Markdown's markup taken out of words, so a search finds what the reader sees ("**billing** [address](…)"). An
+ * underscore inside a word stays (snake_case shows it); one at a word's edge marks emphasis and goes.
  */
 export function plainMarkdown(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/(\*\*|\*|~~|`+)/g, '')
+    .replace(/(^|[^\p{L}\p{N}_])_+(?=\S)/gmu, '$1')
+    .replace(/(?<=\S)_+(?=[^\p{L}\p{N}_]|$)/gmu, '')
     .replace(/^ {0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '');
 }
