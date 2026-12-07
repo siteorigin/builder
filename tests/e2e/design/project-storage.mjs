@@ -124,7 +124,7 @@ if (!saved.ok) throw new Error(`saving a version failed: ${saved.message}`);
 await win.getByRole('radio', { name: /^Unused/ }).click();
 await pause(300);
 await win.locator('.asset-cleanup .btn-danger').click();
-await storage.getByText('Kept for Undo').waitFor({ timeout: 30000 });
+await storage.getByText('Kept for Undo', { exact: true }).waitFor({ timeout: 30000 });
 await storage.getByText('Saved versions').waitFor({ timeout: 30000 });
 await pause(400);
 await scrollBody('end');

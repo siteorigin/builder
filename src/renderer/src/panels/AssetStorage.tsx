@@ -235,7 +235,7 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
       toast([`Freed ${formatBytes(r.freed ?? 0)}.`, r.message ?? ''].filter(Boolean).join(' '), 'info');
       refresh();
       // When freeing empties the footer too (nothing else in Assets or saved), focus goes straight to Add.
-      close(true, !shown.media.files && !shown.versions.count && plan.files.files === shown.kept.files);
+      close(true, !shown.media.files && !shown.versions.count && !shown.versions.historyBytes && plan.files.files === shown.kept.files);
     } else {
       setError(
         r

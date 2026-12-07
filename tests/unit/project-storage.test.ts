@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
+import type { StorageInfo } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { describeTrim, formatBytes, freeingNote, storageBreakdown, unusedImagesNote } from '../../src/renderer/src/lib/storage';
@@ -214,6 +215,8 @@ describe('project storage', () => {
 
     const info = await s.storageInfo();
     const plan = info.reclaim!;
+    // The edit after the removal stays, with the history it needs.
+    expect(plan.keptUndo).toBe(1);
     // Freeing trims Undo history as well as deleting the removed files: the button offers both.
     expect(plan.files.bytes).toBe(6000);
     expect(plan.historyBytes).toBeGreaterThan(0);
@@ -657,6 +660,31 @@ describe('the Free up space dialog wording', () => {
     expect(unusedImagesNote(2, { search: true, series: 'Holiday' })).toBe(
       '2 unused images match your search in Holiday. You can undo removing them.'
     );
+  });
+
+  it('lists Undo history and versions in the footer breakdown only when they take space, the total adding up every row (issue 4222)', () => {
+    const info = (history: { steps: number; bytes: number }, versions: { count: number; bytes: number; historyBytes?: number }) =>
+      ({ media: { files: 2, bytes: 3000 }, kept: { files: 0, bytes: 0 }, history, versions, reclaim: null }) as StorageInfo;
+    expect(storageBreakdown(info({ steps: 0, bytes: 0 }, { count: 0, bytes: 0 }))).toEqual({
+      rows: [{ label: 'In Assets', count: '2 files', bytes: 3000 }],
+      total: 3000
+    });
+    expect(storageBreakdown(info({ steps: 1, bytes: 400 }, { count: 2, bytes: 5000 }))).toEqual({
+      rows: [
+        { label: 'In Assets', count: '2 files', bytes: 3000 },
+        { label: 'Undo history', count: '1 step', bytes: 400 },
+        { label: 'Versions', count: '2 versions', bytes: 5000 }
+      ],
+      total: 8400
+    });
+    // With every version deleted, what the version history keeps of them is still a row.
+    expect(storageBreakdown(info({ steps: 0, bytes: 0 }, { count: 0, bytes: 700, historyBytes: 700 }))).toEqual({
+      rows: [
+        { label: 'In Assets', count: '2 files', bytes: 3000 },
+        { label: 'Versions', count: 'Version history', bytes: 700 }
+      ],
+      total: 3700
+    });
   });
 
   it('names only the parts of Free there are (issue 4222)', () => {
