@@ -785,7 +785,7 @@ export function InstanceInspector({
           aside={
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
-                {def.kind === 'managed' && sharedReach(state, def, owner) && (
+                {def.kind === 'managed' && !designLocked && sharedReach(state, def, owner) && (
                   <Tooltip state="Change this component on every page that uses it">
                     <button className="insp-mini" onClick={editEverywhere}>
                       Edit everywhere <Pencil aria-hidden="true" />

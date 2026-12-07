@@ -307,5 +307,6 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await show(s);
     await page.evaluate(() => (globalThis as unknown as { readOnly: () => void }).readOnly());
     await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design.');
+    expect(await page.locator('#dock-panel-inspect .insp-head').getByRole('button', { name: /^Edit everywhere/ }).count()).toBe(0);
   });
 });
