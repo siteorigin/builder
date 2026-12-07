@@ -342,7 +342,15 @@ describe('a page’s part of the performance report', () => {
     expect(only({ inView: true, loading: 'eager' })).not.toContain('PERF_OFFSCREEN_EAGER');
     expect(only({ inView: false, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
     expect(only({ inView: true, loading: 'lazy' })).not.toContain('PERF_OFFSCREEN_EAGER');
-    expect(only({ inView: false, loading: 'eager' })).toContain('PERF_OFFSCREEN_EAGER');
+    expect(only({ inView: false, loading: 'eager' })).not.toContain('PERF_OFFSCREEN_EAGER'); // no download measured
+    const shared = (inView: boolean) =>
+      codes(
+        sample({
+          resources: [file('/', 'html', 4000), file('/assets/a.jpg', 'images', 9000)],
+          images: [image('/assets/a.jpg', { inView: true }), image('/assets/a.jpg', { inView, slotWidth: null, sizes: null })]
+        })
+      );
+    expect(shared(false)).not.toContain('PERF_OFFSCREEN_EAGER'); // the first screen downloads it anyway
   });
 
   it('shows another host’s files by their host and kind of file alone, and the website’s own without a query', () => {

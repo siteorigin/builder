@@ -552,7 +552,7 @@ describe('what a website export measures of its pages (#1488)', () => {
       sizes,
       copyWidths: [320, 960, 1440],
       inView: false,
-      loading: 'lazy'
+      loading: 'lazy' as const
     });
     const pictured = {
       ...sample,

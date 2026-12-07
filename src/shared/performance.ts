@@ -324,12 +324,14 @@ export function pagePerformance(
   const seenFiles = new Set<string>();
   const seenSizes = new Set<string>();
   const seenEager = new Set<string>();
+  const shownFirst = new Set(sample.images.filter((i) => i.inView).map((i) => i.url));
   for (const img of sample.images) {
     const space = `${img.url} ${Math.round(img.neededWidth)}`;
     const size = bytesOf.has(img.url) ? ` (${bytesText(bytesOf.get(img.url)!)})` : '';
     const name = fileName(img.url);
     // Below the first screen, a picture the page does not load lazily is downloaded before the visitor can see it.
-    if (!img.inView && img.loading !== 'lazy' && !seenEager.has(img.url)) {
+    // Only a file the visit downloaded (an inline picture is no transfer), and not one the first screen shows as well.
+    if (!img.inView && img.loading !== 'lazy' && bytesOf.has(img.url) && !shownFirst.has(img.url) && !seenEager.has(img.url)) {
       seenEager.add(img.url);
       findings.push({
         code: 'PERF_OFFSCREEN_EAGER',
