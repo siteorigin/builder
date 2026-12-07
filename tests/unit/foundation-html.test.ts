@@ -2136,6 +2136,15 @@ describe('media.carousel (issue #381)', () => {
     }
   });
 
+  it('does not announce an unfilled split hero picture by its sample description', () => {
+    const out = authoredHtml('hero.split', {});
+    const slot = out.match(/<div class="[^"]*so-img--placeholder[^"]*"[^>]*>/);
+    expect(slot).not.toBeNull();
+    expect(slot![0]).toContain('aria-hidden="true"');
+    expect(slot![0]).not.toMatch(/role="img"|aria-label=/);
+    expect(out).not.toContain('A calm, light-filled studio workspace');
+  });
+
   it('names a linked slide with no caption and a decorative or missing picture, so its link is never empty', () => {
     const named = (s: ReturnType<typeof slide>) => tags(tags(list(rendered({ slides: [s] }))![2], 'li')[0], 'a')[0];
     const away = { type: 'url', target: 'https://example.com/a' };
