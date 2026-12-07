@@ -31,13 +31,20 @@ function overlayKey(host) {
     items.push(at.getAttribute('data-so-items'));
   return occurrence(host) + '\n' + items.join('\n');
 }
-/** Brings each dialog or drawer, and its button, in line with what the author chose. Safe to repeat. */
+/**
+ * Brings each dialog or drawer, and its button, in line with what the author chose and what the selection shows.
+ * Every one is looked at, with its button or without (a Component Studio state previewed open leaves it out for the
+ * moment), so none keeps a showing it no longer has. Safe to repeat.
+ */
 export function applyOverlaysShown() {
+  for (const host of document.querySelectorAll('[data-so-overlay]')) {
+    const on = bridge.mode === 'edit' && (overlaysShown.has(overlayKey(host)) || overlaysRevealed.has(host));
+    if (host.hasAttribute('data-so-peek') !== on) host.toggleAttribute('data-so-peek', on);
+  }
   for (const button of document.querySelectorAll('[data-so-overlay-peek]')) {
     const host = document.getElementById(button.getAttribute('aria-controls') || '');
     if (!host || !host.hasAttribute('data-so-overlay')) continue;
-    const on = bridge.mode === 'edit' && (overlaysShown.has(overlayKey(host)) || overlaysRevealed.has(host));
-    if (host.hasAttribute('data-so-peek') !== on) host.toggleAttribute('data-so-peek', on);
+    const on = host.hasAttribute('data-so-peek');
     if (button.getAttribute('aria-expanded') !== String(on)) button.setAttribute('aria-expanded', String(on));
   }
 }

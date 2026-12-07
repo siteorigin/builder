@@ -43,7 +43,7 @@ import {
 } from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
-import { askHidden, reconcileHidden, selectionChanged } from './hidden-reveal.js';
+import { askHidden, hiddenWatched, reconcileHidden, selectionChanged } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
 import { setChrome } from './chrome.js';
@@ -208,7 +208,7 @@ export function installCommands() {
         // Where the page hides it (an inactive tab's panel, a closed disclosure, a dialog), what hides it is shown for
         // the moment first, so it is scrolled to where it shows (#4516).
         if (wanted) {
-          askHidden(desc);
+          askHidden(desc, after);
           reconcileHidden();
         }
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };
@@ -578,6 +578,11 @@ export function installCommands() {
       }
       case 'revision':
         bridge.revision = m.payload.revision;
+        // An element asked for at this revision is looked for now (#4516).
+        if (hiddenWatched()) {
+          bridge.hiddenDirty = true;
+          scheduleRects();
+        }
         stopReplay();
         settleMove();
         break;

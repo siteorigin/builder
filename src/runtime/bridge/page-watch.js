@@ -83,8 +83,10 @@ export function installPageWatch() {
     // An update re-rendered the page: a revealed item comes back closed, and without the text being typed. Brought up
     // to date once per frame, however many changes arrive.
     if (bridge.reveal || bridge.typed || revealOpened.size || drafts.size) bridge.revealDirty = true;
-    // A dialog the author shows in place, rendered afresh, shows again before the frame is drawn.
-    if (overlaysShown.size || overlaysRevealed.size) applyOverlaysShown();
+    // A dialog the author shows in place, rendered afresh, shows again before the frame is drawn; one put back while
+    // its button was away (a Component Studio state previewed open) has the button say so once it is back.
+    if (overlaysShown.size || overlaysRevealed.size || document.querySelector('[data-so-overlay-peek][aria-expanded="true"]'))
+      applyOverlaysShown();
     // What was shown for the selection, rendered afresh (a hot update), comes back hidden, and an element asked for may
     // only now mount hidden: shown before the frame is drawn.
     if (hiddenWatched()) bridge.hiddenDirty = true;

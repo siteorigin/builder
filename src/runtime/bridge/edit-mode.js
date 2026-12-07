@@ -104,24 +104,28 @@ export function installEditMode() {
         // One shown for the moment because the selection is inside it: the press hides it, as its button says. One the
         // author hides stays hidden while the selection is inside it.
         const host = document.getElementById(overlayButton.getAttribute('aria-controls') || '');
-        if (host && declineHidden(host, 'overlay')) scheduleRects();
-        else {
-          toggleOverlayShown(overlayButton);
-          if (host && !host.hasAttribute('data-so-peek')) declineHidden(host, 'overlay');
-        }
+        // Still shown by the author's own choice as well (another copy of the same placement shown with its button):
+        // that goes too.
+        if (!(host && declineHidden(host, 'overlay')) || host.hasAttribute('data-so-peek')) toggleOverlayShown(overlayButton);
+        if (host && !host.hasAttribute('data-so-peek')) declineHidden(host, 'overlay');
+        scheduleRects();
         return;
       }
       // A disclosure (an FAQ question) still opens and closes while editing, so what is inside can be reached.
       const summary = e.target.closest && e.target.closest('summary');
       const details = summary && summary.parentElement;
       if (details && details.tagName === 'DETAILS') {
+        // Shown for the selection without being opened (#4516): the press closes it, as it shows open.
+        if (!details.open && declineHidden(details, 'details')) {
+          scheduleRects();
+          return;
+        }
         details.open = !details.open;
         // Closed by the author while the inspector reveals its item: it stays closed, and is no longer the bridge's.
         if (details.open) bridge.revealDeclined.delete(occurrence(details));
         else {
           bridge.revealDeclined.add(occurrence(details));
           revealOpened.delete(details);
-          declineHidden(details, 'details');
         }
         scheduleRects();
       }

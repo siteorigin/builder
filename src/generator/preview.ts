@@ -417,17 +417,20 @@ export function relativeImports(file: string, content: string): string[] {
  * session holds every one, src/engine/draft.ts): it never changes, and a theme pack registered again is a new object, so an entry is
  * never stale.
  */
-const componentStyles = new WeakMap<ProjectState, { theme: unknown; css: string }>();
+const componentStyles = new WeakMap<ProjectState, { theme: unknown; css: Map<string, string> }>();
 
 /** Makes the preview's library files from `shown`, its component styles once per state and theme. */
 function previewMaker(shown: ProjectState): FileMaker {
   return (key, make) => {
-    if (key !== 'components.css' || !isFrozenThrough(shown)) return make(shown);
+    // Kept by key: the editor's styles (components.css#dev) differ from the site's.
+    if (!key.startsWith('components.css') || !isFrozenThrough(shown)) return make(shown);
     const theme = getTheme(shown.site.themeId);
-    const known = componentStyles.get(shown);
-    if (known && known.theme === theme) return known.css;
+    let known = componentStyles.get(shown);
+    if (!known || known.theme !== theme) componentStyles.set(shown, (known = { theme, css: new Map() }));
+    const kept = known.css.get(key);
+    if (kept !== undefined) return kept;
     const css = make(shown);
-    componentStyles.set(shown, { theme, css });
+    known.css.set(key, css);
     return css;
   };
 }

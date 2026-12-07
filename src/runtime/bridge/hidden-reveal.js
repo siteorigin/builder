@@ -4,8 +4,10 @@
 
 import { bridge } from './state.js';
 import { anchorOf, findAll, sameDesc } from './dom.js';
+import { scheduleRects } from './rects.js';
 import { applyOverlaysShown, overlaysRevealed } from './overlays.js';
-import { occurrence, reconcileReveal } from './reveal.js';
+import { occurrence } from './reveal.js';
+import { REVISION_WAIT_MS } from './scroll-to.js';
 
 // An element the editor asks the page to show (`scrollTo`: picked in Layers, found with Find, jumped to from Project
 // health) inside something that hides it (an inactive tab's panel, another option's content, a closed disclosure, a
@@ -13,35 +15,44 @@ import { occurrence, reconcileReveal } from './reveal.js';
 // where it is. They stay shown while the selection stays inside them, and a hot update that renders them afresh shows
 // them again; once the selection leaves, nothing is selected, or the page goes to Preview, each is put back as the
 // page had it. Only the page in the editor's frame changes, never the site's files, and never the component's own
-// state: a panel is marked (SHOWN_ATTR), which only the editor's instrumented styles know, rather than having its
-// classes changed, and a disclosure or a native dialog opens without the events a visitor's press would fire. A pick
-// on the page itself shows nothing new (what it picks shows already), nor does the page hiding the selection later
-// by itself (a state Component Studio previews, closed); and what the site's own styles hide (an element hidden at this
+// state: a panel, or a disclosure, is marked (SHOWN_ATTR), which only the editor's styles know (the instrumented
+// components.css, the bridge's own sheet), so no class of the site's changes, no disclosure opens (none fires a toggle,
+// none closes another of its group), and a native dialog takes its open attribute without a visitor's events. A pick
+// on the page itself shows nothing new (what it picks shows already), nor does the page hiding the selection later by
+// itself (a state Component Studio previews, closed); and what the site's own styles hide (an element hidden at this
 // screen size) stays hidden: Layers says so, and its eye shows it.
 
 /** The classes a component's generated state code hides content with (STATE_OFF_CLASS, CHOICE_OFF_CLASS). */
 const OFF_CLASSES = ['so-state-off', 'so-choice-off'];
-/** Content with one of OFF_CLASSES that the editor's styles show while editing (generator/style-rules.ts). */
+/** A panel or disclosure the editor's styles show while editing (generator/style-rules.ts, bridge.client.js). */
 const SHOWN_ATTR = 'data-so-shown';
 
 /**
- * What this module changed: element -> each way it showed it, { kind: 'details', others } (the disclosures of its
- * named group that closed as it opened), { kind: 'dialog' | 'overlay' | 'class' } or { kind: 'hidden', value }.
+ * What this module changed: element -> each way it showed it, { kind: 'details' | 'dialog' | 'overlay' | 'class' }
+ * or { kind: 'hidden', value }.
  */
 const revealed = new Map();
-/** Containers the author closed or hid on the page while the selection was in them, by where they are. */
+/** Containers the author closed or hid on the page while shown for the element asked for, by where they are. */
 const declined = new Set();
 /**
- * The element shown, or asked to be shown, while the selection stays on it or inside what was shown for it: { desc,
- * pending }. `pending` while it is still to be looked for: just asked (its element may not be on the page yet), or
- * back in Edit after Preview put what was shown for it back.
+ * The element asked to be shown, and then the selection inside what was shown for it: { desc, pending, until, after }.
+ * `pending` while it is still to be looked for: asked, but not on the page yet (inserted, or a hot update on its way,
+ * up to `until`), or asked about a revision the page does not have yet (`after`), or rendered afresh hidden.
  */
 let asked = null;
 
-/** Whether anything is shown for the moment: the page is checked again each time it is measured while it is. */
-export const hiddenRevealed = () => revealed.size > 0;
 /** Whether a change to the page may need something shown, or put back. */
 export const hiddenWatched = () => revealed.size > 0 || !!(asked && asked.pending);
+
+/**
+ * The page hiding again, in place, something shown here (a code component closing its dialog, an update setting the
+ * attribute afresh): no element of the page is added or removed, so the page's own watch never hears of it.
+ */
+const watcher = new MutationObserver(() => {
+  bridge.hiddenDirty = true;
+  scheduleRects();
+});
+const WATCHED = ['open', 'hidden', 'class', SHOWN_ATTR, 'data-so-peek'];
 
 /**
  * Whether the page lays an element out and shows it, with a box or at a place of no size (#4515). Content in a closed
@@ -56,48 +67,51 @@ function chainOf(el) {
   return out;
 }
 
-/** The ways `a` hides what is inside it (`child`, the next element down the chain, or null for `a` itself). */
-function hidingKinds(a, child) {
-  const out = [];
-  // The disclosure's own summary shows while it is closed, and so does the disclosure itself.
-  if (a.tagName === 'DETAILS' && !a.open && child && !(child.tagName === 'SUMMARY' && child === a.querySelector(':scope > summary')))
-    out.push('details');
-  if (a.tagName === 'DIALOG' && !a.open) out.push('dialog');
-  if (a.hasAttribute('data-so-overlay') && !a.hasAttribute('data-so-peek') && !a.hasAttribute('data-so-overlay-open')) out.push('overlay');
-  if (!a.hasAttribute(SHOWN_ATTR) && OFF_CLASSES.some((c) => a.classList.contains(c))) out.push('class');
-  if (a.hasAttribute('hidden')) out.push('hidden');
-  return out;
+/** Whether `a` hides what is inside it in the way `kind` (`child`: the next element down the chain, or null). */
+function hides(a, kind, child) {
+  if (kind === 'details')
+    // The disclosure's own summary shows while it is closed, and so does the disclosure itself.
+    return (
+      a.tagName === 'DETAILS' &&
+      !a.open &&
+      !a.hasAttribute(SHOWN_ATTR) &&
+      !!child &&
+      !(child.tagName === 'SUMMARY' && child === a.querySelector(':scope > summary'))
+    );
+  if (kind === 'dialog') return a.tagName === 'DIALOG' && !a.open;
+  if (kind === 'overlay')
+    return a.hasAttribute('data-so-overlay') && !a.hasAttribute('data-so-peek') && !a.hasAttribute('data-so-overlay-open');
+  if (kind === 'class') return !a.hasAttribute(SHOWN_ATTR) && OFF_CLASSES.some((c) => a.classList.contains(c));
+  return a.hasAttribute('hidden');
 }
+const KINDS = ['details', 'dialog', 'overlay', 'class', 'hidden'];
 
-/** What `el` needs shown: element -> the ways it is shown, those already shown for it included. */
+/**
+ * What `el` needs shown: element -> { kinds: the ways it is shown, those already shown for it included, child: the
+ * element below it on the way to `el` }.
+ */
 function needOf(el) {
   const need = new Map();
   const chain = chainOf(el);
   for (let i = 0; i < chain.length; i++) {
     const a = chain[i];
+    const child = i ? chain[i - 1] : null;
     const kinds = new Set((revealed.get(a) || []).map((r) => r.kind));
-    if (!declined.has(occurrence(a))) for (const k of hidingKinds(a, i ? chain[i - 1] : null)) kinds.add(k);
-    if (kinds.size) need.set(a, kinds);
+    if (!declined.has(occurrence(a))) for (const k of KINDS) if (hides(a, k, child)) kinds.add(k);
+    if (kinds.size) need.set(a, { kinds, child });
   }
   return need;
 }
 
 /** Shows what `a` hides in one way, and says how to put it back. */
 function reveal(a, kind) {
-  if (kind === 'details') {
-    // Opening one of a named group closes the others: those open again once it closes.
-    const name = a.getAttribute('name');
-    const others = name ? [...document.querySelectorAll('details[open]')].filter((d) => d !== a && d.getAttribute('name') === name) : [];
-    a.open = true;
-    return { kind, others };
-  }
   // In place, not modal, so the rest of the page can still be selected, and with no event of a visitor's opening it
   // for the site's own code to answer.
   if (kind === 'dialog') a.setAttribute('open', '');
   else if (kind === 'overlay') {
     overlaysRevealed.add(a);
     applyOverlaysShown();
-  } else if (kind === 'class') a.setAttribute(SHOWN_ATTR, '');
+  } else if (kind === 'class' || kind === 'details') a.setAttribute(SHOWN_ATTR, '');
   else if (kind === 'hidden') {
     const value = a.getAttribute('hidden');
     a.removeAttribute('hidden');
@@ -108,28 +122,55 @@ function reveal(a, kind) {
 
 /** Shown again where the page hid it once more in place, without rendering it afresh. */
 function keepShown(a, r) {
-  if (r.kind === 'details' && !a.open) a.open = true;
-  else if (r.kind === 'dialog' && !a.open) a.setAttribute('open', '');
-  else if (r.kind === 'class' && !a.hasAttribute(SHOWN_ATTR)) a.setAttribute(SHOWN_ATTR, '');
+  if (r.kind === 'dialog' && !a.open) a.setAttribute('open', '');
+  else if ((r.kind === 'class' || r.kind === 'details') && !a.hasAttribute(SHOWN_ATTR)) a.setAttribute(SHOWN_ATTR, '');
   else if (r.kind === 'hidden' && a.hasAttribute('hidden')) a.removeAttribute('hidden');
 }
 
-/** Puts back one way `a` was shown, unless the page has since taken it over. True for a disclosure closed. */
+/** Puts back one way `a` was shown, unless the page has since taken it over. */
 function putBack(a, r) {
-  if (r.kind === 'details') {
-    if (!a.open) return false;
-    a.open = false;
-    for (const d of r.others) if (d.isConnected && !d.open) d.open = true;
-    return true;
-  }
   if (r.kind === 'dialog') {
     if (a.hasAttribute('open') && !a.matches(':modal')) a.removeAttribute('open');
   } else if (r.kind === 'overlay') {
     overlaysRevealed.delete(a);
     applyOverlaysShown();
-  } else if (r.kind === 'class') a.removeAttribute(SHOWN_ATTR);
-  else if (r.kind === 'hidden' && !a.hasAttribute('hidden')) a.setAttribute('hidden', r.value);
-  return false;
+  } else if (r.kind === 'class' || r.kind === 'details') {
+    // Marked for another way too (a panel that is also a disclosure's body): kept for that one.
+    if (!(revealed.get(a) || []).some((x) => x !== r && (x.kind === 'class' || x.kind === 'details'))) a.removeAttribute(SHOWN_ATTR);
+  } else if (r.kind === 'hidden' && !a.hasAttribute('hidden')) a.setAttribute('hidden', r.value);
+}
+
+/** Puts back everything shown that `keep` does not hold. */
+function release(keep = new Set()) {
+  for (const [a, recs] of [...revealed]) {
+    if (keep.has(a)) continue;
+    revealed.delete(a);
+    for (const r of recs) putBack(a, r);
+  }
+}
+
+/** Shows each element of `want` in each of its ways, keeping what is shown already. */
+function show(want) {
+  for (const [a, { kinds, child }] of want) {
+    const recs = revealed.get(a) || [];
+    for (const r of recs) keepShown(a, r);
+    // Each new way checked again as the page is now: what was put back a moment ago, or shown in another way (a
+    // disclosure that is also a panel, marked once), can have changed it.
+    for (const k of kinds) if (!recs.some((r) => r.kind === k) && hides(a, k, child)) recs.push(reveal(a, k));
+    if (recs.length) revealed.set(a, recs);
+  }
+}
+
+/** Watches what is shown here, and nothing else. */
+function watchShown() {
+  watcher.disconnect();
+  for (const a of revealed.keys()) if (a.isConnected) watcher.observe(a, { attributes: true, attributeFilter: WATCHED });
+}
+
+/** The copies of `desc` inside what is shown here, the one that shows first. */
+function insideOf(desc) {
+  const copies = findAll(desc).filter((el) => chainOf(el).some((a) => revealed.has(a)));
+  return copies.find(shows) || copies[0] || null;
 }
 
 /**
@@ -139,53 +180,34 @@ function putBack(a, r) {
  */
 export function reconcileHidden() {
   bridge.hiddenDirty = false;
-  const editing = bridge.mode === 'edit';
-  // Preview puts everything back; what was shown is looked for again back in Edit, while it is still selected.
-  if (!editing && asked && revealed.size) asked.pending = true;
+  const now = performance.now();
+  // Preview shows the page as visitors find it: what was shown is put back, and not shown again on the way back.
+  if (bridge.mode !== 'edit') asked = null;
+  // Asked for an element that never came: the request is over, as the scroll it came with is.
+  if (asked && asked.pending && now > asked.until) asked = null;
   // A hot update rendered what was shown afresh: the selection inside is looked for again.
-  if (asked && [...revealed.keys()].some((a) => !a.isConnected)) asked.pending = true;
-  // Inside what is shown already (another element of an open panel, the panel itself): kept, for this selection now.
-  // The element asked for counts too, while the selection the editor sends with it is still on its way.
+  if (asked && !asked.pending && [...revealed.keys()].some((a) => !a.isConnected))
+    Object.assign(asked, { pending: true, until: now + REVISION_WAIT_MS, after: 0 });
+  // Asked about a revision the page does not have yet: what it shows now is not what the request is about.
+  if (asked && asked.pending && asked.after > bridge.revision) return;
   let inside = null;
-  for (const desc of editing ? [bridge.selected, asked && asked.desc] : []) {
-    inside = desc && findAll(desc).find((el) => chainOf(el).some((a) => revealed.has(a)));
-    if (inside) {
-      asked = { desc, pending: false };
-      break;
-    }
-  }
-  const need = inside ? needOf(inside) : new Map();
-  let closed = false;
-  let changed = false;
-  /** Puts back everything shown that `keep` does not hold. */
-  const release = (keep) => {
-    for (const [a, recs] of [...revealed]) {
-      if (keep.has(a)) continue;
-      for (const r of recs) closed = putBack(a, r) || closed;
-      revealed.delete(a);
-      changed = true;
-    }
-  };
-  /** Shows each element of `want` in each of its ways, keeping what is shown already. */
-  const show = (want) => {
-    for (const [a, kinds] of want) {
-      const recs = revealed.get(a) || [];
-      for (const r of recs) keepShown(a, r);
-      for (const k of kinds) {
-        if (recs.some((r) => r.kind === k)) continue;
-        recs.push(reveal(a, k));
-        changed = true;
+  if (asked && asked.pending) inside = insideOf(asked.desc);
+  else if (bridge.mode === 'edit')
+    for (const desc of [bridge.selected, asked && asked.desc]) {
+      inside = desc ? insideOf(desc) : null;
+      if (inside) {
+        if (!sameDesc(desc, asked && asked.desc)) asked = { desc, pending: false, until: 0, after: 0 };
+        break;
       }
-      revealed.set(a, recs);
     }
-  };
-  if (!editing || !inside) release(new Set());
   if (inside) {
+    asked.pending = false;
+    const need = needOf(inside);
     release(new Set(need.keys()));
     show(need);
-  } else if (editing && asked && asked.pending) {
+  } else if (asked && asked.pending) {
     const els = findAll(asked.desc);
-    // Still to come (inserted, or a hot update on its way): looked for again when the page changes.
+    release();
     if (els.length) {
       asked.pending = false;
       // Each copy in turn (one in each row of a list) until one shows; what shows none is put back.
@@ -195,59 +217,57 @@ export function reconcileHidden() {
           if (!want.size) continue;
           show(want);
           if (shows(el)) break;
-          release(new Set());
+          release();
         }
     }
+  } else if (asked && revealed.size && !findAll(asked.desc).length) {
+    // The selection is taken off the page for a moment (rendered again elsewhere in what is shown): it is waited for,
+    // with what is shown kept as it is.
+    Object.assign(asked, { pending: true, until: now + REVISION_WAIT_MS, after: 0 });
+  } else {
+    release();
+    if (!asked) declined.clear();
   }
-  // The item the inspector reveals may sit in a disclosure closed here: it is opened again for it at once.
-  if (closed && bridge.reveal) reconcileReveal();
+  watchShown();
 }
 
 /**
- * The editor asks to show an element (Layers, Find, Project health, the canvas's own reveal button): it is shown where
- * the page hides it, whatever the author closed for the selection before.
+ * The editor asks to show an element (Layers, Find, Project health, the canvas's own reveal button), on the page as it
+ * is at `revision` or later: it is shown where the page hides it, whatever the author closed there before.
  */
-export function askHidden(desc) {
-  asked = { desc, pending: true };
+export function askHidden(desc, revision) {
+  asked = { desc, pending: true, until: performance.now() + REVISION_WAIT_MS, after: revision };
   declined.clear();
+  bridge.hiddenDirty = true;
 }
 
 /** Another selection: shown for only while it is the one asked for, or inside what is shown for it. */
 export function selectionChanged() {
-  if (asked && !sameDesc(asked.desc, bridge.selected)) {
-    asked = null;
-    declined.clear();
-  }
+  if (asked && !sameDesc(asked.desc, bridge.selected)) asked = null;
 }
 
 /**
- * The author closed or hid, on the page itself, a container (a disclosure's summary, a dialog's own button): it
- * stays as they left it while this selection lasts. True when this module had shown it that way.
+ * The author closed or hid, on the page itself, a container shown here (a disclosure's summary, a dialog's own
+ * button): it stays as they left it while the element asked for is shown. True when this module had shown it that way.
  */
 export function declineHidden(a, kind) {
-  declined.add(occurrence(a));
+  if (asked) declined.add(occurrence(a));
   const recs = revealed.get(a);
   const r = recs && recs.find((x) => x.kind === kind);
   if (!r) return false;
   const left = recs.filter((x) => x !== r);
   if (left.length) revealed.set(a, left);
   else revealed.delete(a);
-  if (kind === 'overlay') {
-    overlaysRevealed.delete(a);
-    applyOverlaysShown();
-  }
+  putBack(a, r);
   return true;
 }
 
 /**
- * The inspector's reveal is done with a disclosure it opened (reveal.js): one the element shown for the selection is
- * in stays open, now for the selection, and is closed once the selection leaves. True when it is.
+ * The bridge itself hid something the element asked for may be in (the inspector's reveal closing a disclosure it
+ * opened, reveal.js): looked for again, as one rendered afresh is. The page hiding it by itself is not.
  */
-export function adoptDisclosure(d) {
-  if (bridge.mode !== 'edit' || !asked || !d.isConnected || revealed.has(d)) return false;
-  const summary = d.querySelector(':scope > summary');
-  const within = findAll(asked.desc).some((el) => el !== d && d.contains(el) && !(summary && summary.contains(el)));
-  if (!within) return false;
-  revealed.set(d, [{ kind: 'details', others: [] }]);
-  return true;
+export function lookAgain() {
+  if (!asked || asked.pending) return;
+  Object.assign(asked, { pending: true, until: performance.now() + REVISION_WAIT_MS, after: 0 });
+  bridge.hiddenDirty = true;
 }

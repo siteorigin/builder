@@ -6,7 +6,7 @@ import { bridge, MAX_TEXT_CHARS } from './state.js';
 import { cssEscape, findAll, rectOf } from './dom.js';
 import { isSeparator, scheduleRects } from './rects.js';
 import { clearTop, comfortable, scrollShown } from './scroll-to.js';
-import { adoptDisclosure } from './hidden-reveal.js';
+import { lookAgain } from './hidden-reveal.js';
 
 let revealKey = '';
 /**
@@ -125,10 +125,10 @@ export function reconcileReveal() {
   for (const d of revealOpened) {
     if (need.has(d)) continue;
     revealOpened.delete(d);
-    // The element shown for the selection is in it too: it stays open for that, until the selection leaves (#4516).
-    if (adoptDisclosure(d)) continue;
     // A detached one too: it may be put back.
     d.open = false;
+    // The element the editor last asked to show may be in it: shown there for the moment instead (#4516).
+    lookAgain();
   }
   for (const d of need) {
     if (d.open) continue;
