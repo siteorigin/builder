@@ -373,6 +373,19 @@ describe('comparing a revision', () => {
       'Hall (1), Hall (2)',
       'Hall (2), Hall (1)'
     ]);
+    // A name made up never reads as another item's own: here one photo is captioned “Hall (1)”, another “Photo 1”.
+    const e = plain('g3', 'as_c', 'Hall (1)');
+    const order = (pictures: unknown[], later: unknown[]) =>
+      sides(
+        (
+          rows(compareRevision(brief, withValues(world, { pictures }), withValues(world, { pictures: later })))[
+            'Posts details/Pictures, photos in order'
+          ].value as { ops: { op: string; text: string }[] }
+        ).ops
+      );
+    expect(order([c, d, e], [e, d, c])).toEqual(['Hall (2), Hall (3), Hall (1)', 'Hall (1), Hall (3), Hall (2)']);
+    const f = plain('g4', 'as_d', 'Photo 1');
+    expect(order([a, f], [f, a])).toEqual(['Photo 2, Photo 1', 'Photo 1, Photo 2']);
   });
 
   it('counts a second copy of one photo as a photo added, and one copy fewer as a photo removed', async () => {

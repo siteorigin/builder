@@ -629,9 +629,10 @@ function orderRow<T extends { id: string }>(
 }
 
 /**
- * One name for each item of a gallery or a list, the same on both sides: its own (`own`, the later side's where it
- * has both), numbered where two items share it, or `unnamed` and its place where it has none. Places and numbers
- * follow the earlier side's order, then the items only the later side has, so a moved item keeps its name.
+ * One name for each item of a gallery or a list, the same on both sides and no two alike: its own (`own`, the later
+ * side's where it has both), numbered where two items share it, or `unnamed` and its place where it has none. Places
+ * and numbers follow the earlier side's order, then the items only the later side has, so a moved item keeps its name;
+ * a number another item's own name already reads as is passed over.
  */
 function itemNames<T extends { id: string }>(
   before: readonly T[],
@@ -644,12 +645,21 @@ function itemNames<T extends { id: string }>(
   const bases = [...items].map(([id, x]) => [id, own(x)] as const);
   const count = new Map<string, number>();
   for (const [, base] of bases) count.set(base, (count.get(base) ?? 0) + 1);
-  const seen = new Map<string, number>();
+  // An item's own name, where no other has it, is its own; every name made up passes over those.
+  const taken = new Set(bases.filter(([, base]) => base && count.get(base) === 1).map(([, base]) => base));
+  const next = new Map<string, number>();
   const names = new Map<string, string>();
   bases.forEach(([id, base], place) => {
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    names.set(id, !base ? `${unnamed} ${place + 1}` : (count.get(base) ?? 0) > 1 ? `${base} (${n})` : base);
+    if (base && count.get(base) === 1) {
+      names.set(id, base);
+      return;
+    }
+    let n = base ? (next.get(base) ?? 1) : place + 1;
+    const made = (k: number) => (base ? `${base} (${k})` : `${unnamed} ${k}`);
+    while (taken.has(made(n))) n++;
+    taken.add(made(n));
+    if (base) next.set(base, n + 1);
+    names.set(id, made(n));
   });
   return names;
 }

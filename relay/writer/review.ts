@@ -62,6 +62,8 @@ export interface QueueCheck {
   refused: number;
   /** Submissions opened but not kept, this browser's storage being full or failing. */
   unsaved: number;
+  /** Submissions listed but not fetched whole this time: tried again next time while they are listed. */
+  unfetched: number;
 }
 
 const checks = new Map<string, QueueCheck>();
@@ -86,7 +88,7 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
   const identity = deviceIdentity(grant);
   const held = new Set((await all('reviews', { name: 'grantKey', value: grant.key })).map((r) => r.submissionId));
   let reader: Awaited<ReturnType<typeof importHpkePrivateKey>> | null = null;
-  const check: QueueCheck = { read: false, refused: 0, unsaved: 0 };
+  const check: QueueCheck = { read: false, refused: 0, unsaved: 0, unfetched: 0 };
   let kept = 0;
   let after = 0;
   try {
@@ -105,7 +107,10 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
         }
         const fetched = await client.asDevice(identity, 'review/fetch', { seq: receipt.seq }, MESSAGE_SCHEMA);
         // Collected by the owner meanwhile, or out of reach: tried again next time if it is still listed.
-        if (!fetched.ok) continue;
+        if (!fetched.ok) {
+          check.unfetched++;
+          continue;
+        }
         reader ??= await importHpkePrivateKey(fromBase64Url(grant.invitation.grantKey)!);
         const opened = await openForReview({
           invitation: grant.invitation,
@@ -122,7 +127,7 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
             console.warn('A submission listed for review does not open here:', opened.problem);
             if (opened.lasting) refusedHere.add(refusal);
             check.refused++;
-          }
+          } else check.unfetched++;
           continue;
         }
         const { value } = opened;

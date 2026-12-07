@@ -143,6 +143,18 @@ function checkNotes(grant: GrantRecord, check: QueueCheck | undefined, held: num
         )
       )
     );
+  if (check.unfetched)
+    notes.push(
+      h(
+        'p',
+        { class: 'muted small' },
+        plural(
+          check.unfetched,
+          'One submission could not be fetched from the mailbox just now. It is tried again every minute.',
+          '{n} submissions could not be fetched from the mailbox just now. They are tried again every minute.'
+        )
+      )
+    );
   if (check.refused)
     notes.push(
       h(
@@ -216,7 +228,7 @@ export async function reviewQueue(grant: GrantRecord, options: QueueOptions): Pr
               );
             })
           )
-        : (check?.read && !check.refused && !check.unsaved) || linkEnded
+        : (check?.read && !check.refused && !check.unsaved && !check.unfetched) || linkEnded
           ? h(
               'p',
               { class: 'muted' },
@@ -685,11 +697,16 @@ export async function reviewDetail(
    * against a comparison that is not the one shown.
    */
   let comparing = false;
+  /** Whether what is on screen is a comparison that could not be made, with its Try again. */
+  let failed = false;
 
   async function drawComparison(chosen: Base): Promise<void> {
     base = chosen;
     const at = ++drawing;
     comparing = true;
+    // A failed comparison's Try again goes as soon as another is asked for: it would compare with a base no longer chosen.
+    if (failed) replace(comparison);
+    failed = false;
     comparison.setAttribute('aria-busy', 'true');
     summary.textContent = 'Comparing.';
     drawDecision();
@@ -713,10 +730,11 @@ export async function reviewDetail(
       revoke(shownUrls);
       shownUrls = [];
       summary.textContent = '';
+      failed = true;
       replace(
         comparison,
         h('p', { class: 'field-error', role: 'alert' }, 'This comparison could not be made in this browser.'),
-        h('button', { type: 'button', class: 'button', on: { click: () => void drawComparison(chosen) } }, 'Try again')
+        h('button', { type: 'button', class: 'button', on: { click: () => void drawComparison(base) } }, 'Try again')
       );
       comparison.removeAttribute('aria-busy');
       drawDecision();
@@ -803,6 +821,7 @@ export async function reviewDetail(
       console.error('Could not send the decision', error);
     } finally {
       retrying = false;
+      drawDecision();
     }
     await refresh();
   }

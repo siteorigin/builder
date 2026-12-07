@@ -862,8 +862,18 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await writer.page.clock.setSystemTime(Date.now() - 3_600_000);
       await writer.page.locator('.title-input').fill('Spring open day, again');
       await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
+      // A second tab opened on that saved draft, left behind while the first goes on and sends a newer one.
+      const stale = await tab(writer.context);
+      await stale.page.goto(writerAddress);
+      await expect.poll(() => stale.page.locator('.title-input').inputValue()).toBe('Spring open day, again');
+      await writer.page.getByLabel('Subtitle').fill('A day in the garden and the orchard');
+      await writer.page.locator('.save-state[data-state="saved"]', { hasText: 'Saved in this browser' }).waitFor();
       await writer.page.getByRole('button', { name: 'Send to the site owner' }).click();
       await expect.poll(() => writer.page.locator('.badge[data-status="Queued for owner"]').count(), { timeout: 20_000 }).toBe(2);
+      // The tab left behind sends nothing older after it.
+      await stale.page.getByRole('button', { name: 'Send to the site owner' }).click();
+      await stale.page.getByText('another tab saved a newer version of this draft').waitFor({ timeout: 20_000 });
+      await stale.page.close();
 
       for (const t of [a, b]) {
         await t.page.goto(editorAddress);
@@ -899,15 +909,15 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await a.page.unroute('**/mailboxes/*/decisions');
       await a.page.getByRole('button', { name: 'Try again now' }).click();
       await a.page.locator('.decision .badge[data-status="Changes requested"]').waitFor({ timeout: 20_000 });
-      const decisions = ((await owner.as('inbox/list', { after: 0 })).body.items as Receipt[]).filter((i) => i.kind === 'decision');
-      expect(decisions).toHaveLength(1);
+      const listed = (await owner.as('inbox/list', { after: 0 })).body.items as Receipt[];
+      expect(listed.map((i) => i.kind)).toEqual(['submission', 'submission', 'decision']);
 
       // Revision 1, overtaken before anyone decided on it, is shown but cannot be decided.
       await a.page.locator('.history-item button', { hasText: 'Revision 1' }).click();
       await a.page.getByText('The writer sent a newer revision since this one.').waitFor();
       await a.page.getByText('Review that one instead.').waitFor();
       expect(await a.page.getByRole('button', { name: 'Request changes' }).count()).toBe(0);
-      expect([...writer.problems, ...a.problems, ...b.problems]).toEqual([]);
+      expect([...writer.problems, ...stale.problems, ...a.problems, ...b.problems]).toEqual([]);
     } finally {
       await writer.context.close();
       await a.context.close();
