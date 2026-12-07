@@ -192,25 +192,26 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     const within = (f: string, r: string) => f === r || f.startsWith(r.endsWith('/') ? r : `${r}/`);
     // Each folder as it may be named (as given, or as the disk resolves it), and where a walk into it starts: the disk's
     // own spelling, so a link climbing out of a folder opened through a link climbs where the disk would.
+    // A drive's own root keeps its slash: without it, it would name the drive's current folder.
+    const trim = (c: string) => (/^([A-Za-z]:)?\/$/.test(c) ? c : c.replace(/\/$/, ''));
     const starts = given.flatMap((g): Array<[string, string]> => {
       const c = canonical(g);
       return c
         ? [
-            [fold(slashes(resolve(g))), c.replace(/\/$/, '')],
-            [fold(c), c.replace(/\/$/, '')]
+            [fold(trim(slashes(resolve(g)))), trim(c)],
+            [fold(trim(c)), trim(c)]
           ]
         : [];
     });
-    const startOf = (path: string) => {
-      const f = fold(path);
-      return starts.find(([n]) => within(f, n));
-    };
+    // Only the folder's part of a path is folded: a name further on that folding lengthens cannot move where it is cut.
+    const startOf = (path: string) => starts.find(([n]) => within(fold(path.slice(0, n.length)) + path.slice(n.length), n));
     /** Whether `p` is named as inside the folders above: the disk has not been asked. */
     const namedInside = (p: string) => !!startOf(slashes(resolve(p)));
     /** Whether `path` is in one of the folders or on the way to one: only then may the disk be asked about it. */
     const onTheWay = (path: string) => {
+      if (startOf(path)) return true;
       const f = fold(path);
-      return starts.some(([n]) => within(f, n) || n.startsWith(f.endsWith('/') ? f : `${f}/`));
+      return starts.some(([n]) => n.startsWith(f.endsWith('/') ? f : `${f}/`));
     };
     // What the disk said about each name on the way to files, this question: plain ('') or a link, to where.
     const looked = new Map<string, string>();
@@ -239,16 +240,16 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
           at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) : at;
           continue;
         }
-        const next = `${at}/${name}`;
+        const next = at.endsWith('/') ? `${at}${name}` : `${at}/${name}`;
         if (!onTheWay(next)) return null;
         let to = looked.get(next);
         if (to === undefined) {
           try {
             to = lstatSync(next).isSymbolicLink() ? slashes(readlinkSync(next)).replace(/^\/(\/\?|\?\?)\/(?=[A-Za-z]:)/, '') || '.' : '';
           } catch {
-            // Not there: nothing past it is a link either. What is left is named as it stands, and only if inside.
-            const rest = slashes(resolve([next, ...pending.slice().reverse()].join('/')));
-            return namedInside(rest) ? rest : null;
+            // Not there: nothing past it is there either, and a `..` past it leads nowhere the disk would go.
+            const rest = [next, ...pending.slice().reverse()].filter((n) => n && n !== '.');
+            return rest.includes('..') || !startOf(rest.join('/')) ? null : rest.join('/');
           }
           looked.set(next, to);
         }
@@ -257,7 +258,7 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
           continue;
         }
         if (++hops > MAX_LINKS) return null;
-        if (isAbsolute(to) || /^[A-Za-z]:\//.test(to)) {
+        if (isAbsolute(to)) {
           // A full name: followed only into one of the folders, from where the disk has it.
           const target = slashes(resolve(to));
           const into = startOf(target);
@@ -266,7 +267,8 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
           pending.push(...target.slice(into[0].length).split('/').reverse());
         } else pending.push(...to.split('/').reverse());
       }
-      return at || '/';
+      // Only a place inside the folders: a link that ends at one of their parents leads to no file.
+      return startOf(at) ? at : null;
     };
     /** `p` as the disk resolves it, when that is inside the folders above, every link on the way included. */
     const inside = (p: string): string | null => {

@@ -454,4 +454,44 @@ describe('code intelligence service', () => {
       rmSync(aliases, { recursive: true, force: true });
     }
   });
+
+  it('reads as missing a path past a missing folder that climbs back out, and a link that ends at a parent', () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'so-code-intel-past-'));
+    try {
+      writeFileSync(join(elsewhere, 'types.d.ts'), 'declare function fromPast(): void;\n');
+      write('tsconfig.json', TSCONFIG);
+      // On the disk, missing/.. leads nowhere; by name it would be escape.d.ts, a link to a file outside.
+      symlinkSync(join(elsewhere, 'types.d.ts'), join(dir, 'escape.d.ts'));
+      symlinkSync('missing/../escape.d.ts', join(dir, 'ref.d.ts'));
+      symlinkSync('..', join(dir, 'up.d.ts'));
+      write(
+        'src/lib/main.ts',
+        '/// <reference path="../../ref.d.ts" />\n/// <reference path="../../up.d.ts" />\nfromPast();\nexport {};\n'
+      );
+      const looked: string[] = [];
+      const native = realpathSync.native;
+      const spy = vi.spyOn(realpathSync, 'native').mockImplementation(((p: string) => {
+        looked.push(String(p));
+        return native(p);
+      }) as typeof native);
+      try {
+        const svc = createCodeIntelService(ts);
+        const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+        expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([6053, 6053, 2304]);
+        expect(looked.filter((p) => /escape\.d\.ts|so-code-intel-past/.test(p))).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('reads a file whose name folding lengthens, in a folder named in other capitals', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/\u0130.ts', "export const n: number = 'x';\n");
+    const svc = createCodeIntelService(ts);
+    const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/\u0130.ts' });
+    expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([2322]);
+  });
 });
