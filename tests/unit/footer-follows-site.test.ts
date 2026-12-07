@@ -282,34 +282,41 @@ describe('what the AI’s preview check counts as reaching the shared parts', ()
 
 describe('what the blog offers say about its menu links', () => {
   it('names the menus that took the link, and an offered one that didn’t', async () => {
-    const { blogMenuLabel, blogMenuOffer, blogMenuSaid } = await import('../../src/renderer/src/lib/page-navigation');
+    const { indexMenuLabel, indexMenuOffer, indexMenuSaid } = await import('../../src/renderer/src/lib/page-navigation');
     const both = { header: true, footer: true };
-    expect(blogMenuOffer(createStarterState('business', 'Riverside Studio', false))).toEqual(both);
-    expect(blogMenuLabel(both)).toBe('Add a Blog link to the header menu and footer links');
-    expect(blogMenuLabel({ header: false, footer: true })).toBe('Add a Blog link to the footer links');
-    expect(blogMenuSaid({}, both)).toBe('');
-    expect(blogMenuSaid({ addedToNavigation: true, addedToFooter: true }, both)).toBe(
+    expect(indexMenuOffer(createStarterState('business', 'Riverside Studio', false))).toEqual(both);
+    expect(indexMenuLabel(both)).toBe('Add a Blog link to the header menu and footer links');
+    expect(indexMenuLabel({ header: false, footer: true })).toBe('Add a Blog link to the footer links');
+    // A collection of the author's own is named by its name (#4128), with the article that name takes.
+    expect(indexMenuLabel(both, 'Events')).toBe('Add an Events link to the header menu and footer links');
+    expect(indexMenuLabel({ header: true, footer: false }, 'Spaces')).toBe('Add a Spaces link to the header menu');
+    expect(indexMenuLabel(both, '')).toBe('Add a link to the header menu and footer links');
+    expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: false }, both, 'Events')).toBe(
+      'Its Events link could not join the header menu or the footer links. A menu can’t take a link when it is full or locked, shows links from somewhere else, or allows only labels shorter than this one.'
+    );
+    expect(indexMenuSaid({}, both)).toBe('');
+    expect(indexMenuSaid({ addedToNavigation: true, addedToFooter: true }, both)).toBe(
       'Added the Blog link to the header menu and footer links.'
     );
-    expect(blogMenuSaid({ addedToNavigation: true }, both)).toBe('Added the Blog link to the header menu.');
-    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: true }, both)).toBe(
+    expect(indexMenuSaid({ addedToNavigation: true }, both)).toBe('Added the Blog link to the header menu.');
+    expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: true }, both)).toBe(
       'Added the Blog link to the footer links. It could not join the header menu, which is full or shows links from somewhere else.'
     );
-    expect(blogMenuSaid({ addedToNavigation: true, addedToFooter: false }, both)).toBe(
+    expect(indexMenuSaid({ addedToNavigation: true, addedToFooter: false }, both)).toBe(
       'Added the Blog link to the header menu. It could not join the footer links, which are full or show links from somewhere else.'
     );
     // A menu the site has none of is not said to have refused it.
-    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: true }, { header: false, footer: true })).toBe(
+    expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: true }, { header: false, footer: true })).toBe(
       'Added the Blog link to the footer links.'
     );
-    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, both)).toBe(
+    expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: false }, both)).toBe(
       'Its Blog link could not join the header menu or the footer links, which are full or show links from somewhere else: link one to the Posts index in the header’s menu.'
     );
-    expect(blogMenuSaid({ addedToNavigation: false }, { header: true, footer: false })).toBe(
+    expect(indexMenuSaid({ addedToNavigation: false }, { header: true, footer: false })).toBe(
       'Its Blog link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.'
     );
     // Offered the footer alone, a refusal points there, not at a header the site doesn't have.
-    expect(blogMenuSaid({ addedToNavigation: false, addedToFooter: false }, { header: false, footer: true })).toBe(
+    expect(indexMenuSaid({ addedToNavigation: false, addedToFooter: false }, { header: false, footer: true })).toBe(
       'Its Blog link could not join the footer links, which are full or show links from somewhere else: link one to the Posts index in the footer’s links.'
     );
   });

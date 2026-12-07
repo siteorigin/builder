@@ -17,7 +17,7 @@ import type {
 } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
-import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
+import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
 import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { Facts, Modal, Spinner } from '../components/ui';
@@ -552,8 +552,8 @@ export function PostImportReviewModal({
   const language = useStore((s) => s.snapshot?.state.site.language);
   // A blog the import makes is offered its link in the header menu and the footer's links, as the blog's starter card
   // is: ticked, while either has room at its top level, where the link goes (#1882, #1931).
-  const toHeader = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).header);
-  const toFooter = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).footer);
+  const toHeader = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).header);
+  const toFooter = useStore((s) => !!s.snapshot && indexMenuOffer(s.snapshot.state).footer);
   const [toMenu, setToMenu] = useState(true);
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
@@ -843,7 +843,7 @@ export function PostImportReviewModal({
         : '';
     if (!stays)
       toast(
-        [said, leftOut, wpMenusSaid(r), blogMenuSaid(r, offer)].filter(Boolean).join(' '),
+        [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer)].filter(Boolean).join(' '),
         'info',
         r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined
       );
@@ -878,7 +878,7 @@ export function PostImportReviewModal({
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = [
       wpMenusSaid(done),
-      done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : ''
+      done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? indexMenuSaid(done, offer) : ''
     ]
       .filter(Boolean)
       .join(' ');
@@ -1797,7 +1797,7 @@ export function PostImportReviewModal({
             onChange={(e) => setToMenu(e.target.checked)}
             onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))}
           />{' '}
-          {blogMenuLabel(offer)}
+          {indexMenuLabel(offer)}
         </label>
       </div>
     )
@@ -2086,7 +2086,7 @@ export function PostImportReviewModal({
                 [
                   headerMenu && `Replaces the header menu with “${headerMenu.name}”`,
                   footerMenu && `Replaces the footer links with “${footerMenu.name}”`,
-                  offersMenu && toMenu && blogMenuLabel(offer).replace(/^Add /, 'Adds ')
+                  offersMenu && toMenu && indexMenuLabel(offer).replace(/^Add /, 'Adds ')
                 ]
                   .filter(Boolean)
                   .join('. ') || 'Left as they are'

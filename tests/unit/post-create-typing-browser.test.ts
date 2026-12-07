@@ -16,6 +16,7 @@ import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 import { starterCollectionOps } from '@shared/content';
+import { headerMenu, shellMenu } from '@engine/tree';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://post-create-typing.test';
@@ -575,6 +576,7 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.keyboard.press('Enter');
     await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['posts']);
     expect(await so<string | null>('contentCollection')).toBe('posts');
+    expect(await menuLinksTo('posts')).toEqual({ header: ['Blog'], footer: ['Blog'] });
     await expect.poll(() => so<string | null>('focusedButton')).toBe('Write the first post');
     // Custom collection creation from an empty project saves and selects the new collection.
     await mount(empty, null, null);
@@ -586,6 +588,91 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.locator('#writer').getByRole('button', { name: 'Create collection' }).click();
     await expect.poll(async () => Object.keys((await so<{ state: ProjectState }>('snapshot')).state.collections)).toEqual(['workshops']);
     expect(await so<string | null>('contentCollection')).toBe('workshops');
+  });
+
+  /** The centre's Custom collection form, over a site with no collections, with `name` typed in it. */
+  async function customForm(name: string, state = createStarterState('business', 'Riverside Studio', false)) {
+    await mount(state, null, null);
+    const writer = page.locator('#writer');
+    await writer.getByRole('button', { name: /Custom collection/ }).click();
+    await writer.getByLabel('Name').fill(name);
+    return writer.locator('form[aria-label="New collection"]');
+  }
+  /** The header's and the footer's links to a collection's index, by their words, once the collection is made. */
+  async function menuLinksTo(collectionId: string) {
+    await expect.poll(() => so<string | null>('contentCollection')).toBe(collectionId);
+    const { state } = await so<{ state: ProjectState }>('snapshot');
+    const to = (menu: ReturnType<typeof shellMenu>) =>
+      ((menu!.node.props.links ?? []) as { label: string; link: { type: string; target: string } }[])
+        .filter((l) => l.link.type === 'collection' && l.link.target === collectionId)
+        .map((l) => l.label);
+    return { header: to(headerMenu(state)), footer: to(shellMenu(state, 'footer')) };
+  }
+
+  it('offers a custom collection with pages a link named after it, ticked (#4128)', async () => {
+    const form = await customForm('Events');
+    const offer = form.getByRole('checkbox', { name: /link to the/ });
+    // Records have no pages unless asked for, so there is no index to link to.
+    expect(await offer.count()).toBe(0);
+    await form.getByRole('checkbox', { name: /a page of its own/ }).check();
+    const named = form.getByRole('checkbox', { name: 'Add an Events link to the header menu and footer links', exact: true });
+    expect(await named.isChecked()).toBe(true);
+    await form.getByRole('button', { name: 'Create collection' }).click();
+    expect(await menuLinksTo('events')).toEqual({ header: ['Events'], footer: ['Events'] });
+    expect(await toasts()).toEqual([]);
+  });
+
+  it('asks for no link for a custom collection without pages (#4128)', async () => {
+    const form = await customForm('Spaces');
+    await form.getByRole('button', { name: 'Create collection' }).click();
+    expect(await menuLinksTo('spaces')).toEqual({ header: [], footer: [] });
+    // Asked for, the link would be refused for want of an index, and said so.
+    expect(await toasts()).toEqual([]);
+  });
+
+  it('offers articles the link at once, and adds none once unticked (#4128)', async () => {
+    // Articles always have pages.
+    const form = await customForm('News');
+    await form.getByRole('radio', { name: /An article/ }).click();
+    await form.getByRole('checkbox', { name: 'Add a News link to the header menu and footer links' }).uncheck();
+    await form.getByRole('button', { name: 'Create collection' }).click();
+    expect(await menuLinksTo('news')).toEqual({ header: [], footer: [] });
+  });
+
+  it('offers a custom collection the one menu that has room (#4128)', async () => {
+    const empty = createStarterState('business', 'Riverside Studio', false);
+    const menu = headerMenu(empty)!;
+    const full = Array.from({ length: menu.schema.maxTopLevel! }, (_, i) => ({
+      label: `Link ${i + 1}`,
+      link: { type: 'page', target: empty.site.homePageId }
+    }));
+    const state = run(empty, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: menu.node.id,
+      prop: 'links',
+      value: full
+    });
+    const form = await customForm('Events', state);
+    await form.getByRole('checkbox', { name: /a page of its own/ }).check();
+    expect(await form.getByRole('checkbox', { name: 'Add an Events link to the footer links', exact: true }).isChecked()).toBe(true);
+    await form.getByRole('button', { name: 'Create collection' }).click();
+    expect(await menuLinksTo('events')).toEqual({ header: [], footer: ['Events'] });
+    expect(await toasts()).toEqual([]);
+  });
+
+  it('says when an offered menu couldn’t take a custom collection’s link (#4128)', async () => {
+    const state = structuredClone(createStarterState('business', 'Riverside Studio', false));
+    // Header link labels too short for the name: the menu has room, and its rows can't hold the link.
+    (headerMenu(state)!.schema.fields.label as { maxLength?: number }).maxLength = 8;
+    const form = await customForm('Exhibitions', state);
+    await form.getByRole('radio', { name: /An article/ }).click();
+    await form.getByRole('button', { name: 'Create collection' }).click();
+    await expect
+      .poll(toasts)
+      .toEqual([
+        'Added the Exhibitions collection. Added the Exhibitions link to the footer links. It could not join the header menu. A menu can’t take a link when it is full or locked, shows links from somewhere else, or allows only labels shorter than this one.'
+      ]);
   });
 
   it('shows one host-only message in the centre for live-session guests and read-only projects with no collections', async () => {

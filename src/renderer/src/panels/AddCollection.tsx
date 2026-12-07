@@ -5,7 +5,7 @@ import type { CollectionKind, ProjectState } from '@shared/types';
 import { commitOps, getState, toast } from '../store';
 import { contentChoiceCount } from '../lib/actions';
 import { shellRole } from '../lib/remote-session';
-import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
+import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
 import { Field, Segmented } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '@shared/content';
@@ -43,6 +43,8 @@ export function AddCollection({
   const [busy, setBusy] = useState(false);
   // A blog is offered a link in the header menu, as a new page is: ticked, while the header has a menu to take it.
   const [toMenu, setToMenu] = useState(true);
+  // So is a collection of the author's own that has pages, with a choice of its own (#4128).
+  const [customToMenu, setCustomToMenu] = useState(true);
   const groupRef = useRef<HTMLDivElement>(null);
   const customBtn = useRef<HTMLButtonElement>(null);
   const wasCustom = useRef(false);
@@ -56,6 +58,8 @@ export function AddCollection({
     if (target.kind === 'custom') customBtn.current?.focus();
     else groupRef.current?.querySelector<HTMLElement>(`[data-starter="${CSS.escape(target.id)}"]`)?.focus();
   }, [custom, busy]);
+  // The header menu and the footer's links take a new collection's link while they can (#1882).
+  const menus = indexMenuOffer(state);
   const make = async (plan: { ops: EditOperation[]; collectionId: string } | null, label: string, starterId?: string) => {
     if (!plan || busy) return;
     const cur = getState();
@@ -65,7 +69,8 @@ export function AddCollection({
     const choice = contentChoiceCount();
     const initialPost = cur.post;
     const initialCollection = cur.contentCollection;
-    const offered = blogMenuOffer(snapNow.state);
+    // What the author was shown: a menu offered that has since filled is still reported.
+    const offered = menus;
     setBusy(true);
     const r = await commitOps(plan.ops, label);
     if (!r?.ok) {
@@ -76,11 +81,14 @@ export function AddCollection({
     setBusy(false);
     const after = getState();
     if (after.snapshot?.workspaceKey !== opening) return;
-    const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
+    const asked = plan.ops.find((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
     // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
-    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false)))
-      toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
+    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) {
+      // The blog is spoken of as the blog; a collection of the author's own by its name.
+      const own = asked.type === 'collection.create' && asked.collectionId !== POSTS_COLLECTION_ID ? asked.name : undefined;
+      toast(`Added ${own ? `the ${own} collection` : 'the blog'}. ${indexMenuSaid(made, offered, own)}`, 'info');
+    }
     const postChanged = after.post?.collectionId !== initialPost?.collectionId || after.post?.entryId !== initialPost?.entryId;
     const collectionChanged = after.contentCollection !== initialCollection;
     onMade(plan.collectionId, { workspaceKey: opening, staleChoice: contentChoiceCount() !== choice || postChanged || collectionChanged });
@@ -88,20 +96,25 @@ export function AddCollection({
   const starters = STARTER_COLLECTIONS.filter(
     (c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID)
   );
-  // The header menu and the footer's links take the blog's link while they can (#1882).
-  const menus = blogMenuOffer(state);
   const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
-  /** The starter's operations, the blog's with the header link when it is asked for. */
+  /** A plan whose new collection also asks for its link in the site's menus. */
+  const linked = (plan: { ops: EditOperation[]; collectionId: string }) => ({
+    ...plan,
+    ops: plan.ops.map((o) => (o.type === 'collection.create' ? { ...o, addToNavigation: true } : o))
+  });
+  /** The starter's operations, the blog's with the menu link when it is asked for. */
   const starterPlan = (id: string) => {
     const snap = getState().snapshot;
     if (!snap) return null;
     const plan = starterCollectionOps(snap.state, id);
     if (!plan || id !== POSTS_COLLECTION_ID || !offersBlog || !toMenu) return plan;
-    return { ...plan, ops: plan.ops.map((o) => (o.type === 'collection.create' ? { ...o, addToNavigation: true } : o)) };
+    return linked(plan);
   };
   // Articles always have their pages: the box is ticked and locked while Articles is chosen, and keeps the author's own
   // choice for when they go back to a set of fields.
   const withPages = kind === 'editorial' || pages;
+  // Without pages there is no index to link to.
+  const offersLink = withPages && (menus.header || menus.footer);
   // The centre's form has the room for full-size buttons; the sidebar's (which can be cancelled) keeps them small.
   const btnSize = onCancel ? ' btn-sm' : '';
   if (custom)
@@ -112,11 +125,9 @@ export function AddCollection({
         onSubmit={(e) => {
           e.preventDefault();
           const now = getState().snapshot?.state;
-          if (now && name.trim())
-            void make(
-              customCollectionOps(now, { name, singularName: singular, kind, pages: withPages }),
-              `Add the ${name.trim()} collection`
-            );
+          if (!now || !name.trim()) return;
+          const plan = customCollectionOps(now, { name, singularName: singular, kind, pages: withPages });
+          void make(offersLink && customToMenu ? linked(plan) : plan, `Add the ${name.trim()} collection`);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), setCustom(false));
@@ -184,6 +195,12 @@ export function AddCollection({
               : 'Give each entry a page of its own, and one listing them all'}
           </span>
         </label>
+        {offersLink && (
+          <label className="content-check">
+            <input type="checkbox" checked={customToMenu} disabled={busy} onChange={(e) => setCustomToMenu(e.target.checked)} />
+            <span>{indexMenuLabel(menus, name.trim())}</span>
+          </label>
+        )}
         <div className="posts-add-actions">
           <button type="submit" className={`btn${btnSize} btn-primary`} disabled={!name.trim() || busy}>
             Create collection
@@ -230,7 +247,7 @@ export function AddCollection({
                   </span>
                   {option && toMenu && (
                     <span id={`${uid}-${c.id}-menu`} className="sr-only">
-                      {blogMenuLabel(menus).replace(/^Add/, 'Also adds')}.
+                      {indexMenuLabel(menus).replace(/^Add/, 'Also adds')}.
                     </span>
                   )}
                 </span>
@@ -238,7 +255,7 @@ export function AddCollection({
               {option && (
                 <label className="content-check content-starter-option">
                   <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} />{' '}
-                  <span>{blogMenuLabel(menus)}</span>
+                  <span>{indexMenuLabel(menus)}</span>
                 </label>
               )}
             </li>
