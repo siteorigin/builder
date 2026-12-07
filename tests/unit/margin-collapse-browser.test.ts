@@ -310,10 +310,29 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect(r?.top).toEqual({ px: 80, side: 'bottom', relation: 'above' });
   });
 
+  it('says nothing past an empty box that draws something, which moves with the margins before it', async () => {
+    const between = (inside: string, style = '') =>
+      read(`<main style="display:flow-root">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div>
+        <div style="${style}">${inside}</div>
+        <div style="height:20px;margin-top:40px">B</div></main>`);
+    // An empty wrapper holding a badge placed inside it.
+    expect(await between('<i style="position:absolute;top:0;left:0;width:8px;height:8px"></i>', 'position:relative')).toBeNull();
+    // An empty divider drawn by its outline or shadow.
+    expect(await between('', 'outline:2px solid red')).toBeNull();
+    expect(await between('', 'box-shadow:0 0 0 2px red')).toBeNull();
+    // An empty box that draws nothing passes the walk on.
+    expect((await between(''))?.bottom).toMatchObject({ px: 40, relation: 'below' });
+  });
+
   it('reads into a list item that draws no marker, and past a cleared parent’s padding to its own children', async () => {
     const list = await read(`<div style="height:20px"></div><section style="margin-top:40px">
       <ul id="sel" style="margin:12px 0 0;padding:0"><li style="list-style:none"><p style="margin-top:80px">x</p></li></ul></section>`);
     expect(list?.top).toEqual({ px: 80, side: 'top', relation: 'descendant' });
+    // Nor one whose ::marker is taken away, whatever its list style.
+    const unmarked = await read(`<style>#none::marker{content:none}</style><div style="height:20px"></div><section style="margin-top:40px">
+      <ul id="sel" style="margin:12px 0 0;padding:0"><li id="none" style="list-style:disc inside"><p style="margin-top:80px">x</p></li></ul></section>`);
+    expect(unmarked?.top).toEqual({ px: 80, side: 'top', relation: 'descendant' });
     const cleared = await read(
       `<section style="clear:both;padding-top:1px"><div id="sel" style="margin-top:12px"><h2 style="margin-top:40px">x</h2></div></section>`
     );

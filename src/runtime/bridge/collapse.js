@@ -204,7 +204,7 @@ function flowOf(r, box) {
     // A list item's marker (from its list style, or a ::marker of its own) can sit on a line beside the first box.
     if (p === box && /list-item/.test(ps.display)) {
       const m = getComputedStyle(p, '::marker').content;
-      if (ps.listStyleType !== 'none' || ps.listStyleImage !== 'none' || (m !== 'normal' && m !== 'none'))
+      if (m !== 'none' && (m !== 'normal' || ps.listStyleType !== 'none' || ps.listStyleImage !== 'none'))
         out.push({ kind: 'content', node: null });
     }
     generated(p, '::before');
@@ -226,7 +226,11 @@ function flowOf(r, box) {
         if (!walk(n)) return false;
         continue;
       }
-      if (s.display === 'none' || placedAway(s, n)) continue;
+      if (s.display === 'none') continue;
+      if (placedAway(s, n)) {
+        out.placed = true;
+        continue;
+      }
       out.push({ kind: asideOf(s, n) ? 'aside' : BLOCK_LEVEL.has(s.display) ? 'block' : 'content', node: n });
     }
     generated(p, '::after');
@@ -250,7 +254,12 @@ function selfCollapses(r, el, depth = 0) {
   if ((OFFSET_HEIGHT && el instanceof HTMLElement ? OFFSET_HEIGHT.call(el) : rect(el).height) > 0) return false;
   if (!autoHeight(r, el) && px(s.height) > 0) return false;
   const flow = flowOf(r, el);
-  return !!flow && flow.every((f) => f.kind === 'block' && selfCollapses(r, f.node, depth + 1));
+  if (!flow || !flow.every((f) => f.kind === 'block' && selfCollapses(r, f.node, depth + 1))) return false;
+  // An empty box still sits where the margins before it end, so whatever it draws (an outline, a shadow, a box placed
+  // inside it) moves with them: the walk says nothing past one.
+  const paints = (s.outlineStyle !== 'none' && px(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== 'none') || flow.placed;
+  if (paints) r.unknown = true;
+  return !paints;
 }
 
 /** Whether a box's height is worked out from what it holds, as a parent's bottom margin needs to meet its last child's. */
