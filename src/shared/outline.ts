@@ -195,15 +195,19 @@ export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineR
       // The placement's own headings come before what its slot holds.
       return place(hit, 'inside') ?? before(span.at + 1);
     }
-    return place(rows.find((r) => same(r) && at(r) >= span.at && at(r) < span.end), 'inside') ?? before(span.at);
+    return (
+      place(
+        rows.find((r) => same(r) && at(r) >= span.at && at(r) < span.end),
+        'inside'
+      ) ?? before(span.at)
+    );
   }
 
   // Inside a placed component: only its own headings can be told apart by where they are in it.
   const mine = rows.filter((r) => same(r) && r.heading.nodeId === placement);
   if (!mine.length) return before(span.at);
   let narrowed = mine;
-  if (selection.instancePath.length > 1)
-    narrowed = narrowed.filter((r) => startsWith(r.heading.instancePath, selection.instancePath));
+  if (selection.instancePath.length > 1) narrowed = narrowed.filter((r) => startsWith(r.heading.instancePath, selection.instancePath));
   if (selection.itemPath?.length) narrowed = narrowed.filter((r) => startsWith(r.heading.itemPath, selection.itemPath!));
   if (!narrowed.length) return place(mine[0], 'near');
   const placed = tree.nodes[placement];
@@ -223,8 +227,7 @@ export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineR
     const design = spans(read.tree);
     const part = design.get(partNode);
     // A heading of a component placed in the design is where that placement is.
-    const inDesign = (r: OutlineRow) =>
-      design.get((r.heading.direct ? r.heading.defNodeId : r.heading.instancePath?.[1]) ?? '')?.at ?? -1;
+    const inDesign = (r: OutlineRow) => design.get((r.heading.direct ? r.heading.defNodeId : r.heading.instancePath?.[1]) ?? '')?.at ?? -1;
     if (part && narrowed.some((r) => inDesign(r) >= 0)) {
       const hit = narrowed.find((r) => inDesign(r) >= part.at && inDesign(r) < part.end);
       if (hit) return place(hit, 'inside');

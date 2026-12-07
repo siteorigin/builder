@@ -31,8 +31,7 @@ function withBox(index: number): ProjectState {
 
 describe('selectionPlace', () => {
   it('names the first heading inside a selected section', () => {
-    for (const id of roots.filter((id) => own(id).length))
-      expect(placeIn(state, at(id))).toEqual({ key: own(id)[0].key, where: 'inside' });
+    for (const id of roots.filter((id) => own(id).length)) expect(placeIn(state, at(id))).toEqual({ key: own(id)[0].key, where: 'inside' });
   });
 
   it('names the heading before an element that holds none', () => {
