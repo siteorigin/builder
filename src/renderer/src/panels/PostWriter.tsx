@@ -291,7 +291,6 @@ function linkAtCaret(root: HTMLElement): boolean {
  * Remove link, from the toolbar: chosen words are unlinked as they are. The browser leaves a link alone around a bare
  * caret, so the link holding it comes off all its words, as in Edit link, and the caret stays where it was.
  */
-/** Whether the caret or the selection's start is inside a bold mark of the text (not just bold-looking text). */
 function unlinkSelection(root: HTMLElement): void {
   const sel = document.getSelection();
   const range = selRange();
@@ -1184,7 +1183,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
   commandRef.current = command;
   /** Italic, by the marks on the words: a quote's own slant neither presses it nor keeps it from making words italic. */
-  const italic = () => void (root.current && toggleItalic(root.current));
+  const italicCommand = () => void (root.current && toggleItalic(root.current));
   /**
    * Paste and Match Style: the clipboard's words as written, Markdown marks and all, where the selection was. Nothing
    * goes in when the text lost the focus or the selection moved while the clipboard was read.
@@ -1791,7 +1790,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));
-    if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(italic));
+    if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(italicCommand));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
     if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), codeCommand());
     // Paste and Match Style by its keys (Shift+Cmd+V, Ctrl+Shift+V off macOS); the Edit menu's Option+Shift+Cmd+V comes
@@ -2442,7 +2441,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       keys: '⌘I',
       icon: <Italic />,
       on: pressed.italic,
-      run: () => command(italic)
+      run: () => command(italicCommand)
     },
     { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: codeCommand },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },

@@ -1291,7 +1291,7 @@ export function blockAtCaret(root: HTMLElement): HTMLElement | null {
  * On the writer's root while Italic runs: its quotes drawn upright for that moment (PostsPanel.css), so the browser's
  * command, which goes by how the words look, makes and takes off the italic words carry of their own.
  */
-export const UPRIGHT_QUOTES = 'post-body--upright';
+const UPRIGHT_QUOTES = 'post-body--upright';
 
 /**
  * The browser's Italic on the selection, going by the marks the words carry: in a quote, which the writer draws in
