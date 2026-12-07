@@ -4,13 +4,15 @@ import { z } from 'zod';
 import type { SourceSyncResult, SourceSyncStatus } from '@shared/api';
 import { sourceSyncFailureCode } from '@shared/sources';
 import { readRegularFile } from '../packs/files';
+import { MAX_VALIDATOR, validators } from './transport';
 import { atomicWrite, toJson } from '../project/fsutil';
 
 /**
  * How each external source's syncs in the editor last went (#1859), kept in the project's local state
  * (`.siteorigin/source-sync.json`): never in its documents, so no export, version or undo carries it, and a failed sync
- * still changes nothing in the project. Only the times, the last success's counts and a failure's code are kept, never
- * a failure's words or any record, which may name what the source sent.
+ * still changes nothing in the project. Only the times, the last success's counts, a failure's code and the validators
+ * the next sync asks the source with (#4558) are kept, never a failure's words or any record, which may name what the
+ * source sent.
  */
 
 export const SOURCE_SYNC_FILE = 'source-sync.json';
@@ -26,10 +28,19 @@ const COUNT = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const COUNTS_SCHEMA = z
   .object({ created: COUNT, updated: COUNT, unchanged: COUNT, unpublished: COUNT, removed: COUNT, kept: COUNT, images: COUNT })
   .strict();
+const CACHE_SCHEMA = z
+  .object({
+    etag: z.string().max(MAX_VALIDATOR).optional(),
+    lastModified: z.string().max(40).optional(),
+    basis: z.string().regex(/^[0-9a-f]{64}$/),
+    records: COUNT
+  })
+  .strict();
 const STATUS_SCHEMA = z
   .object({
     lastSuccessAt: ISO.optional(),
     lastCounts: COUNTS_SCHEMA.optional(),
+    cache: CACHE_SCHEMA.optional(),
     lastFailure: z
       .object({ at: ISO, code: z.string().max(40) })
       .strict()
@@ -66,9 +77,15 @@ export async function readSourceSyncStatus(path: string): Promise<{ statuses: Re
   const statuses: Record<string, SourceSyncStatus> = {};
   for (const [id, status] of Object.entries(read.data.sources)) {
     if (id === '__proto__') continue;
-    statuses[id] = status.lastFailure
-      ? { ...status, lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } }
-      : status;
+    const { cache, ...rest } = status;
+    // Validators that do not read as such are let go: the next sync reads the source whole.
+    const valid = cache && validators(cache);
+    const kept = cache && valid ? { cache: { basis: cache.basis, records: cache.records, ...valid } } : {};
+    statuses[id] = {
+      ...rest,
+      ...kept,
+      ...(status.lastFailure ? { lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } } : {})
+    };
   }
   return { statuses };
 }
@@ -82,13 +99,26 @@ export async function writeSourceSyncStatus(path: string, statuses: Record<strin
 
 /**
  * Whether a sync's result is one to keep: a sync that ran and ended, whether or not it brought anything in. One the
- * project's closing or a stop ended is not; the status from before it stands.
+ * project's closing or a stop ended is not, nor one a cooldown kept from starting (#4558); the status from before it stands.
  */
-export const keptSyncResult = (r: SourceSyncResult): boolean => r.ok || (r.code !== 'closed' && r.code !== 'stopped');
+export const keptSyncResult = (r: SourceSyncResult): boolean =>
+  r.ok || (r.code !== 'closed' && r.code !== 'stopped' && r.code !== 'cooldown');
+
+/** `statuses` as the editor is shown them: without what the next syncs ask their sources with (#4558). */
+export function shownSyncStatus(statuses: Record<string, SourceSyncStatus>): Record<string, SourceSyncStatus> {
+  const out: Record<string, SourceSyncStatus> = {};
+  for (const [id, status] of Object.entries(statuses)) {
+    const shown = { ...status };
+    delete shown.cache;
+    out[id] = shown;
+  }
+  return out;
+}
 
 /**
  * `statuses` with source `sourceId`'s sync ended at `at` with result `r`: a success is its new last success and clears
- * any failure; a failure is kept beside the last success. Statuses of sources the project no longer has (`known`) go.
+ * any failure, and keeps only the validators it read (#4558); a failure is kept beside the last success, which keeps
+ * its validators. Statuses of sources the project no longer has (`known`) go.
  */
 export function withSyncResult(
   statuses: Record<string, SourceSyncStatus>,
@@ -111,11 +141,13 @@ export function withSyncResult(
           removed: r.removed,
           kept: r.kept,
           images: r.images
-        }
+        },
+        ...(r.cache ? { cache: r.cache } : {})
       }
     : {
         ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}),
         ...(was.lastCounts ? { lastCounts: was.lastCounts } : {}),
+        ...(was.cache ? { cache: was.cache } : {}),
         lastFailure: { at, code: sourceSyncFailureCode(r.code) }
       };
   return out;

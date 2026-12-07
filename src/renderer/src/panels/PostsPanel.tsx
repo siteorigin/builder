@@ -86,11 +86,11 @@ import {
   takesNewEntry
 } from '../lib/new-entry';
 import { AddCollection } from './AddCollection';
-import { SourceSyncNote } from './SourceSyncNote';
+import { SourceStaleBadge, SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
 import { importHint, offersEmptyImport } from '../lib/entry-list';
 import { detachOps, sourceOfCollection } from '../lib/sources';
-import { syncSourceNow } from '../lib/source-sync';
+import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
 import { editsDrafts, sourceFingerprint } from '@shared/sources';
 import {
@@ -1960,6 +1960,8 @@ export function PostsPanel() {
   const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
   /** Syncing this collection from its source: not once it was detached meanwhile. */
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
+  /** The seconds before its source may be synced from here again (#4558). */
+  const cooldown = useSyncCooldown(orphaned ? undefined : source?.id);
   /** Connected to a source whose first sync hasn't brought entries in: the entries come from the source, so no manual Add or Import is offered (#3187). */
   const connectedUnsynced = !!source && !orphaned && !synced;
   /** The head's New button resumes a titled form typed for another collection, and says so. */
@@ -2493,6 +2495,12 @@ export function PostsPanel() {
           <Tooltip label={heading} skip={untruncated}>
             <h3 className="ellipsis">{heading}</h3>
           </Tooltip>
+          <SourceStaleBadge
+            attached={synced && !!source && !orphaned}
+            status={
+              source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
+            }
+          />
           {!canDraft || (!all && !resumes) ? (
             synced ? (
               <span className="badge posts-readonly">Read-only</span>
@@ -2542,6 +2550,7 @@ export function PostsPanel() {
             source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
           }
           canSync={!syncing && !snap.readOnly && !guest}
+          cooldown={cooldown}
           onSync={
             source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined
           }

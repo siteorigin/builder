@@ -6,13 +6,22 @@
  * source is where its entries change, and undoing one would only be put back by the next.
  */
 import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
-import type { SourceDroppedLinks, SourceReply, SourceSampleResult, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import type {
+  SourceDroppedLinks,
+  SourceReply,
+  SourceSampleResult,
+  SourceSettingsDraft,
+  SourceSyncCache,
+  SourceSyncResult
+} from '@shared/api';
 import { converterProblems, converterProblemText } from './converter';
 import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { validateOperation, type ApplyResult, type EditOperation } from '@shared/ops';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { canonical } from './hash';
+import { validators } from './transport';
 import {
   droppedLinksText,
   holdsSecretValue,
@@ -67,6 +76,10 @@ export interface SyncDeps {
    * which the run's History step takes back, and nothing lands once the run has ended.
    */
   runId?: string;
+  /** What the source's last sync that read it whole left to ask it with (#4558), from its sync status. */
+  cache?: SourceSyncCache;
+  /** Called as the source is about to be asked (#4558): a sync refused before then never asked it anything. */
+  asked?: () => void;
   signal?: AbortSignal;
   now?: () => Date;
 }
@@ -91,7 +104,12 @@ export function droppedLinksOf(
   return { droppedLinks: holdsSecret(droppedLinksText(named), values) ? { ...named, titles: [] } : named };
 }
 
-const counts = (p: SyncPlan, revision: number, images: number, links: { droppedLinks?: SourceDroppedLinks } = {}): SourceSyncResult => ({
+const counts = (
+  p: SyncPlan,
+  revision: number,
+  images: number,
+  links: { droppedLinks?: SourceDroppedLinks } = {}
+): Extract<SourceSyncResult, { ok: true }> => ({
   ok: true,
   revision,
   created: p.creates.length,
@@ -231,6 +249,19 @@ export function termNames(state: ProjectState, collectionId: string): TermNames 
       Object.fromEntries(Object.entries(t.terms ?? {}).map(([id, term]) => [id, term.label]))
     ])
   );
+}
+
+/**
+ * What a sync's validators are good for (#4558): a digest of what the worker is asked (the source's settings, its
+ * mapping or converter, its collection's fields and groupings), the secrets it signs in with, and its collection as it
+ * is. A `304` says the source has what it had; this says the project still holds what the sync made of it. A change to
+ * any of them (an entry changed or restored, a secret replaced, a field added) reads the source whole again.
+ */
+export function syncBasis(state: ProjectState, source: SourceDoc, secrets: Readonly<Record<string, string>>): string {
+  const collection = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : null;
+  return createHash('sha256')
+    .update(canonical({ source: source.id, request: sourceRequest(state, source), secrets, collection }))
+    .digest('hex');
 }
 
 /** What the worker is asked for a source: its kind, settings, how its records are put in shape, and its collection's fields and groupings. */
@@ -626,13 +657,25 @@ async function syncWithSpool(
 ): Promise<SourceSyncResult> {
   const { session } = deps;
   const { source, state, revision, secrets, values, closed, stale } = sync;
+  // Asked whether anything changed only while the project holds what the last sync made of the source.
+  const basis = syncBasis(state, source, secrets);
+  const cache = deps.cache?.basis === basis ? deps.cache : undefined;
+  const conditional = cache ? validators(cache) : undefined;
   let result;
   try {
     // An AI run's sync (#1964) fetches only pictures the records name, never an address a converter made up.
     const own = deps.runId && source.converter ? { imagesFromRecords: true } : {};
+    deps.asked?.();
     result = await deps.runner.run(
       source.name,
-      { ...sourceRequest(state, source), ...own, secrets, known: knownHashes(state, source), spool: spool.dir },
+      {
+        ...sourceRequest(state, source),
+        ...own,
+        secrets,
+        known: knownHashes(state, source),
+        spool: spool.dir,
+        ...(conditional ? { conditional } : {})
+      },
       { signal: deps.signal }
     );
   } catch (e) {
@@ -641,6 +684,30 @@ async function syncWithSpool(
   }
   if (!deps.current()) return closed;
   if (session.revision !== revision) return stale;
+  // Not modified since the last sync (#4558): its entries are as it left them, so nothing is read or written.
+  if (result.notModified) {
+    if (!cache || !conditional) return { ok: false, code: 'invalid', message: syncFailureMessage(source.name, 'invalid') };
+    return {
+      ok: true,
+      revision,
+      created: 0,
+      updated: 0,
+      unchanged: cache.records,
+      unpublished: 0,
+      removed: 0,
+      kept: 0,
+      images: 0,
+      notModified: true,
+      cache
+    };
+  }
+  /** What the next sync asks with, for the project as `at` holds it: none when the reply had no validators to keep. */
+  const records = result.records.length;
+  const replied = result.validators;
+  const nextCache = (at: ProjectState): { cache?: SourceSyncCache } =>
+    replied && !holdsSecret(`${replied.etag ?? ''}\n${replied.lastModified ?? ''}`, values)
+      ? { cache: { ...replied, basis: syncBasis(at, source, secrets), records } }
+      : {};
   // A source that sends back one of the user's secrets (a server echoing its token into a record) never has it written
   // into the project.
   const leaked: SourceSyncResult = {
@@ -660,7 +727,7 @@ async function syncWithSpool(
     throw e;
   }
   // Said on every sync until the source's text is put right, whether or not it changed anything.
-  if (planIsEmpty(plan)) return counts(plan, revision, 0, links);
+  if (planIsEmpty(plan)) return { ...counts(plan, revision, 0, links), ...nextCache(state) };
   // Checked as written before any picture is brought into the library: a record its collection cannot hold stops the
   // sync with nothing imported.
   const refused = syncPreflight(state, source, result.records, now.toISOString(), values);
@@ -744,6 +811,8 @@ async function syncWithSpool(
         message: `“${source.name}” was not synced: ${redactSecrets((r.error?.message ?? 'its records could not be written.').replace(/^Operation \d+ \([\w.]+\): /, ''), values)}`
       };
     }
-    return counts(plan, r.revision, added.length, links);
+    // The project as this sync left it, while nothing has changed it since.
+    const left = session.revision === r.revision ? nextCache(session.state) : {};
+    return { ...counts(plan, r.revision, added.length, links), ...left };
   });
 }

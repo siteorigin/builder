@@ -19,6 +19,7 @@ import { changesDocument, draftFailureMessage } from '../sources/draft-editing';
 import { sanityDraftFields, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
 import { redactSecrets } from '../sources/redact';
 import { keptSyncResult, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from '../sources/sync-status';
+import { SOURCE_SYNC_COOLDOWN_MS, syncCooldownMessage } from '@shared/sources';
 import { createAgentSources } from '../sources/agent';
 import { editsDrafts, effectiveMapping, sourceFingerprint, writeSecretName } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
@@ -32,6 +33,14 @@ import { perf } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
 import { isInside } from './shared';
 import type { LandingRun } from './support';
+
+/** A sync's result as it is said outside the main process: without what the next sync asks the source with (#4558). */
+function shownResult(r: SourceSyncResult): SourceSyncResult {
+  if (!r.ok || !r.cache) return r;
+  const shown = { ...r };
+  delete shown.cache;
+  return shown;
+}
 
 /** The project's external sources and their syncs. */
 export class SourceCoordinator {
@@ -141,12 +150,11 @@ export class SourceCoordinator {
     const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
     if (!statuses || !Object.hasOwn(statuses, sourceId)) return Promise.resolve();
     const saved = s.state.sources?.[sourceId];
-    const { [sourceId]: status, ...rest } = statuses;
-    const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
-    const next =
-      same && status.lastSuccessAt
-        ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt, ...(status.lastCounts ? { lastCounts: status.lastCounts } : {}) } }
-        : rest;
+    // The same settings saved again keep how the source last synced, a failure too: its entries are still those of the
+    // last sync that succeeded until another does (#4558).
+    if (!!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved)) return Promise.resolve();
+    const next = { ...statuses };
+    delete next[sourceId];
     if (this.context.session === s) this.sourceSyncStatus = next;
     const written = this.writeSyncStatus(s, next);
     if (this.context.session === s && !this.peers.lifecycle.closing) this.peers.snapshots.sendSnapshot();
@@ -540,14 +548,48 @@ export class SourceCoordinator {
    * from, or nothing does.
    */
   async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
-    return this.syncBound(sourceId, opening, undefined, run);
+    // An AI run's sync is the run's to make, as often as it asks.
+    if (run) return shownResult(await this.syncBound(sourceId, opening, undefined, run));
+    // The editor's (#4558): one at a time for a source, and not again until a cooldown since the last one that asked the
+    // source has passed, so a run of clicks never hammers it.
+    const key = `${opening}\n${sourceId}`;
+    const now = Date.now();
+    for (const [k, until] of this.syncCooldowns) if (until <= now) this.syncCooldowns.delete(k);
+    const until = this.syncCooldowns.get(key);
+    const name = this.context.session?.state.sources?.[sourceId]?.name ?? 'The source';
+    if (this.syncsAsked.has(key)) return { ok: false, code: 'cooldown', message: `“${name}” is syncing now.` };
+    if (until !== undefined)
+      return { ok: false, code: 'cooldown', cooldownUntil: until, message: syncCooldownMessage(name, (until - now) / 1000) };
+    this.syncsAsked.add(key);
+    let asked = false;
+    try {
+      const r = await this.syncBound(sourceId, opening, undefined, undefined, () => (asked = true));
+      if (!asked) return shownResult(r);
+      const next = Date.now() + SOURCE_SYNC_COOLDOWN_MS;
+      this.syncCooldowns.set(key, next);
+      return { ...shownResult(r), cooldownUntil: next };
+    } finally {
+      this.syncsAsked.delete(key);
+    }
   }
+
+  /** When each source may next be synced from the editor (#4558), by its opening and ID, in milliseconds since the epoch. */
+  private syncCooldowns = new Map<string, number>();
+
+  /** The editor's syncs under way, by opening and source (#4558): a second click while one is waiting is refused, never queued. */
+  private syncsAsked = new Set<string>();
 
   /**
    * Sync source `sourceId` as syncSource does, only while it is still `binding` when its turn comes and as it lands:
    * after a Sanity draft was published or unpublished with those settings (#4651), never settings saved since.
    */
-  private async syncBound(sourceId: string, opening: string, binding: SourceDoc | undefined, run?: LandingRun): Promise<SourceSyncResult> {
+  private async syncBound(
+    sourceId: string,
+    opening: string,
+    binding: SourceDoc | undefined,
+    run?: LandingRun,
+    asked?: () => void
+  ): Promise<SourceSyncResult> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
@@ -577,6 +619,8 @@ export class SourceCoordinator {
         // The source as this sync reads it: its status is kept only while that is still the source.
         const read = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
         const at = s.revision;
+        const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+        const cache = statuses && Object.hasOwn(statuses, sourceId) ? statuses[sourceId].cache : undefined;
         const r = await syncSource(
           {
             session: s,
@@ -586,7 +630,9 @@ export class SourceCoordinator {
             signal: abort.signal,
             importImage: (img, known, createdAt) => importPackageImage(s.dir, img, known, this.peers.assets.writeFence(s), createdAt),
             spoolRoot: sourceSpoolRoot(),
-            ...(run ? { runId: run.id } : {})
+            ...(run ? { runId: run.id } : {}),
+            ...(cache ? { cache } : {}),
+            ...(asked ? { asked } : {})
           },
           sourceId
         );

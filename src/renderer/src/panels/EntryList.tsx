@@ -10,7 +10,7 @@ import { Segmented, Spinner, dialogOpener, rovingKeys, useDialogOpen } from '../
 import { Tooltip } from '../components/Tooltip';
 import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
-import { SyncTime } from './SourceSyncNote';
+import { SourceStaleBadge, syncAgainLabel, SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
 import { POST_STATUSES, postSummaries, type PostRow, type PostStatus } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
@@ -26,7 +26,7 @@ import {
   importHint,
   offersEmptyImport
 } from '../lib/entry-list';
-import { syncSourceNow } from '../lib/source-sync';
+import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { openInContent } from '../lib/actions';
 import { openImport } from './ImportDialog';
@@ -92,6 +92,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const id = collection.settings.id;
+  /** The seconds before its source may be synced from here again (#4558). */
+  const cooldown = useSyncCooldown(state ? sourceOfCollection(state, id)?.id : undefined);
   const [back] = useState(() => {
     const b = left && left.opening === opening && left.collectionId === id ? left : null;
     left = null;
@@ -364,11 +366,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       <button
         type="button"
         className={`btn${syncingHere || !primary ? '' : ' btn-primary'}${primary ? '' : ' entry-list-new'}`}
-        aria-disabled={!canSync || undefined}
-        onClick={() => canSync && void syncSourceNow(id, source.id, source.name)}
+        aria-disabled={!canSync || cooldown > 0 || undefined}
+        onClick={() => canSync && !cooldown && void syncSourceNow(id, source.id, source.name)}
       >
         {syncingHere ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}{' '}
-        {syncingHere ? 'Syncing…' : shownFailure ? 'Try again' : 'Sync now'}
+        {syncingHere ? 'Syncing…' : cooldown > 0 ? syncAgainLabel(cooldown) : shownFailure ? 'Try again' : 'Sync now'}
       </button>
     );
 
@@ -386,6 +388,10 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 {collection.settings.name}
               </h2>
               {lock && <span className="badge">{lock}</span>}
+              <SourceStaleBadge
+                attached={synced && !!source}
+                status={source && syncStatus && Object.hasOwn(syncStatus, source.id) ? syncStatus[source.id] : undefined}
+              />
             </div>
             {total > 0 && (
               <p className="entry-list-count">

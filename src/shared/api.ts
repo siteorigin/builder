@@ -3278,6 +3278,20 @@ export interface SourceSyncStatus {
   /** What the last sync that succeeded changed (#3064): its counts only, never what the source sent. */
   lastCounts?: SourceSyncCounts;
   lastFailure?: { at: string; code: string };
+  /** How the next sync asks the source whether anything changed (#4558). The main process's alone: never sent to the editor. */
+  cache?: SourceSyncCache;
+}
+
+/**
+ * The validators the last sync that read a source whole got with its one reply (#4558), sent back on the next sync as
+ * `If-None-Match` and `If-Modified-Since`, only while `basis` is still the digest of the source's settings, the secrets
+ * it signs in with and its collection as that sync left them. `records`: how many records that reply held.
+ */
+export interface SourceSyncCache {
+  etag?: string;
+  lastModified?: string;
+  basis: string;
+  records: number;
 }
 
 /** How many entries a sync that succeeded added, changed, made drafts, deleted, kept or left alone, and pictures it added. */
@@ -3299,8 +3313,20 @@ export type SourceSyncResult =
       /** The collection's order was written to follow the order the source gave its records in (#2245). */
       reordered?: boolean;
       droppedLinks?: SourceDroppedLinks;
+      /** The source answered `304 Not Modified` (#4558): it has what the last sync read, so nothing was read or written. */
+      notModified?: true;
+      /** What the next sync asks the source with (#4558): the main process's alone, never sent to the editor. */
+      cache?: SourceSyncCache;
+      /** When the source may be synced from the editor again (#4558), as milliseconds since the epoch. */
+      cooldownUntil?: number;
     })
-  | { ok: false; message: string; code?: string };
+  | {
+      ok: false;
+      message: string;
+      code?: string;
+      /** When the source may be synced from the editor again (#4558): with `code: 'cooldown'`, the sync was not tried. */
+      cooldownUntil?: number;
+    };
 
 /**
  * The props a code component's code takes from $props() that a property could set, in the order the code takes them,

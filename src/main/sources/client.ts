@@ -37,6 +37,7 @@ import {
   type DraftListRow
 } from '@shared/sanity-drafts';
 import { MAX_HISTORY, type DraftFailure, type DraftPayload } from './sanity-drafts';
+import { validators, type Validators } from './transport';
 
 /**
  * A picture as a reply may give it: its size within a picture's limit and, for a sync with a spool, no bytes (its file
@@ -50,6 +51,12 @@ const isSyncImage = (i: unknown, spooled: boolean): i is SyncImage => {
 };
 
 /** A reply's pictures: every place in the list a picture, each named once, and no more bytes than one sync brings. */
+/** The validators a reply names, as only ones that read as such (#4558). */
+const withValidators = (v: unknown): { validators?: Validators } => {
+  const kept = v && typeof v === 'object' && !Array.isArray(v) ? validators(v as Validators) : undefined;
+  return kept ? { validators: kept } : {};
+};
+
 const areSyncImages = (images: unknown[], spooled: boolean): images is SyncImage[] => {
   const keys = new Set<string>();
   let total = 0;
@@ -118,6 +125,10 @@ export interface SyncResult {
   total?: number;
   /** The links in the records' text that kept only their words, when there were any. */
   droppedLinks?: DroppedLinks;
+  /** The source answered `304 Not Modified` to the request's validators (#4558): it has what the last sync read. */
+  notModified?: true;
+  /** The validators the source's one reply came with (#4558), to send on the next sync. */
+  validators?: Validators;
 }
 
 export interface SyncRunner {
@@ -357,7 +368,10 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               (!inspected && m.total !== undefined) ||
               // Only records read into entries have links that were dropped.
               (m.droppedLinks !== undefined &&
-                (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string')))
+                (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
+              // Not modified only answers a sync sent validators, and brings nothing.
+              (m.notModified !== undefined &&
+                (m.notModified !== true || !request.conditional || m.records.length || m.images.length || m.validators !== undefined))
             )
               fail('invalid');
             else
@@ -369,7 +383,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                   ...(inspected ? { total: m.total } : {}),
                   ...(m.droppedLinks
                     ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
-                    : {})
+                    : {}),
+                  ...(m.notModified ? { notModified: true as const } : {}),
+                  ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators)
                 })
               );
           } else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))

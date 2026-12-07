@@ -10,6 +10,7 @@ import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
+import type { Validators } from './transport';
 
 /** A picture a record shows, at an address on the web. */
 export interface SourceImage {
@@ -133,6 +134,11 @@ export interface SyncRequest {
   /** The content hash each record had when it was last synced, by external ID: their pictures are not fetched again. */
   known: Record<string, string>;
   /**
+   * The validators the last sync's reply came with (#4558), for a sync of a kind read with one request (its adapter's
+   * `conditional`), while the project is as that sync left it: a `304` to them answers `notModified`.
+   */
+  conditional?: Validators;
+  /**
    * A folder of the main process's own, empty, for a sync's pictures: each is written there as it is fetched instead of
    * sent in the reply (SyncImage). Left out, the reply carries their bytes.
    */
@@ -181,7 +187,19 @@ export interface DroppedLinks {
 export const DROPPED_LINK_RECORDS = 3;
 
 export type SyncReply =
-  | { id: number; ok: true; records: NormalizedRecord[]; images: SyncImage[]; raw?: unknown[]; total?: number; droppedLinks?: DroppedLinks }
+  | {
+      id: number;
+      ok: true;
+      records: NormalizedRecord[];
+      images: SyncImage[];
+      raw?: unknown[];
+      total?: number;
+      droppedLinks?: DroppedLinks;
+      /** The source answered `304 Not Modified` to the request's `conditional` (#4558): no records, nothing read. */
+      notModified?: true;
+      /** The validators of a sync read with one request (#4558), to send on the next. */
+      validators?: Validators;
+    }
   /**
    * A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. Its
    * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts).
