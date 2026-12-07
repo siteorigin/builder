@@ -257,7 +257,7 @@ export function termNames(state: ProjectState, collectionId: string): TermNames 
  * is. A `304` says the source has what it had; this says the project still holds what the sync made of it. A change to
  * any of them (an entry changed or restored, a secret replaced, a field added) reads the source whole again.
  */
-export function syncBasis(state: ProjectState, source: SourceDoc, secrets: Readonly<Record<string, string>>): string {
+function syncBasis(state: ProjectState, source: SourceDoc, secrets: Readonly<Record<string, string>>): string {
   const collection = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : null;
   return createHash('sha256')
     .update(canonical({ source: source.id, request: sourceRequest(state, source), secrets, collection }))

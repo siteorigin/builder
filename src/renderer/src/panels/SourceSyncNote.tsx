@@ -6,7 +6,7 @@ import { Tooltip } from '../components/Tooltip';
 import { syncCountsText } from '../lib/sources';
 
 /** A sync's time as the author reads it: the day and the time, in their own locale. */
-export function syncTimeText(at: string): string {
+function syncTimeText(at: string): string {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? at : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }

@@ -914,6 +914,11 @@
     line-height: 20px;
     letter-spacing: -0.005em;
   }
+  /* Its last sync failed (#4558): the badge keeps its words whole, and the title gives way. */
+  .posts-head-main > .source-stale {
+    flex: none;
+    margin-inline-end: 4px;
+  }
   /* Beside New, the title gives way last: whole up to half the line, so New's label is what shortens. */
   .posts-head-main:has(> .posts-head-add) h3 {
     flex: 0 0 auto;

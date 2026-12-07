@@ -68,13 +68,15 @@ describe('a source’s sync status', () => {
 
   it('keeps the validators a success read, beside a failure since, and none a success without them left (#4558)', async () => {
     const known = new Set(['stock']);
+    const T1 = '2026-12-01T10:00:00.000Z';
+    const T2 = '2026-12-01T11:00:00.000Z';
     const cache = { etag: '"v1"', lastModified: 'Tue, 01 Dec 2026 10:00:00 GMT', basis: 'a'.repeat(64), records: 1 };
-    let s = withSyncResult({}, known, 'stock', { ...ok, cache }, 't1');
-    expect(s.stock).toEqual({ lastSuccessAt: 't1', lastCounts: counts, cache });
-    s = withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, 't2');
-    expect(s.stock).toEqual({ lastSuccessAt: 't1', lastCounts: counts, cache, lastFailure: { at: 't2', code: 'network' } });
+    let s = withSyncResult({}, known, 'stock', { ...ok, cache }, T1);
+    expect(s.stock).toEqual({ lastSuccessAt: T1, lastCounts: counts, cache });
+    s = withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, T2);
+    expect(s.stock).toEqual({ lastSuccessAt: T1, lastCounts: counts, cache, lastFailure: { at: T2, code: 'network' } });
     // The editor is shown none of it.
-    expect(shownSyncStatus(s)).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: counts, lastFailure: { at: 't2', code: 'network' } } });
+    expect(shownSyncStatus(s)).toEqual({ stock: { lastSuccessAt: T1, lastCounts: counts, lastFailure: { at: T2, code: 'network' } } });
     expect(s.stock.cache).toEqual(cache);
 
     const path = local();
