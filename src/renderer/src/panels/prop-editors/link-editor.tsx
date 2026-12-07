@@ -84,19 +84,19 @@ export function LinkEditor({
   );
   // A type that needs a destination before it is a valid link (an address, a number) waits here until one
   // is entered; a new value (an undo, another selection) ends the wait.
-  const opening = startAs && v.type === 'none' ? startAs : null;
-  const [pending, setPending] = useState<LinkValue['type'] | null>(opening);
-  // Whether the kind waiting was chosen here, rather than the one the link opens as: only a choice moves focus.
-  const chose = useRef(false);
+  const [chosen, setPending] = useState<LinkValue['type'] | null>(null);
+  // No link chosen here, for a link that opens as another kind: it then stays No link, cleared or not.
+  const [declined, setDeclined] = useState(false);
+  // The kind a link that goes nowhere opens as (startAs), read from the saved value as it is now, so its field stays
+  // in place while the saved link is cleared under it (an undo, a change on disk).
+  const opening = startAs && v.type === 'none' && !declined ? startAs : null;
+  const pending = chosen ?? opening;
   // What is wrong with a destination typed for an address, email or phone link, shown beside the field, which
   // keeps the text, unsent, until it is corrected or discarded with Escape (the project would refuse it).
   const [problem, setProblem] = useState<string | null>(null);
   const problemId = useId();
   const valueKey = JSON.stringify(value ?? null);
-  useEffect(() => {
-    chose.current = false;
-    setPending(opening);
-  }, [valueKey, opening]);
+  useEffect(() => setPending(null), [valueKey]);
   // The note about a section a page change let go lasts only while the link is still that page's top.
   useEffect(() => {
     const d = dropped.current;
@@ -162,6 +162,7 @@ export function LinkEditor({
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
+    setDeclined(t === 'none');
     if (t === v.type) return setPending(null);
     if (t === 'none') onChange({ type: 'none', target: '' });
     else if (t === 'collection' && indexes.length)
@@ -200,10 +201,7 @@ export function LinkEditor({
       (shared ? sharedPageIds(state, shared) : pageIds(state, currentPageId)).has(anchor)
     )
       onChange({ type: t, target: anchor });
-    else {
-      chose.current = true;
-      setPending(t);
-    }
+    else setPending(t);
   };
   // A section the link jumps to that is no longer there: the picker keeps it, and says so under it.
   const sectionPage = type === 'anchor' ? currentPageId : type === 'page' ? v.target : null;
@@ -452,7 +450,7 @@ export function LinkEditor({
                   // A long address wraps, so the part that tells two links on one site apart is never hidden.
                   wrap={type !== 'tel'}
                   value={target}
-                  autoFocus={!!pending && (chose.current || pending !== opening)}
+                  autoFocus={!!chosen}
                   aria-describedby={
                     [problem ? problemId : '', still ? pendingId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined
                   }

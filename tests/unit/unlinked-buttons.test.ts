@@ -14,6 +14,7 @@ import { footerSocialUnlinked, unlinkedButtons, unlinkedMenuLinks, unlinkedSocia
 import { linkSvelte } from '@generator/runtime-files';
 import { unlinkedButtonWarnings, unlinkedMenuLinkWarnings } from '../../src/main/export';
 import { hideAt, hideButtonOp, unlinkedAt, unlinkedField, unlinkedNote } from '../../src/renderer/src/lib/unlinked';
+import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { bannerDesign, heroDesign, pricingDesign, sectionDesign } from './fixtures/unlinked-buttons-designs';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -999,6 +1000,15 @@ describe('footer social links without a profile (#4049)', () => {
     expect(found[0].message).toMatch(/the “Instagram” social link has no profile address/);
     // Two findings with the same words are still two.
     expect(new Set(found.map((d) => d.site)).size).toBe(2);
+    // Each leads to its own social link's Profile.
+    expect(destinationForDiagnostic(s, found[1])).toEqual({
+      kind: 'prop',
+      owner,
+      nodeId: footer.id,
+      prop: 'social',
+      itemId: items[1].id,
+      field: 'link'
+    });
     const linked = applyOperations(s, [
       {
         type: 'instance.setProp',
@@ -1027,7 +1037,8 @@ describe('footer social links without a profile (#4049)', () => {
     ]);
     // A header is not a footer, whatever its properties are called.
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-    header.props.social = [{ id: 'x', link: { type: 'none', target: '' } }];
-    expect(unlinkedSocialLinks(s, s.site.shell.header)).toEqual([]);
+    const social = [{ id: 'x', label: 'X', link: { type: 'none', target: '' } }];
+    expect(footerSocialUnlinked(s, s.components[header.definitionId], { social })).toEqual([]);
+    expect(footerSocialUnlinked(s, s.components[footer.definitionId], { social })).toEqual([{ itemId: 'x', label: 'X' }]);
   });
 });

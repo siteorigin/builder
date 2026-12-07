@@ -31,6 +31,8 @@ const ENTRY = [
   'window.writes = [];',
   'function Host({ state, start, startAs }) {',
   '  const [value, setValue] = useState(start);',
+  // A change to the saved link made elsewhere (an undo, a change on disk), heard while the editor is open.
+  '  window.resave = (v) => flushSync(() => setValue(v));',
   '  return h(LinkEditor, { value, state, label: "Profile", startAs, onChange: (v) => { window.writes.push(v); setValue(v); } });',
   '}',
   'window.link = (state, start, startAs) => {',
@@ -130,7 +132,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     expect(await address().isVisible()).toBe(true);
     expect(await address().inputValue()).toBe('');
     // Opening the field moves nothing: focus stays where the author was.
-    expect(await address().evaluate((el) => el === document.activeElement)).toBe(false);
+    expect(await address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(false);
     // Nothing is saved until there is an address.
     expect(await writes()).toEqual([]);
     await address().fill('https://instagram.com/studio');
@@ -141,16 +143,36 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
 
   it('keeps No link when it is chosen, and a link with somewhere to go as it is', async () => {
     await open(none, 'url');
+    expect(await address().count()).toBe(1);
     await kind().selectOption('none');
     await expect.poll(() => address().count()).toBe(0);
     expect(await kind().inputValue()).toBe('none');
     expect(await writes()).toEqual([]);
     // Choosing Web address again opens its field, with the focus in it.
     await kind().selectOption('url');
-    await expect.poll(() => address().evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     await context.close();
     await open({ type: 'email', target: 'hello@example.com' }, 'url');
     expect(await kind().inputValue()).toBe('email');
+  });
+
+  it('keeps No link when a saved address is cleared with it', async () => {
+    await open({ type: 'url', target: 'https://instagram.com/studio' }, 'url');
+    expect(await address().inputValue()).toBe('https://instagram.com/studio');
+    await kind().selectOption('none');
+    await expect.poll(writes).toEqual([none]);
+    expect(await kind().inputValue()).toBe('none');
+    expect(await address().count()).toBe(0);
+  });
+
+  it('keeps its address field, focus and all, while the saved address is cleared under it', async () => {
+    await open({ type: 'url', target: 'https://instagram.com/studio' }, 'url');
+    await address().focus();
+    await page.evaluate((v) => (globalThis as unknown as { resave(v: unknown): void }).resave(v), none as unknown);
+    await expect.poll(() => address().inputValue()).toBe('');
+    expect(await kind().inputValue()).toBe('url');
+    expect(await address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await writes()).toEqual([]);
   });
 
   it('opens a link that goes nowhere as No link when nothing asks otherwise', async () => {
