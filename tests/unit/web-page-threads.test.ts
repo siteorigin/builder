@@ -19,6 +19,8 @@ import {
   type ThreadPool,
   type ThreadRun
 } from '../../src/main/thread-pool';
+import extractTask from '../../src/main/thread-tasks/extract-web-page';
+import parseTask from '../../src/main/thread-tasks/parse-sitemap';
 import { extractText, extractWebPage } from '../../src/main/web-page/extract';
 import { fetchPage, MAX_PAGE_BYTES, WebPageError, type FetchedPage } from '../../src/main/web-page/fetch';
 import { createWebPageHost } from '../../src/main/web-page/host';
@@ -27,12 +29,13 @@ import { mapSite } from '../../src/main/web-page/sitemap';
 import { MAX_SITEMAP_LOCS, parseSitemap } from '../../src/main/web-page/sitemap-parse';
 import { inProcessParser } from './web-page-parser';
 
-/** zlib's gunzip, held before it answers while `hold` is set, counting the times it is asked. */
-const gate = vi.hoisted(() => ({ started: 0, hold: null as Promise<void> | null }));
+/** zlib's gunzip, held before it answers while `hold` is set, counting the times it is asked; `onStart` runs as it starts. */
+const gate = vi.hoisted(() => ({ started: 0, hold: null as Promise<void> | null, onStart: null as (() => void) | null }));
 vi.mock('node:zlib', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:zlib')>();
   const gunzip = (bytes: Buffer, opts: object, done: (e: Error | null, out: Buffer) => void) => {
     gate.started++;
+    gate.onStart?.();
     const held = gate.hold;
     real.gunzip(bytes, opts, (e, out) => void (held ?? Promise.resolve()).then(() => done(e, out)));
   };
@@ -54,6 +57,7 @@ afterEach(async () => {
   }
   gate.started = 0;
   gate.hold = null;
+  gate.onStart = null;
 });
 
 /** A parser on real task threads with the app's own options, its memory limit included, and the tasks it sent. */
@@ -91,6 +95,14 @@ const SITEMAPS = [
 ];
 
 describe('reading on the task threads', () => {
+  it('has each task answer with what its function reads', async () => {
+    expect(await extractTask({ body: PAGE, address: 'https://a.test/x', type: 'html' })).toEqual({
+      value: extractWebPage(PAGE, 'https://a.test/x')
+    });
+    expect(await extractTask({ body: 'a\r\nb', address: 'https://a.test/a.txt', type: 'text' })).toEqual({ value: extractText('a\r\nb') });
+    expect(await parseTask({ body: SITEMAPS[0] })).toEqual({ value: parseSitemap(SITEMAPS[0]) });
+  });
+
   it('reads pages, text files and sitemaps exactly as the main process would', async () => {
     const { parser, ran } = threads();
     const signal = new AbortController().signal;
@@ -133,15 +145,17 @@ describe('reading on the task threads', () => {
     const largest = 'x'.repeat(MAX_PAGE_BYTES);
     await parser.page({ body: largest, address: `https://a.test/${'p'.repeat(2000)}`, type: 'html' }, signal);
     await parser.sitemap(largest, signal);
-    for (const bytes of asked) expect(bytes).toBeLessThanOrEqual(THREAD_BYTE_BUDGET);
+    expect(asked).toHaveLength(2);
+    // At least the text itself, two bytes a character, and never more than the threads have.
+    for (const bytes of asked) expect(bytes > 2 * MAX_PAGE_BYTES && bytes <= THREAD_BYTE_BUDGET, String(bytes)).toBe(true);
   });
 
   it('stops waiting for a page when it is stopped, and reads the next one', async () => {
     const { parser } = threads(1);
     const stop = new AbortController();
     const reading = parser.page({ body: hostile('< '), address: 'https://a.test/', type: 'html' }, stop.signal);
-    stop.abort();
-    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+    stop.abort(new Error('the run stopped'));
+    await expect(reading).rejects.toBe(stop.signal.reason);
     const next = await parser.page({ body: '<h1>Next</h1>', address: 'https://a.test/', type: 'html' }, new AbortController().signal);
     expect(next.headings).toEqual([{ level: 1, text: 'Next' }]);
   }, 60_000);
@@ -205,21 +219,31 @@ describe('the assistant’s reads, on the threads', () => {
     expect(threaded.page).toMatchObject({ ok: true, page: { title: 'Acme' } });
     expect(threaded.text).toMatchObject({ ok: true, page: { plain: true, text: 'Plain\nwords' } });
     expect(threaded.map).toMatchObject({ ok: true, site: { sitemaps: ['http://acme.com/sitemap.xml.gz'], partial: null } });
+    expect(threaded.map.ok && threaded.map.site.pages.map((p) => [p.path, p.source])).toContainEqual(['/blog/one', 'sitemap']);
     expect(ran).toEqual(['extract-web-page', 'extract-web-page', 'extract-web-page', 'parse-sitemap']);
   }, 60_000);
 
-  it('gives a page being read when the run stops as stopped, and keeps nothing of it', async () => {
+  it.each([
+    ['the thread’s answer arrives as it stops', 'answer'],
+    ['it stops while the thread reads', 'abort']
+  ])('gives a page whose run stopped as stopped, and keeps nothing of it, when %s', async (_when, how) => {
     const env = await site(ROUTES);
     const stop = new AbortController();
     let reading = 0;
     const parser: WebPageParser = {
       ...inProcessParser,
-      page: (_page, signal) => (reading++, stop.abort(), new Promise((_, reject) => (signal.aborted ? reject(signal.reason) : undefined)))
+      page: (page, signal) => {
+        reading++;
+        stop.abort();
+        return how === 'answer' ? Promise.resolve(extractWebPage(page.body, page.address)) : Promise.reject(signal.reason);
+      }
     };
     const host = createWebPageHost(stop.signal, { ...env, parser });
     host.name('http://acme.com/');
     expect(await host.read('http://acme.com/')).toEqual({ ok: false, kind: 'cancelled', message: 'Canceled' });
     expect(reading).toBe(1);
+    // None of its links was allowed.
+    expect(host.allows('http://acme.com/contact')).toBeNull();
     // Nothing of the page was kept: the stopped run reads nothing more.
     expect(await host.read('http://acme.com/')).toMatchObject({ ok: false, kind: 'cancelled' });
     expect(reading).toBe(1);
@@ -267,45 +291,53 @@ describe('a map stopped while a sitemap is being read', () => {
     }) as typeof fetchPage;
     return { fetch, asked };
   };
+  // As many sitemaps as a map reads, all of them listed by the site.
+  const LISTED = Array.from({ length: 12 }, (_, i) => `/s${i}.xml`);
   const BODIES = {
     '/': '<title>Acme</title><nav><a href="/about">About</a></nav>',
-    '/robots.txt': 'Sitemap: https://acme.com/one.xml\nSitemap: https://acme.com/two.xml',
-    '/one.xml': '<urlset><url><loc>https://acme.com/one</loc></url></urlset>',
-    '/two.xml': '<urlset><url><loc>https://acme.com/two</loc></url></urlset>'
+    '/robots.txt': LISTED.map((p) => `Sitemap: https://acme.com${p}`).join('\n'),
+    ...Object.fromEntries(LISTED.map((p) => [p, `<urlset><url><loc>https://acme.com/page${p}</loc></url></urlset>`]))
   };
-  /** Reads pages at once, and a sitemap only once the map has been stopped, answering then with what it lists. */
-  const slowSitemaps: WebPageParser = {
-    page: inProcessParser.page,
-    sitemap: (body, signal) =>
-      new Promise((done, fail) =>
-        signal.addEventListener('abort', () => {
-          // A thread's late answer, after the map stopped waiting for it.
-          setTimeout(() => done(parseSitemap(body)), 5);
-          fail(signal.reason);
-        })
+  /**
+   * Reads pages at once, and a sitemap only once the map has been stopped: then the thread's answer either is no
+   * longer waited for (`abort`), or arrives just as it stops (`answer`).
+   */
+  const slowSitemaps = (how: 'abort' | 'answer') => {
+    const started: string[] = [];
+    const parser: WebPageParser = {
+      page: inProcessParser.page,
+      sitemap: (body, signal) => (
+        started.push(body),
+        new Promise((done, fail) =>
+          signal.addEventListener('abort', () => (how === 'answer' ? done(parseSitemap(body)) : fail(signal.reason)))
+        )
       )
+    };
+    return { parser, started };
   };
 
-  it('says it ran out of time, keeps what it found, calls no sitemap failed and reads no more', async () => {
-    const { fetch, asked } = answering(BODIES);
-    const site = await mapSite(new URL('https://acme.com/'), {
-      signal: new AbortController().signal,
-      parser: slowSitemaps,
-      fetch,
-      mapMs: 100
-    });
-    expect(site.partial).toBe('The map ran out of time before it read every sitemap.');
-    expect(site.failed).toEqual([]);
-    expect(site.sitemaps).toEqual([]);
-    expect(site.pages.map((p) => p.path)).toEqual(['/', '/about']);
-    expect(asked).toEqual(['/', '/robots.txt', '/one.xml']);
-  });
+  it.each(['abort', 'answer'] as const)(
+    'says it ran out of time, keeps what it found, calls no sitemap failed and reads no more (%s)',
+    async (how) => {
+      const { fetch, asked } = answering(BODIES);
+      const { parser, started } = slowSitemaps(how);
+      const site = await mapSite(new URL('https://acme.com/'), { signal: new AbortController().signal, parser, fetch, mapMs: 100 });
+      expect(started).toHaveLength(1);
+      expect(site.partial).toBe('The map ran out of time before it read every sitemap.');
+      expect(site.failed).toEqual([]);
+      expect(site.sitemaps).toEqual([]);
+      expect(site.pages.map((p) => p.path)).toEqual(['/', '/about']);
+      expect(asked).toEqual(['/', '/robots.txt', '/s0.xml']);
+    }
+  );
 
-  it('stops with the run', async () => {
+  it.each(['abort', 'answer'] as const)('stops with the run while a sitemap is being read (%s)', async (how) => {
     const { fetch } = answering(BODIES);
+    const { parser, started } = slowSitemaps(how);
     const stop = new AbortController();
-    const mapping = mapSite(new URL('https://acme.com/'), { signal: stop.signal, parser: slowSitemaps, fetch });
-    setTimeout(() => stop.abort(), 50);
+    const mapping = mapSite(new URL('https://acme.com/'), { signal: stop.signal, parser, fetch });
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    stop.abort();
     await expect(mapping).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
   });
 });
@@ -333,11 +365,32 @@ describe('a gzip sitemap', () => {
     const fetch = await sitemapAt(gzipSync('<urlset><url><loc>http://acme.com/a</loc></url></urlset>'));
     const stop = new AbortController();
     const reading = fetch({ signal: stop.signal });
-    reading.catch(() => undefined);
+    let settled = false;
+    reading.catch(() => undefined).finally(() => (settled = true));
     // Still unpacking, on zlib's threads, while this one goes on.
     await vi.waitFor(() => expect(gate.started).toBe(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
     stop.abort();
     await expect(reading).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
     release();
+  });
+
+  it('leaves no failure unheard when its run stops just as unpacking starts', async () => {
+    const unheard: unknown[] = [];
+    const hear = (e: unknown) => unheard.push(e);
+    process.on('unhandledRejection', hear);
+    try {
+      const fetch = await sitemapAt(Buffer.from([0x1f, 0x8b, 8, 0, 1, 2, 3, 4, 5, 6]));
+      const stop = new AbortController();
+      gate.onStart = () => stop.abort();
+      await expect(fetch({ signal: stop.signal })).rejects.toEqual(new WebPageError('cancelled', 'Canceled'));
+      expect(gate.started).toBe(1);
+      // The damaged file's own failure comes after, and is heard.
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unheard).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', hear);
+    }
   });
 });

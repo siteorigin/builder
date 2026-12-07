@@ -119,6 +119,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   if (home.type === 'html' && home.status < 400)
     try {
       page = await opts.parser.page({ body: home.body, address: home.url, type: 'html' }, signal);
+      // Read just as the map was stopped: it is not used.
+      signal.throwIfAborted();
     } catch (e) {
       if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
       if (deadline.aborted) throw new WebPageError('failed', 'The site took too long to answer. Try again later.');
@@ -142,7 +144,10 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   /** What the sitemap read at `u` lists; null when it could not be read as one (noted as failed), or the map ran out of time. */
   const parse = async (u: URL, got: FetchedPage): Promise<SitemapContent | null> => {
     try {
-      return await opts.parser.sitemap(got.body, signal);
+      const map = await opts.parser.sitemap(got.body, signal);
+      // Read just as the map was stopped: what it lists is not used.
+      signal.throwIfAborted();
+      return map;
     } catch (e) {
       if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
       // Out of time while it was being read: it did not fail, the map stopped.
@@ -161,6 +166,11 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     const queue = start.map((u) => ({ u, depth: 0 }));
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { u, depth } = next;
+      // Out of time: what is left is not counted as read, or as more than a map reads.
+      if (deadline.aborted) {
+        reasons.add('The map ran out of time before it read every sitemap.');
+        break;
+      }
       u.hash = '';
       if (seen.has(u.href)) continue;
       seen.add(u.href);
@@ -205,6 +215,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   if (home.status >= 400 && !sitemapPages)
     throw new WebPageError('failed', `The site’s home page answered ${home.status}, and no sitemap could be read. Try again later.`);
   if (full) reasons.add(`The site has more than the ${MAX_MAPPED} pages a map keeps.`);
+  // Stopped with the run while the last of it was being read: nothing of it is kept.
+  if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
   return {
     origin,
     title: page?.title ?? '',

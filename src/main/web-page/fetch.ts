@@ -64,9 +64,10 @@ type Address = { address: string; family: number };
 function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);
+    // Heard first, even when it is no longer waited for, so its failure is never left unhandled.
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
     if (signal.aborted) return stop();
     signal.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }
 
@@ -282,6 +283,7 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
         `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`
       );
     const sent = await readBody(res, max, signal);
+    signal.throwIfAborted();
     // A sitemap can be a gzip file of its own, whatever it was sent as: unpacked within the same limit.
     // Unpacking is not stopped by an abort, only no longer waited for: it ends at its limit either way.
     const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? await until(gunzipped(sent, max), signal) : sent;
