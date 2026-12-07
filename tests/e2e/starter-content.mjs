@@ -47,12 +47,8 @@ const exportWebsite = async (name) => {
 /** Replace the sample a Find dialog opened for, in every place it lists. */
 const replaceAll = async (replacement, count) => {
   await find.getByTestId('find-sample-note').waitFor();
-  assert.equal(
-    await find.locator('.modal-foot .btn-primary').isEnabled(),
-    true,
-    `Find and replace can choose the ${count} sample matches: ${await find.innerText()}`
-  );
-  await find.locator('.modal-foot .btn-primary').click();
+  // The sample's Replace everywhere opens ready to replace (#4113): no Replace… step first.
+  await find.getByLabel('Replace with').waitFor();
   await find.getByLabel('Replace with').fill(replacement);
   await find.getByRole('button', { name: `Replace ${count} matches` }).click();
   await find

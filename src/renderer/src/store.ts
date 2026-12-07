@@ -192,7 +192,7 @@ export type Modal =
   | { kind: 'code-workspace'; file?: string }
   | { kind: 'page-source'; pageId: string }
   | { kind: 'cmdk' }
-  | { kind: 'find'; query?: string; sample?: SampleContactKind }
+  | { kind: 'find'; query?: string; sample?: SampleContactKind; replace?: boolean }
   | { kind: 'create-component'; ref: ElementRef }
   | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string }
   | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string }

@@ -515,8 +515,17 @@ const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ?
  * `sample` opens the search for one of the starter's sample contact details (from the export's review): while the
  * search is the one it opened with, it finds that detail wherever the published website shows it, written in any
  * way and as its links dial it, so one replacement changes them all. Changing the search goes back to finding words.
+ * `replace` opens it ready to replace (the review's "Replace everywhere…"), with focus in Replace with.
  */
-export function FindReplaceModal({ initial, sample: forSample }: { initial?: string; sample?: SampleContactKind }) {
+export function FindReplaceModal({
+  initial,
+  sample: forSample,
+  replace: forReplace
+}: {
+  initial?: string;
+  sample?: SampleContactKind;
+  replace?: boolean;
+}) {
   const snap = useStore((s) => s.snapshot);
   // A live session's guest (#2189): the matches outside its role are held, and the places it can't go aren't offered.
   const role = useStore(shellRole);
@@ -529,7 +538,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const [query, setQuery] = useState(initial ?? resumed?.query ?? '');
   const [matchCase, setMatchCase] = useState(resumed?.matchCase ?? false);
   const [replacement, setReplacement] = useState(resumed?.replacement ?? '');
-  const [replacing, setReplacing] = useState(resumed?.replacing ?? false);
+  // A sample's "Replace everywhere…" lands ready to type the replacement; the picked matches follow once the search settles.
+  const [openedToReplace] = useState(() => !!forReplace && forSample !== undefined && initial !== undefined && !resumed);
+  const [replacing, setReplacing] = useState(resumed?.replacing ?? openedToReplace);
   // An empty replacement removes the words, so it counts only once the author has asked for that.
   const [touched, setTouched] = useState(resumed?.touched ?? false);
   // The matches the author chose, for one search. Opening the replace step fixes the choice, so a match the site
@@ -1202,7 +1213,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
             id={findId}
             ref={findRef}
             className="input find-input"
-            autoFocus
+            autoFocus={!openedToReplace}
             value={query}
             readOnly={busy}
             placeholder="Words or an address, such as books@example.org"
@@ -1233,6 +1244,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                 id={replaceId}
                 ref={replaceRef}
                 className="input find-input"
+                data-autofocus={openedToReplace ? '' : undefined}
                 value={replacement}
                 readOnly={busy}
                 placeholder={touched ? 'Empty: the words will be removed' : 'The new words'}

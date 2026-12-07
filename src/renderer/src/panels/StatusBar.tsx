@@ -761,7 +761,12 @@ function SampleActions({
   return (
     <>
       {g.matches.length > 0 && (
-        <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind } })}>
+        <button
+          className="btn btn-sm"
+          onClick={() =>
+            setState({ modal: { kind: 'find', query: g.value, sample: g.kind, ...(role && readOnly ? {} : { replace: true }) } })
+          }
+        >
           {/* A guest that cannot edit now finds it on the pages: Find and replace replaces nothing for it. */}
           {role && readOnly ? 'Find on pages…' : g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
         </button>
