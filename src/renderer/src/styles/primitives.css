@@ -896,6 +896,94 @@
     height: 18px;
     padding: 0 6px;
   }
+  /* A field that highlights its language (CodePaint) draws a coloured copy of the text over the textarea, which keeps
+     the caret, the selection and every edit; the copy takes no pointer and is cut to the textarea's own box, clear of
+     its scrollbars. While an input method composes, the textarea's own text shows instead. */
+  .code-paint {
+    position: absolute;
+    top: 0;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+  }
+  .code-paint-text {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 100%;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: var(--code-lh);
+    font-variant-ligatures: none;
+    tab-size: 2;
+    white-space: pre;
+    color: var(--text);
+  }
+  .code-paint-line {
+    position: absolute;
+    left: 6px;
+    height: var(--code-lh);
+  }
+  .code-field.readonly .code-paint-text {
+    color: var(--text-2);
+  }
+  .code-body:has(> .code-paint:not([data-composing])) .code-input,
+  .code-body:has(> .code-paint:not([data-composing])) .code-input::selection {
+    color: transparent;
+  }
+  /* Light enough that the colours over it keep their contrast. */
+  .code-body:has(> .code-paint) .code-input::selection {
+    background: color-mix(in srgb, var(--focus) 12%, transparent);
+  }
+  .code-paint[data-composing] {
+    visibility: hidden;
+  }
+  .code-paint .tok-tag {
+    color: var(--cm-tag);
+  }
+  .code-paint .tok-attr {
+    color: var(--cm-attr);
+  }
+  .code-paint .tok-str {
+    color: var(--cm-str);
+  }
+  .code-paint .tok-kw {
+    color: var(--cm-kw);
+  }
+  /* Upright, unlike the editor's: an italic face can take a symbol from a font of another width, and the copy would
+     part from the text under it. */
+  .code-paint .tok-comment {
+    color: var(--text-3);
+  }
+  .code-paint .tok-num {
+    color: var(--cm-num);
+  }
+  .code-paint .tok-fn {
+    color: var(--cm-fn);
+  }
+  /* What matches at the caret, as the code editor marks it: a neutral ring, or the danger hue without a partner. */
+  .code-paint :is(.code-match, .code-unmatched) {
+    border-radius: 2px;
+    background: var(--active);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .code-paint .code-unmatched {
+    background: var(--red-soft);
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
+  @media (forced-colors: active) {
+    .code-paint {
+      display: none;
+    }
+    .code-body:has(> .code-paint:not([data-composing])) .code-input {
+      color: FieldText;
+    }
+    .code-body:has(> .code-paint:not([data-composing])) .code-input::selection {
+      color: HighlightText;
+      background: Highlight;
+    }
+  }
   /* The language a field takes, at the end of its label's row: neutral, never a hue (tokens.css). */
   .code-lang {
     display: inline-flex;

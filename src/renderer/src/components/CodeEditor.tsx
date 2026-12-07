@@ -16,7 +16,7 @@ import {
   type ViewUpdate
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
-import { HighlightStyle, bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
 import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
@@ -24,24 +24,14 @@ import { css } from '@codemirror/lang-css';
 import type { Extension, Text as DocText } from '@codemirror/state';
 import type { CodeLanguage } from '@shared/code-workspace';
 import { MAX_CODE_INTEL_TEXT } from '@shared/code-intel';
-import { tags as t } from '@lezer/highlight';
 import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api } from '../store';
+import { codeHighlight } from '../lib/code-highlight';
 import { Spinner } from './ui';
 import { Tooltip } from './Tooltip';
 import { codeIntel, dismissCodeIntel, dismissCompletion, quietHover, type CodeIntelAsker } from './code-intel';
 import { intelFindings } from '../lib/code-intel';
-
-const highlight = HighlightStyle.define([
-  { tag: [t.tagName, t.angleBracket], color: 'var(--cm-tag)' },
-  { tag: [t.attributeName, t.propertyName], color: 'var(--cm-attr)' },
-  { tag: [t.string, t.special(t.string)], color: 'var(--cm-str)' },
-  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.modifier], color: 'var(--cm-kw)' },
-  { tag: [t.comment, t.blockComment, t.lineComment], color: 'var(--text-3)', fontStyle: 'italic' },
-  { tag: [t.number, t.bool, t.null], color: 'var(--cm-num)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--cm-fn)' }
-]);
 
 /** Severity glyphs for the gutter, drawn as masks so they take the theme's colour: a round mark for an error, a
  *  triangle for a warning, each with the exclamation knocked out. Shape, not hue, tells them apart. */
@@ -606,7 +596,7 @@ export function CodeEditor({
         indentOnInput(),
         bracketMatching(),
         languageOf(language),
-        syntaxHighlighting(highlight),
+        syntaxHighlighting(codeHighlight),
         theme,
         margins,
         hangingIndent,

@@ -1986,6 +1986,7 @@ function CodeFrame({
   status,
   readOnly,
   count,
+  paint,
   children
 }: {
   input: RefObject<HTMLTextAreaElement | null>;
@@ -1995,6 +1996,7 @@ function CodeFrame({
   status?: string;
   readOnly?: boolean;
   count?: ReactNode;
+  paint?: ReactNode;
   children: ReactNode;
 }) {
   const lines = codeLines(text);
@@ -2049,6 +2051,7 @@ function CodeFrame({
           </span>
         </span>
         {children}
+        {paint}
       </span>
       {(status || count) && (
         <span className="code-foot">
@@ -2097,15 +2100,24 @@ export function CodeArea({
   );
 }
 
+/** What a field of code knows of its language (components/CodePaint.tsx): HTML or CSS. */
+export interface CodeFieldSupport {
+  /** The coloured copy of the text drawn over the textarea, with what matches the bracket or tag at the caret. */
+  paint: (input: RefObject<HTMLTextAreaElement | null>, text: string) => ReactNode;
+  /** What Enter puts in place of the selection: text for from..to, and where the caret goes from `from`. */
+  enter: (text: string, from: number, to: number) => { from: number; to: number; insert: string; caret: number };
+}
+
 interface DraftInputProps {
   id?: string;
   /**
    * Code (HTML, CSS, an ID or a verification code): kept exactly as typed, with no spelling check, correction or
    * capitals, in the app's code face. A multi-line field is drawn in the frame every field of code shares (CodeFrame):
    * `line` marks a line a check found a problem on, and its count shows only once the text nears the limit
-   * (CODE_COUNT_AT).
+   * (CODE_COUNT_AT). With `support`, the field highlights its language and Enter keeps the indentation; Tab still
+   * leaves it.
    */
-  code?: { line?: number };
+  code?: { line?: number; support?: CodeFieldSupport };
   /** Inside AutosaveFields: saved as the author pauses (POST_SAVE_DELAY idle, POST_SAVE_MAX_WAIT at most), still
    *  focused. A function says whether this text may be saved before the field is left (a title not yet empty). Text the
    *  field refuses (too long, or its `check`) waits for the field to be left, as it always has. */
@@ -3104,6 +3116,14 @@ function DraftField({
         // Blur is the single commit path, so one Enter makes one edit.
         e.preventDefault();
         (e.target as HTMLElement).blur();
+      } else if (e.key === 'Enter' && codeBox && code.support && !readOnly && !e.altKey) {
+        e.preventDefault();
+        const el = e.target as HTMLTextAreaElement;
+        const typed = code.support.enter(el.value, el.selectionStart, el.selectionEnd);
+        el.setSelectionRange(typed.from, typed.to);
+        // Inserted as typing is, so the field hears it and the textarea's own Undo takes it back.
+        document.execCommand('insertText', false, typed.insert);
+        el.setSelectionRange(typed.from + typed.caret, typed.from + typed.caret);
       }
     }
   };
@@ -3135,6 +3155,7 @@ function DraftField({
           status={readOnly ? 'Read-only' : undefined}
           readOnly={readOnly}
           count={counted && !note?.over ? count : null}
+          paint={code.support?.paint(input, draft)}
         >
           {control}
         </CodeFrame>

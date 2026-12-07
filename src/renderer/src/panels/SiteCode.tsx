@@ -36,6 +36,7 @@ import {
   verificationSet,
   type VerificationService
 } from '@shared/site-verification';
+import { cssField, htmlField } from '../components/CodePaint';
 import { ChoiceField, DraftInput, Field, goToCode, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
@@ -90,7 +91,7 @@ const revealSection = (id: SiteSettingsSection) => () => revealSiteSection(id);
  * as an unsaved draft with the reason, the saved code still in use, until it is corrected or put back (Escape). Saved
  * code a hand edit left unusable is pointed out the same way, as what the website is built without. The reason starts
  * with where the problem is, a jump to that line and column, and the line is marked in the field's gutter. `language`
- * is named beside the label (and describes the field); `example`, what such code looks like, sits under the field
+ * is named beside the label (and describes the field) and highlighted as typed; `example`, what such code looks like, sits under the field
  * while it can be changed.
  */
 function CodeField({
@@ -111,7 +112,7 @@ function CodeField({
 }: {
   id: string;
   label: string;
-  language: string;
+  language: 'HTML' | 'CSS';
   info: ReactNode;
   example: ReactNode;
   value: unknown;
@@ -196,7 +197,7 @@ function CodeField({
       >
         <DraftInput
           id={id}
-          code={{ line: at?.line }}
+          code={{ line: at?.line, support: language === 'CSS' ? cssField : htmlField }}
           multiline
           rows={rows}
           limit={limit}
