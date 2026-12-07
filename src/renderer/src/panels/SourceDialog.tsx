@@ -2001,13 +2001,16 @@ export function SourceDialog({
     (sample.result.ok ? viewCurrent && emptyDetails.some((e) => defaulted.some((d) => d.key === e.from)) : !!sample.result.raw?.length);
   if ((sample ?? null) !== defaultsSample) {
     setDefaultsSample(sample ?? null);
-    if (testedDefaulted) setDefaultsFold(undefined);
+    if (testedDefaulted) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
   }
   const left =
     defaultsFold?.adapter === form.adapter && (defaultsFold.own === ownDefaulted || (defaultsFold.open && !ownValues.length))
       ? defaultsFold
       : undefined;
   const defaultsOpen = left ? left.open : ownValues.length > 0 || testedDefaulted;
+  // Shown open by itself, it is kept open as though the author opened it: clearing the box that opened it never folds it
+  // away mid-edit.
+  if (defaultsOpen && !left) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
   const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
     <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
       <input

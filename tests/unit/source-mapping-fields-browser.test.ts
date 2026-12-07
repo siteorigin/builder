@@ -266,7 +266,14 @@ describe.skipIf(!browserInstalled)(
       const opened = () => fold.evaluate((el) => (el as unknown as { open: boolean }).open);
       expect(await excerpt.inputValue()).toBe('summary');
       expect(await page.getByLabel('Published', { exact: true }).isVisible()).toBe(true);
-      // Cleared to type another, the box stays in view.
+      // A Test that fails on the records it read leaves it open, and cleared to type another, the box stays in view.
+      await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
+        ok: false,
+        message: '“Projects source” could not be tested: record 1 has no title at title.',
+        raw: [{ id: 1, name: 'Library' }]
+      });
+      await page.getByTestId('source-test').click();
+      await expect.poll(() => page.evaluate('window.__tested.length')).toBe(1);
       await excerpt.fill('');
       expect(await opened()).toBe(true);
       await excerpt.fill('lede');
