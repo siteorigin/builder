@@ -2784,6 +2784,15 @@ describe('the reminder to save a version (#4621)', () => {
     expect(s.unversionedWork(undefined)).toBe(pending);
   });
 
+  it('leaves steps of only the brief out of the count, as no version holds it', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    await describe1(s, 'One.', 'Edit 1');
+    for (let i = 1; i <= 3; i++)
+      await ok(s.apply({ operations: [{ type: 'brief.update', notes: `Note ${i}` }] }, { label: `Edit brief ${i}` }));
+    expect(await reminder(s)).toMatchObject({ edits: 1 });
+  });
+
   it('reads past a History step whose time is no text', async () => {
     const { s } = await make();
     await ok(s.saveVersion('Start'));

@@ -458,8 +458,8 @@ const unversionedMemos = new WeakMap<SavedVersionsHost, UnversionedMemo>();
  * (after restoring an older one, the newest is the way back from it), and in a project open read-only or whose versions
  * can't be read. Otherwise when the oldest of that work was made and how many History steps it takes: the applied steps
  * since the site last matched a version in this opening, or else those made since the newest version was saved, leaving
- * out restores (what they put back is a version's). A coalesced step's time moves on as it is added to, so what this
- * opening first saw is the oldest it can be.
+ * out restores (what they put back is a version's) and steps of only the brief. A coalesced step's time moves on as it
+ * is added to, so what this opening first saw is the oldest it can be.
  */
 export function unversionedWork(session: SavedVersionsHost, matching: readonly string[] | undefined): UnversionedWork | null {
   const store = session.versions;
@@ -499,7 +499,8 @@ export function unversionedWork(session: SavedVersionsHost, matching: readonly s
   const at = !clean || clean.marker === null ? -1 : applied.findIndex((e) => e.id === clean.marker);
   const place = at < 0 && clean?.marker ? Infinity : at;
   const newer = (e: HistoryEntry, i: number) => (clean ? i > place || e.revision > clean.revision : e.revision > memo.newest);
-  const steps = applied.filter((e, i) => newer(e, i) && !e.restore);
+  // Nor a step of only what a version keeps as the project has it (the brief): it changes nothing a version holds.
+  const steps = applied.filter((e, i) => newer(e, i) && !e.restore && Object.keys(e.docs ?? {}).some((p) => !KEPT_BY_RESTORE.has(p)));
   // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
   if (!store.versions.length && !steps.length) return (memo.result = null);
   memo.seen ??= new Date().toISOString();
