@@ -165,7 +165,7 @@ export function CodePartInspector({
   // The item stays revealed while it is selected, so going to the section opens its row in the list there.
   const reveal = useRevealedItem(listItem ? { ref: parent, list: itemList! } : undefined, listItem, true);
   const editItem = (field: string, label: string) => (v: unknown, pending?: PendingEdit) =>
-    void applyWith(
+    applyWith(
       pending,
       [{ type: 'instance.setProp', owner, nodeId: inst.id, prop: itemList!, itemId: itemId!, field, value: v }],
       listEditLabel(
@@ -320,6 +320,12 @@ export function CodePartInspector({
                           value={Object.hasOwn(listItem, f) ? listItem[f] : field.default}
                           state={state}
                           onChange={editItem(f, field.label)}
+                          read={() => {
+                            // The field as the project holds it now, so an edit made from what is shown can be told stale.
+                            const list = readProp(owner, inst.id, itemList!);
+                            const row = Array.isArray(list?.value) ? (list.value as ListItem[]).find((x) => x?.id === itemId) : undefined;
+                            return row && list ? { value: row[f], revision: list.revision } : undefined;
+                          }}
                           hint={teaser?.hint}
                           placeholder={teaser?.placeholder}
                         />

@@ -1,7 +1,7 @@
 import { useId, useRef, useEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { ListItem } from '@shared/types';
 import { refKey } from '@shared/types';
-import { getState, setState } from '../../store';
+import { getState, setState, useStore } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import type { ListPlace } from '../../lib/reveal';
 
@@ -11,12 +11,35 @@ let handOvers = 0;
 /**
  * Holds an item of a list revealed for the list editor about to show it (see ListEditor's first open row): the item a
  * part's inspector hands over as it goes, or the one a click on the page was made in while it selected the item's
- * whole section (#4045). Let go of after a second if no list takes it over by then.
+ * whole section (#4045). Held while its section stays selected, so an Inspector opened later still opens the row, and
+ * let go of once another element is selected, or a second after the Inspector is on screen if no list takes it over.
  */
 export function holdRevealedItem(place: ListPlace, itemId: string) {
   const held = `handed-over-${++handOvers}`;
+  const key = refKey(place.ref);
   setState({ revealedItem: { owner: held, ref: place.ref, list: place.list, itemId, draft: null } });
-  setTimeout(() => getState().revealedItem?.owner === held && setState({ revealedItem: null }), 1000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+  const release = (clear: boolean) => {
+    if (done) return;
+    done = true;
+    unsubscribe();
+    clearTimeout(timer);
+    if (clear && getState().revealedItem?.owner === held) setState({ revealedItem: null });
+  };
+  const check = () => {
+    const s = getState();
+    if (s.revealedItem?.owner !== held) return release(false);
+    if (!s.selection || refKey(s.selection) !== key) return release(true);
+    if (s.dockOpen && s.rightTab === 'inspect') timer ??= setTimeout(() => release(true), 1000);
+    else if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  // The selection may change to the section just after (a click on the page holds the item first).
+  const unsubscribe = useStore.subscribe(() => !done && check());
+  queueMicrotask(() => !done && check());
 }
 
 /**

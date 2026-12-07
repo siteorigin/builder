@@ -37,7 +37,12 @@ const ENTRY = [
   'window.styleState = () => useStore.getState().styleState;',
   // The part the Inspector asks the canvas to mark, and what is selected (#4179).
   'window.marked = () => { const s = useStore.getState(); return { stylePart: s.stylePart, selection: s.selection }; };',
+  `import { holdRevealedItem } from ${renderer('panels/prop-editors/use-revealed-item')};`,
+  // An item held for the section about to be selected, as a click on the page holds it (#4045).
+  'window.hold = (ref, list, itemId) => holdRevealedItem({ ref, list }, itemId);',
+  'window.revealed = () => useStore.getState().revealedItem;',
   "const root = createRoot(document.getElementById('root'));",
+  'window.unmount = () => flushSync(() => root.render(null));',
   'window.show = (state, patch, snap) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', dir: '/project', revision: 1, state, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], ...snap }, pageId: state.site.homePageId, selection: null, leftTab: null, mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -484,6 +489,45 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       await expect.poll(() => head(person.id).getAttribute('aria-expanded')).toBe('true');
       for (const other of team.people.filter((p) => p.id !== person.id))
         expect(await head(other.id).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('goes from a member’s portrait to their open row in the section’s list', async () => {
+      const person = team.people[2];
+      await show(team.part('portrait', person.id), team.state, 'part-content');
+      await page.locator('[data-section="part-content"]').getByRole('button', { name: 'Show in people list' }).click();
+      const head = page.locator(`[data-list="people"] [id="list-head-${person.id}"]`);
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+      expect(await page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection)).toEqual(
+        team.placement
+      );
+    });
+
+    it('holds a clicked member for the section while it stays selected, and only there', async () => {
+      const person = team.people[0];
+      const revealed = () => page.evaluate(() => (globalThis as unknown as { revealed: () => { itemId: string } | null }).revealed());
+      const hold = () =>
+        page.evaluate(
+          ([ref, id]) => (globalThis as unknown as { hold: (r: unknown, l: string, i: string) => void }).hold(ref, 'people', id),
+          [team.placement, person.id] as const
+        );
+      // No list here to take it over: only the hold keeps it.
+      await show(team.placement, team.state, 'content');
+      await page.evaluate(() => (globalThis as unknown as { unmount: () => void }).unmount());
+      // The Inspector closed: the item waits for it, past the second a shown Inspector gets.
+      await store({ dockOpen: false, selection: null });
+      await hold();
+      await store({ selection: team.placement });
+      await page.waitForTimeout(1300);
+      expect((await revealed())?.itemId).toBe(person.id);
+      // Another element selected lets go of it at once.
+      await store({ selection: team.part('heading') });
+      expect(await revealed()).toBeNull();
+      // With the Inspector on screen and no list taking it over, it goes after a second.
+      await store({ dockOpen: true, rightTab: 'inspect', selection: null });
+      await hold();
+      await store({ selection: team.placement });
+      expect((await revealed())?.itemId).toBe(person.id);
+      await expect.poll(revealed, { timeout: 3000 }).toBeNull();
     });
 
     it('opens Content for the clicked member’s row when the author had closed it', async () => {

@@ -248,4 +248,25 @@ describe('the item fields a theme section’s repeated part shows (#4045)', () =
     expect(codePartItemFields(d, 'role')).toEqual(['role']);
     expect(codePartItemFields(d, 'other')).toEqual([]);
   });
+
+  it('names no field for a card that is a link around the item’s content', () => {
+    const d = {
+      id: 'c',
+      kind: 'code',
+      name: 'C',
+      source: `{#each cards as card (card.id)}<SoLink link={card.link} class={so_o?.card}><h3 data-so-text={so_text?.('cards.title', card.id)}>{card.title}</h3></SoLink>{/each}`,
+      properties: {
+        cards: {
+          type: 'list',
+          label: 'Cards',
+          itemLabel: 'Card',
+          default: [],
+          fields: { title: { type: 'string' }, link: { type: 'link' } }
+        }
+      },
+      parts: { card: { nodeId: 'card', label: 'Card', list: 'cards' } }
+    } as unknown as ComponentDefinition;
+    // The Inspector then offers every field of the card.
+    expect(codePartItemFields(d, 'card')).toEqual([]);
+  });
 });
