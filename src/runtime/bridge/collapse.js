@@ -69,6 +69,7 @@ const NAMESPACE = getter(Element.prototype, 'namespaceURI');
 const LOCAL_NAME = getter(Element.prototype, 'localName');
 /** Whether an element is HTML's, and its tag, read past any control a form names the same. */
 const isHtml = (el) => NAMESPACE.call(el) === HTML_NS;
+const NODE_TYPE = getter(Node.prototype, 'nodeType');
 const contains = (a, b) => CONTAINS.call(a, b);
 const attr = (el, name) => GET_ATTRIBUTE.call(el, name);
 /** Whether a box is laid out somewhere other than where it sits in the page's tree: in or as a shadow root's slot. */
@@ -143,7 +144,7 @@ function sharesContext(r, el) {
  * a flex or grid item, a float, a box taken out of the flow, an inline box, or one set in vertical writing.
  */
 function inFlowBlock(r, el) {
-  if (!el || el.nodeType !== 1 || el === document.documentElement || !isHtml(el)) return false;
+  if (!el || NODE_TYPE.call(el) !== 1 || el === document.documentElement || !isHtml(el)) return false;
   const s = r.style(el);
   // Laid out in a shadow tree's slot, scaled by a zoom of its own, or an anchor something else is placed by: what the
   // walk reads of it may not be what the page does with it.
@@ -164,7 +165,20 @@ const keepsSpace = (s) => (s.whiteSpaceCollapse ? s.whiteSpaceCollapse !== 'coll
 /** Text that is more than white space the page collapses away (a no-break space is not). */
 const VISIBLE_TEXT = /[^ \t\n\r\f]/;
 /** Out of the flow, but placed by where the flow is: a float, or a box positioned from its place in the flow. */
-const asideOf = (s) => s.float !== 'none' || /^(absolute|fixed)$/.test(s.position);
+function asideOf(s, el) {
+  if (s.float !== 'none') return true;
+  if (!/^(absolute|fixed)$/.test(s.position)) return false;
+  // Its top and bottom as authored: the computed style gives a positioned box's used insets, never auto.
+  try {
+    const map = el && el.computedStyleMap && el.computedStyleMap();
+    return !map || (String(map.get('top')) === 'auto' && String(map.get('bottom')) === 'auto');
+  } catch {
+    return true;
+  }
+}
+/** Out of the flow altogether, and placed by vertical insets of its own (a skip link parked off screen): it takes no
+ *  part. A generated box, whose insets cannot be read as authored, is taken as placed by the flow. */
+const placedAway = (s, el) => /^(absolute|fixed)$/.test(s.position) && !asideOf(s, el);
 
 /**
  * What a box lays out inside it, in order, past any laid out as their own children: 'block' for a box in the flow,
@@ -179,7 +193,7 @@ function flowOf(r, box) {
   const generated = (p, which) => {
     const g = getComputedStyle(p, which);
     if (g.display === 'none' || g.content === 'none' || g.content === 'normal') return;
-    out.push({ kind: asideOf(g) ? 'aside' : 'content', node: null });
+    out.push({ kind: asideOf(g, null) ? 'aside' : 'content', node: null });
   };
   const walk = (p) => {
     if (reslotted(p)) {
@@ -188,22 +202,32 @@ function flowOf(r, box) {
     }
     const ps = r.style(p);
     // A list item's marker (from its list style, or a ::marker of its own) can sit on a line beside the first box.
-    if (p === box && /list-item/.test(ps.display)) out.push({ kind: 'content', node: null });
+    if (p === box && /list-item/.test(ps.display)) {
+      const m = getComputedStyle(p, '::marker').content;
+      if (ps.listStyleType !== 'none' || ps.listStyleImage !== 'none' || (m !== 'normal' && m !== 'none'))
+        out.push({ kind: 'content', node: null });
+    }
     generated(p, '::before');
     for (const n of CHILD_NODES.call(p)) {
       if (!r.spend()) return false;
-      if (n.nodeType === 3) {
+      const type = NODE_TYPE.call(n);
+      if (type === 3) {
         if (VISIBLE_TEXT.test(n.data) || (n.data && keepsSpace(ps))) out.push({ kind: 'content', node: n });
         continue;
       }
-      if (n.nodeType !== 1) continue;
+      if (type !== 1) continue;
       const s = r.style(n);
       if (s.display === 'contents') {
+        // A wrapper's zoom scales the margins inside it, which the walk reads unscaled.
+        if (s.zoom && s.zoom !== '1') {
+          r.unknown = true;
+          return false;
+        }
         if (!walk(n)) return false;
         continue;
       }
-      if (s.display === 'none') continue;
-      out.push({ kind: asideOf(s) ? 'aside' : BLOCK_LEVEL.has(s.display) ? 'block' : 'content', node: n });
+      if (s.display === 'none' || placedAway(s, n)) continue;
+      out.push({ kind: asideOf(s, n) ? 'aside' : BLOCK_LEVEL.has(s.display) ? 'block' : 'content', node: n });
     }
     generated(p, '::after');
     return true;
@@ -289,12 +313,12 @@ function meets(r, el, side) {
   if (top && s.clear !== 'none') return out;
   const by = besideOf(r, el, top ? -1 : 1);
   if (by?.sibling && open(by.sibling)) out.push([by.sibling, top ? 'bottom' : 'top']);
-  else if (by?.edge && inFlowBlock(r, by.edge) && sharesContext(r, by.edge) && open(by.edge)) {
+  else if (by?.edge && inFlowBlock(r, by.edge) && sharesContext(r, by.edge)) {
     const ps = r.style(by.edge);
     const meet = top
       ? !px(ps.borderTopWidth) && !px(ps.paddingTop)
       : !px(ps.borderBottomWidth) && !px(ps.paddingBottom) && autoHeight(r, by.edge);
-    if (meet) out.push([by.edge, side]);
+    if (meet && open(by.edge)) out.push([by.edge, side]);
   }
   if (sharesContext(r, el)) {
     const meet = top ? !px(s.borderTopWidth) && !px(s.paddingTop) : !px(s.borderBottomWidth) && !px(s.paddingBottom) && autoHeight(r, el);

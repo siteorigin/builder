@@ -33,13 +33,14 @@ const TAG_GAP = 4;
 
 /**
  * Where a collapsed margin's tag is centred, across its line at `y`: past it on the margin's side (`dir` -1 above, 1
- * below), clear of the line by a gap, or on the other side where what the canvas shows has no room for it there.
+ * below), clear of the line by a gap, or on the other side where what the canvas shows has no room for it there; null
+ * where it has room on neither (the line is shown alone).
  */
-function beside(y: number, dir: -1 | 1, clip: Clip): number {
+function beside(y: number, dir: -1 | 1, clip: Clip): number | null {
   const off = TAG_H / 2 + TAG_GAP + 1;
   const fits = (c: number) => c - TAG_H / 2 >= clip.top + TAG_ROOM / 2 && c + TAG_H / 2 <= clip.bottom - TAG_ROOM / 2;
   const want = y + dir * off;
-  return fits(want) ? want : y - dir * off;
+  return fits(want) ? want : fits(y - dir * off) ? y - dir * off : null;
 }
 
 /**
@@ -127,14 +128,16 @@ export function SpacingHints({
         const width = Math.min(text.length * TAG_CHAR + TAG_PAD, room);
         // A collapsed margin's tag sits beside its line, never over it: in the margin's own space, or on the box's side
         // of the line where the canvas has no room past it.
-        const at = collapse ? { ...band, top: beside(band.top, s.side === 'top' ? -1 : 1, clip) } : band;
-        const tag = tagAt(at, clip, { width, height: TAG_H });
+        const centre = collapse ? beside(band.top, s.side === 'top' ? -1 : 1, clip) : band.top;
+        const tag = centre === null ? null : tagAt(collapse ? { ...band, top: centre } : band, clip, { width, height: TAG_H });
         return (
           <div key={`${s.box}-${s.side}`} data-side={`${s.box}-${s.side}`} data-collapsed={collapse ? '' : undefined}>
             <div className={`ov-space-band hint ${s.box}${edge ? ' edge' : ''}${collapse ? ' collapsed' : ''}`} style={edge ?? band} />
-            <div className="ov-space-tag" style={{ ...tag, maxWidth: Math.max(0, Math.min(room, clip.right - TAG_ROOM / 2 - tag.left)) }}>
-              {text}
-            </div>
+            {tag && (
+              <div className="ov-space-tag" style={{ ...tag, maxWidth: Math.max(0, Math.min(room, clip.right - TAG_ROOM / 2 - tag.left)) }}>
+                {text}
+              </div>
+            )}
           </div>
         );
       })}

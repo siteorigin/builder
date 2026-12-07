@@ -292,15 +292,32 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
   });
 
   it('says nothing rather than name a winner from part of the margins that meet (#4513 review)', async () => {
-    // A positioned badge, or a cleared box, further along: the 80px margin above still wins, but the walk cannot tell.
+    // A box positioned from its place in the flow, or a cleared box, further along: the 80px margin above may win.
     expect(
-      await read(`<div style="height:20px;margin-bottom:80px">A</div><div style="position:absolute;top:0;left:0;width:4px;height:4px"></div>
+      await read(`<div style="height:20px;margin-bottom:80px">A</div><div style="position:absolute;left:0;width:4px;height:4px"></div>
         <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`)
     ).toBeNull();
     expect(
       await read(`<div style="height:20px;margin-bottom:80px;clear:both">A</div>
         <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`)
     ).toBeNull();
+  });
+
+  it('reads past a box placed by insets of its own, as a page’s skip link is, to the margin that wins', async () => {
+    const r = await read(`<div style="height:20px;margin-bottom:80px">A</div>
+      <div style="display:contents"><a href="#main" style="position:absolute;top:-100px;left:0">Skip</a></div>
+      <section style="margin-top:40px"><div id="sel" style="height:20px;margin-top:12px">x</div></section>`);
+    expect(r?.top).toEqual({ px: 80, side: 'bottom', relation: 'above' });
+  });
+
+  it('reads into a list item that draws no marker, and past a cleared parent’s padding to its own children', async () => {
+    const list = await read(`<div style="height:20px"></div><section style="margin-top:40px">
+      <ul id="sel" style="margin:12px 0 0;padding:0"><li style="list-style:none"><p style="margin-top:80px">x</p></li></ul></section>`);
+    expect(list?.top).toEqual({ px: 80, side: 'top', relation: 'descendant' });
+    const cleared = await read(
+      `<section style="clear:both;padding-top:1px"><div id="sel" style="margin-top:12px"><h2 style="margin-top:40px">x</h2></div></section>`
+    );
+    expect(cleared?.top).toEqual({ px: 40, side: 'top', relation: 'child' });
   });
 
   it('says nothing where a zoom, an anchor, a ::marker or a closed shadow tree changes what the boxes do', async () => {
@@ -316,6 +333,12 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         <div id="sel" style="height:20px;margin-bottom:12px">A</div><div style="anchor-name:--pin"></div>
         <div style="height:20px;margin-top:40px">B</div>
         <div style="position:absolute;top:anchor(--pin top);left:0;width:4px;height:4px"></div></main>`)
+    ).toBeNull();
+    // A wrapper laid out as its children, zoomed, scales the margins inside it.
+    expect(
+      await read(
+        `<main style="display:flow-root"><div style="height:20px"></div><div id="sel" style="margin-top:20px"><div><div style="display:contents;zoom:.25"><p style="margin-top:40px">x</p></div></div></div></main>`
+      )
     ).toBeNull();
     // A list item's own ::marker makes a line, with no list style.
     expect(
