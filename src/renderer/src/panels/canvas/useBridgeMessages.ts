@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
+import { standInReport } from '../../lib/stand-ins';
 import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
@@ -1091,6 +1092,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           post('linkChecked', { check: p.check, ...(problem ? { problem } : {}) });
           break;
         }
+        case 'standInShown':
+          // Which of a change's new elements the page shows at once, or that it has taken them away (lib/stand-ins).
+          standInReport(
+            String(p.id ?? ''),
+            p.ended === true ? null : Array.isArray(p.shown) ? p.shown.filter((i: unknown): i is number => Number.isSafeInteger(i)) : []
+          );
+          break;
         case 'linkDropped':
           // Saving or leaving handed back the text without the link still being typed there.
           if (pendingEdits.current.has(String(p.editId))) {

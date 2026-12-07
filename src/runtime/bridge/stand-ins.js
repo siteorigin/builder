@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { cssEscape, rectOf } from './dom.js';
+import { cssEscape, rectOf, send } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { copyUnit, dropForms, MOVE_COPY, outer } from './move-preview.js';
 
@@ -21,19 +21,22 @@ export const STAND_IN_HIDDEN = 'data-so-stand-in-hidden';
 export const STAND_IN_INTO = 'data-so-stand-in-into';
 /** On the bar drawn where a component with nothing to copy will go, once it takes longer than BAR_AFTER_MS. */
 export const STAND_IN_BAR = 'data-so-stand-in-bar';
+/** On the stylesheet a change's built stand-ins take their own styles from: the rules the page's own will have. */
+const STAND_IN_CSS = 'data-so-stand-in-css';
 /** How long stand-ins show at most, their save not handed over (a save that never answers). */
-export const STAND_IN_SHOW_MS = 15000;
+const STAND_IN_SHOW_MS = 15000;
 /** How long after the page has the save a stand-in it does not show the element for yet is kept; then it goes. */
-export const STAND_IN_HANDOFF_MS = 1000;
+const STAND_IN_HANDOFF_MS = 1000;
 /** How long a component with nothing to copy waits before its place is marked: most arrive before anyone notices. */
-export const BAR_AFTER_MS = 600;
+const BAR_AFTER_MS = 600;
 /** How many times a stand-in the page takes away is placed again before the page is left as it is. */
 const TRIES = 20;
 /** What is open on the page: a copy of it would show it open, or closed, and the page's own script runs neither. */
 const OPEN = '[open], [aria-expanded="true"]';
-/** The most entries one change shows, and elements one built stand-in has. */
+/** The most entries one change shows, elements one built stand-in has, and characters of its styles. */
 const MAX_ENTRIES = 50;
 const MAX_BUILT = 24;
+const MAX_CSS = 100000;
 /** Tags a built stand-in may have: those the editor builds for an element inserted (see lib/stand-ins.ts). */
 const TAGS = new Set(
   'div section article aside header footer nav figure figcaption span p h1 h2 h3 h4 h5 h6 blockquote ul ol li hr small strong em time label address'.split(
@@ -43,23 +46,31 @@ const TAGS = new Set(
 const ATTRS = new Set(['data-so-empty-layout', 'data-so-unlinked', 'aria-hidden']);
 const CLASS = /^[A-Za-z_][\w-]{0,80}$/;
 const SVG = 'http://www.w3.org/2000/svg';
+/** What an icon's drawing is made of (shared/icons.ts), as Icon.svelte draws it. */
+const ICON_TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
+const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points']);
 /** Through the prototype: a form's control named "closest" or "matches" would hide the form's own. */
 const CLOSEST = Element.prototype.closest;
 const MATCHES = Element.prototype.matches;
 const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code'];
 
 /**
- * The changes being shown, by id: { id, navigationId, entries, until, timer, grace, bars, forms }. Each entry is one new
- * element (the first of a change's new elements in its list): { spec, placed, rows, tries, done }, `placed` holding where it
- * shows, one for each place the page shows its list (a row of a repeated list, a phone and a desktop layout): the
- * stand-in (null for one waiting for its bar), the place it went (`parent`, `before`, and the page's elements beside it,
- * `next` and `prev`), the row it is for (`items`), and the placeholder it hides or the empty container it is in.
+ * The changes being shown, by id: { id, navigationId, entries, until, timer, grace, bars, barsShown, forms, style }.
+ * Each entry is one new element (the first of a change's new elements in its list): { spec, placed, rows, tries, done },
+ * `placed` holding where it shows, one for each place the page shows its list (a row of a repeated list, a phone and a
+ * desktop layout): the stand-in (null for one waiting for its bar), the place it went (`parent`, `before`, and the
+ * page's elements beside it, `next` and `prev`), the row it is for (`items`), and the placeholder it hides or the empty
+ * container it is in. `rows` are the rows it was placed for.
  */
 const shown = new Map();
+/** Copies made, so each has ids of its own: two copies of one element shown at once never share one. */
+let copies = 0;
 
 const itemsOf = (el) => el.getAttribute('data-so-items') || '';
 const inStandIn = (el) => !!CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}]`);
 const sel = (d) => `[data-so-ctx="${cssEscape(d.ctx)}"][data-so-node="${cssEscape(d.node)}"]`;
+const markSel = (d) =>
+  `[data-so-slot-empty="${cssEscape(d.slot)}"][data-so-slot-ctx="${cssEscape(d.ctx)}"][data-so-slot-node="${cssEscape(d.node)}"]`;
 /** The page's own elements for a descriptor: never a stand-in or a move's copy. */
 const ownEls = (d) => [...document.querySelectorAll(sel(d))].filter((el) => !inStandIn(el));
 /** The stand-ins a change shows for a descriptor: what a later element of the same change is placed beside. */
@@ -69,50 +80,59 @@ function standInsFor(b, d) {
     if (e.spec.desc.ctx === d.ctx && e.spec.desc.node === d.node) for (const p of e.placed) if (p.el?.isConnected) out.push(p.el);
   return out;
 }
-function slotMarks(into) {
-  const s = `[data-so-slot-empty="${cssEscape(into.slot)}"][data-so-slot-ctx="${cssEscape(into.ctx)}"][data-so-slot-node="${cssEscape(into.node)}"]`;
-  return [...document.querySelectorAll(s)].filter((el) => !inStandIn(el));
-}
-/** Where the element an entry shows goes: beside the next or previous element of its list the page shows, else in what holds it. */
+
+/**
+ * Where the element an entry shows goes, in each place the page shows its list (each row of a repeated list, a phone
+ * and a desktop layout): beside the nearest element of the list the page shows there, before the one after it, else
+ * after the one before it; else in what holds the list there (its empty slot's placeholder, the empty container), or,
+ * for a page's top level with nothing on it, the page's <main>. A place is a parent and a row: one a nearer element
+ * gave is never given again by a farther one.
+ */
 function spotsFor(b, spec) {
+  const out = [];
+  const taken = (parent, items) => out.some((s) => s.parent === parent && s.items === items);
   const anchor = (d) => (d ? [...ownEls(d), ...standInsFor(b, d)] : []);
-  for (let k = spec.at + 1; k < spec.to.length; k++) {
-    const els = anchor(spec.to[k]);
-    if (els.length)
-      return els.map((el) => {
-        const u = el.hasAttribute(STAND_IN) ? el : outer(el);
-        return { parent: u.parentNode, before: u, next: u, prev: null, items: itemsOf(el) };
-      });
-  }
-  for (let k = spec.at - 1; k >= 0; k--) {
-    const els = anchor(spec.to[k]);
-    if (els.length)
-      return els.map((el) => {
-        const u = el.hasAttribute(STAND_IN) ? el : outer(el);
-        return { parent: u.parentNode, before: u.nextSibling, next: null, prev: u, items: itemsOf(el) };
-      });
-  }
+  const unitOf = (el) => (el.hasAttribute(STAND_IN) ? el : outer(el));
+  for (let k = spec.at + 1; k < spec.to.length; k++)
+    for (const el of anchor(spec.to[k])) {
+      const u = unitOf(el);
+      const items = itemsOf(el);
+      if (u.parentNode && !taken(u.parentNode, items)) out.push({ parent: u.parentNode, before: u, next: u, prev: null, items });
+    }
+  for (let k = spec.at - 1; k >= 0; k--)
+    for (const el of anchor(spec.to[k])) {
+      const u = unitOf(el);
+      const items = itemsOf(el);
+      if (u.parentNode && !taken(u.parentNode, items))
+        out.push({ parent: u.parentNode, before: u.nextSibling, next: null, prev: u, items });
+    }
   const into = spec.into;
-  if (into && into.slot !== undefined)
-    return slotMarks(into).map((mark) => ({
-      parent: mark.parentNode,
-      before: mark,
-      next: null,
-      prev: null,
-      items: mark.getAttribute('data-so-slot-items') || '',
-      mark
-    }));
-  if (into) return ownEls(into).map((el) => ({ parent: el, before: null, next: null, prev: null, items: itemsOf(el), into: el }));
-  return [];
+  if (into && into.slot !== undefined) {
+    for (const mark of document.querySelectorAll(markSel(into))) {
+      const items = mark.getAttribute('data-so-slot-items') || '';
+      if (!inStandIn(mark) && mark.parentNode && !taken(mark.parentNode, items))
+        out.push({ parent: mark.parentNode, before: mark, next: null, prev: null, items, mark });
+    }
+  } else if (into) {
+    for (const el of ownEls(into))
+      if (!out.some((s) => el.contains(s.parent)))
+        out.push({ parent: el, before: null, next: null, prev: null, items: itemsOf(el), into: el });
+  } else if (!out.length && spec.desc.ctx.startsWith('page:')) {
+    // The page's first section: its top level is its <main>, empty until now.
+    const main = document.getElementById('main');
+    if (main) out.push({ parent: main, before: null, next: null, prev: null, items: '', into: main });
+  }
+  return out;
 }
 
-/** Whether the page shows the entry's element itself where `p` stands for it (in its row). */
+/** Whether the page shows the entry's element itself in the place `parent` gives, for the row `items`. */
+const showsAt = (e, parent, items) => ownEls(e.spec.desc).some((el) => outer(el).parentNode === parent && itemsOf(el) === items);
+/** Whether the page shows the entry's element itself where `p` stands for it: in its place, in its row. */
 function arrived(e, p) {
-  const els = ownEls(e.spec.desc);
-  if (!els.length) return false;
-  if (els.some((el) => itemsOf(el) === p.items)) return true;
-  // The page names its rows otherwise than the elements beside it did: it shows the element, so it has the change.
-  return !els.some((el) => e.rows.has(itemsOf(el)));
+  const here = ownEls(e.spec.desc).filter((el) => outer(el).parentNode === p.parent);
+  if (here.some((el) => itemsOf(el) === p.items)) return true;
+  // The page names its rows there otherwise than the elements beside it did: it shows the element, so it has the change.
+  return here.length > 0 && !here.some((el) => e.rows.has(itemsOf(el)));
 }
 
 function stamp(el, d, items) {
@@ -122,25 +142,33 @@ function stamp(el, d, items) {
   else el.removeAttribute('data-so-items');
 }
 
-/** The picture an image placeholder shows (Image.svelte), and an icon's box (Icon.svelte). */
-function glyph(name) {
+/** The picture an image placeholder shows (Image.svelte), and an icon as Icon.svelte draws it from its drawing. */
+function glyph(name, drawing) {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('aria-hidden', 'true');
+  let parts = [];
   if (name === 'image') {
     svg.setAttribute('stroke-width', '1.5');
-    const parts = [
+    parts = [
       ['rect', { x: '3', y: '3', width: '18', height: '18', rx: '2' }],
       ['circle', { cx: '9', cy: '9', r: '2' }],
       ['path', { d: 'm21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21' }]
     ];
-    for (const [tag, attrs] of parts) {
-      const n = document.createElementNS(SVG, tag);
-      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-      svg.append(n);
-    }
+  } else {
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    parts = Array.isArray(drawing) ? drawing.slice(0, 40) : [];
+  }
+  for (const part of parts) {
+    if (!Array.isArray(part) || !ICON_TAGS.has(part[0]) || !part[1] || typeof part[1] !== 'object') continue;
+    const n = document.createElementNS(SVG, part[0]);
+    for (const [k, v] of Object.entries(part[1]))
+      if (ICON_ATTRS.has(k) && (typeof v === 'string' || typeof v === 'number')) n.setAttribute(k, String(v).slice(0, 4000));
+    svg.append(n);
   }
   return svg;
 }
@@ -150,7 +178,7 @@ function build(spec, items, count = { n: 0 }, depth = 0) {
   if (!spec || typeof spec !== 'object' || ++count.n > MAX_BUILT || depth > 4) return null;
   const icon = spec.glyph === 'icon';
   if (!icon && (typeof spec.tag !== 'string' || !TAGS.has(spec.tag))) return null;
-  const el = icon ? glyph('icon') : document.createElement(spec.tag);
+  const el = icon ? glyph('icon', spec.icon) : document.createElement(spec.tag);
   if (Array.isArray(spec.cls)) for (const c of spec.cls.slice(0, 8)) if (typeof c === 'string' && CLASS.test(c)) el.classList.add(c);
   if (spec.attrs && typeof spec.attrs === 'object')
     for (const [k, v] of Object.entries(spec.attrs)) if (ATTRS.has(k) && typeof v === 'string') el.setAttribute(k, v.slice(0, 80));
@@ -168,46 +196,92 @@ function build(spec, items, count = { n: 0 }, depth = 0) {
 }
 
 /**
- * A copy of what the page shows for one of `candidates` (the element duplicated, or a placement identical to the one
- * inserted), for the row `items`: one the page shows, not open (a disclosure, a menu), as its own element. Nothing in
- * it keeps the address of the element it was copied from, so the outline, a click and the inline editor never find the
- * copy for the original; it takes the new element's own address.
+ * Whether what the page shows of an element may be copied: nothing in it open (a disclosure, a menu), which the copy
+ * would show open, or closed, with the page's own script running neither; and no element of the page's own script (a
+ * custom element), which would start its work again in the copy whether or not the save is made.
  */
-function copyFor(b, spec, items) {
-  for (const c of spec.clone) {
+function copyable(unit) {
+  if (MATCHES.call(unit, OPEN) || unit.querySelector(OPEN)) return false;
+  return ![unit, ...unit.querySelectorAll('*')].some((n) => n.localName.includes('-') && !!customElements.get(n.localName));
+}
+/** The first of `candidates` the page shows, in the row `items` where it can, and a copy of it as its own element. */
+function copyOf(b, candidates, items) {
+  for (const c of candidates) {
     const els = ownEls(c).filter((el) => rectOf(el));
     const el = els.find((x) => itemsOf(x) === items) ?? els[0];
     if (!el) continue;
     const unit = outer(el);
-    if (MATCHES.call(unit, OPEN) || unit.querySelector(OPEN)) continue;
-    const copy = copyUnit(unit, b.forms);
+    if (!copyable(unit)) continue;
+    const copy = copyUnit(unit, b.forms, `--so-stand-in-${++copies}`);
     const own = unit === el ? copy : copy.querySelector(sel(c));
-    if (!own) continue;
-    for (const n of [copy, ...copy.querySelectorAll('*')]) {
-      if (n === own) continue;
-      for (const a of ADDRESS) n.removeAttribute(a);
-      n.removeAttribute('data-so-slot-ctx');
-      n.removeAttribute('data-so-slot-node');
-    }
-    stamp(own, spec.desc, items);
-    // An element of the page's that a link wraps (an action's): the copy is the wrapper with it.
-    return copy;
+    if (own) return { copy, own };
+  }
+  return null;
+}
+/** Nothing in a copy but its own element keeps an address: the outline, a click and the inline editor never find it. */
+function strip(copy, own) {
+  for (const n of [copy, ...copy.querySelectorAll('*')]) {
+    if (n === own) continue;
+    for (const a of ADDRESS) n.removeAttribute(a);
+    n.removeAttribute('data-so-slot-ctx');
+    n.removeAttribute('data-so-slot-node');
+  }
+}
+
+/**
+ * A copy of what the page shows for one of `spec.clone` (the element duplicated, or a placement identical to the one
+ * inserted), for the row `items`. It takes the new element's own address, and an element of the page's that a link
+ * wraps (an action's) is copied with the link.
+ */
+function copyFor(b, spec, items) {
+  const got = copyOf(b, spec.clone, items);
+  if (!got) return null;
+  strip(got.copy, got.own);
+  stamp(got.own, spec.desc, items);
+  return got.copy;
+}
+
+/**
+ * A copy of a placement the page shows that looks as the new one will, all but what it holds (a Section beside the one
+ * made for an element placed on a page's top level): what it holds is taken out of the copy and the elements built for
+ * the new one put in their place, so the stand-in has the Section's own room and width at once.
+ */
+function shellFor(b, spec, items) {
+  const kids = spec.el?.children ?? [];
+  if (!kids.length) return null;
+  for (const s of spec.shell) {
+    const got = copyOf(b, [s.desc], items);
+    if (!got) continue;
+    const held = s.kids.flatMap((k) => [...got.copy.querySelectorAll(sel(k))]).map(outer);
+    const mark = s.slot ? got.copy.querySelector(markSel(s.slot)) : null;
+    const holder = held[0]?.parentNode ?? mark?.parentNode;
+    if (!holder) continue;
+    for (const u of held) u.remove();
+    mark?.remove();
+    strip(got.copy, got.own);
+    const made = kids.map((k) => build(k, items));
+    if (made.some((k) => !k)) continue;
+    holder.append(...made);
+    stamp(got.own, spec.desc, items);
+    return got.copy;
   }
   return null;
 }
 
-/** Show one entry: a stand-in in each place its list shows, or the place kept for its bar. */
+/**
+ * Show one entry in each place the page shows its list that neither the page nor a stand-in shows it in yet: a
+ * stand-in (a copy of a Section with the element in it, the element built, or a copy), or the place kept for its bar.
+ */
 function place(b, e) {
-  e.placed = [];
-  if (ownEls(e.spec.desc).length) {
-    e.done = true;
-    return;
-  }
-  for (const s of spotsFor(b, e.spec)) {
+  const spec = e.spec;
+  for (const s of spotsFor(b, spec)) {
     if (!s.parent || (s.before && s.before.parentNode !== s.parent)) continue;
-    let el = null;
-    if (e.spec.el) el = build(e.spec.el, s.items);
-    else if (e.spec.clone) el = copyFor(b, e.spec, s.items);
+    if (e.placed.some((q) => q.parent === s.parent && q.items === s.items) || showsAt(e, s.parent, s.items)) continue;
+    const el =
+      (spec.shell && shellFor(b, spec, s.items)) ||
+      (spec.el && build(spec.el, s.items)) ||
+      (spec.clone && copyFor(b, spec, s.items)) ||
+      null;
     const p = { ...s, el, bar: null };
     if (el) {
       el.setAttribute(STAND_IN, b.id);
@@ -216,35 +290,44 @@ function place(b, e) {
       if (s.into) s.into.setAttribute(STAND_IN_INTO, '');
     }
     e.placed.push(p);
+    e.rows.add(s.items);
   }
-  // The rows it shows in, as placed: one that arrives leaves the others waiting for theirs.
-  e.rows = new Set(e.placed.map((q) => q.items));
-  if (!e.placed.length) e.done = true;
+}
+/** Whether a stand-in of a change still shown, other than `p`, hides the same placeholder or is in the same container. */
+function claimed(p, key) {
+  for (const b of shown.values())
+    for (const e of b.entries) for (const q of e.placed) if (q !== p && q.el && q[key] === p[key]) return true;
+  return false;
 }
 function unplace(p) {
   p.el?.remove();
   p.bar?.remove();
-  if (p.mark?.isConnected && p.el) p.mark.removeAttribute(STAND_IN_HIDDEN);
-  if (p.into?.isConnected && p.el) p.into.removeAttribute(STAND_IN_INTO);
+  if (p.el && p.mark?.isConnected && !claimed(p, 'mark')) p.mark.removeAttribute(STAND_IN_HIDDEN);
+  if (p.el && p.into?.isConnected && !claimed(p, 'into')) p.into.removeAttribute(STAND_IN_INTO);
 }
 /** Whether what `p` stands for is still where it was put: a stand-in, or the place its bar marks. */
 const stillThere = (p) => (p.el ? p.el.isConnected : p.parent.isConnected && (!p.before || p.before.parentNode === p.parent));
 
-/** Take a change off the page: its stand-ins, bars and marks, and its forms. */
-function end(b) {
+/**
+ * Take a change off the page: its stand-ins, bars, marks, styles and forms. `expired`: by its own time running out
+ * before its save was handed over, which the editor hears (it may have selected an element no longer shown).
+ */
+function end(b, expired = false) {
   shown.delete(b.id);
   clearTimeout(b.timer);
   clearTimeout(b.grace);
   clearTimeout(b.bars);
   for (const e of b.entries) for (const p of e.placed) unplace(p);
+  b.style?.remove();
   dropForms(b.forms);
   // Anything a page's script copied with a stand-in (a carousel keeping a slide aside) goes too.
   for (const el of document.querySelectorAll(`[${STAND_IN}="${cssEscape(b.id)}"]`)) el.remove();
   if (!shown.size) {
     for (const el of document.querySelectorAll(`[${STAND_IN_HIDDEN}]`)) el.removeAttribute(STAND_IN_HIDDEN);
     for (const el of document.querySelectorAll(`[${STAND_IN_INTO}]`)) el.removeAttribute(STAND_IN_INTO);
-    for (const el of document.querySelectorAll(`[${STAND_IN_BAR}]`)) el.remove();
+    for (const el of document.querySelectorAll(`[${STAND_IN_BAR}], [${STAND_IN_CSS}]`)) el.remove();
   }
+  if (expired) send('standInShown', { id: b.id, ended: true });
   scheduleRects();
 }
 /** Take every change off the page (Preview, a build error, another page). */
@@ -279,9 +362,9 @@ function drawBars(b) {
 /**
  * Bring the changes shown up to date with the page: run whenever the page changes (page-watch's observer, before it is
  * painted) or goes to another page (reporting.js). Each place the page now shows the new element itself loses its
- * stand-in in the same task, so the page never shows it twice; a stand-in the page took away (it rendered the list
- * again) is placed again from where the page has things now, at most TRIES times. A change is over once the page shows
- * each of its elements, or on another page.
+ * stand-in in the same task, so the page never shows it twice; a place whose stand-in the page took away (it rendered
+ * the list again) is shown again from where the page has things now, the entry at most TRIES times. An entry is over
+ * once nothing stands in for it, and a change once each of its entries is, or on another page.
  */
 export function reconcileStandIns() {
   if (!shown.size) return;
@@ -292,18 +375,16 @@ export function reconcileStandIns() {
     }
     for (const e of b.entries) {
       if (e.done) continue;
-      for (const p of [...e.placed])
-        if (arrived(e, p)) {
-          unplace(p);
-          e.placed.splice(e.placed.indexOf(p), 1);
-          e.came = true;
-        }
-      if (e.came && !e.placed.length) e.done = true;
-      else if (!e.came && e.placed.some((p) => !stillThere(p))) {
-        for (const p of e.placed) unplace(p);
-        if (++e.tries > TRIES) e.done = true;
-        else place(b, e);
+      let lost = false;
+      for (const p of [...e.placed]) {
+        const came = arrived(e, p);
+        if (!came && stillThere(p)) continue;
+        e.placed.splice(e.placed.indexOf(p), 1);
+        unplace(p);
+        if (!came) lost = true;
       }
+      if (lost && ++e.tries <= TRIES) place(b, e);
+      if (!e.placed.length) e.done = true;
     }
     if (b.entries.every((e) => e.done)) end(b);
     else if (b.barsShown) drawBars(b);
@@ -326,6 +407,16 @@ export function settleStandIns() {
 
 const descOf = (d) =>
   d && typeof d === 'object' && typeof d.ctx === 'string' && typeof d.node === 'string' ? { ctx: d.ctx, node: d.node } : null;
+const slotOf = (d) => {
+  const at = descOf(d);
+  return at && typeof d.slot === 'string' ? { ...at, slot: d.slot } : null;
+};
+function shellOf(v) {
+  const desc = descOf(v?.desc);
+  if (!desc) return null;
+  const kids = Array.isArray(v.kids) ? v.kids.slice(0, 200).map(descOf).filter(Boolean) : [];
+  return { desc, kids, slot: slotOf(v.slot) };
+}
 function entryOf(v) {
   if (!v || typeof v !== 'object') return null;
   const desc = descOf(v.desc);
@@ -334,19 +425,23 @@ function entryOf(v) {
   const into = descOf(v.into);
   const slot = v.into && typeof v.into.slot === 'string' ? v.into.slot : undefined;
   const clone = Array.isArray(v.clone) ? v.clone.slice(0, 5).map(descOf).filter(Boolean) : null;
+  const shell = Array.isArray(v.shell) ? v.shell.slice(0, 5).map(shellOf).filter(Boolean) : null;
   return {
     desc,
     to,
     at: v.at,
     into: into ? { ...into, ...(slot !== undefined ? { slot } : {}) } : null,
     el: v.el && typeof v.el === 'object' ? v.el : null,
-    clone: clone?.length ? clone : null
+    clone: clone?.length ? clone : null,
+    shell: shell?.length ? shell : null,
+    css: typeof v.css === 'string' ? v.css : ''
   };
 }
 
 /**
  * The editor's word on an element inserted or duplicated: show it (on the page this frame shows, while editing), hand it
- * to its save, or take it away (the save refused or failed).
+ * to its save, or take it away (the save refused or failed). Shown, the editor hears which of the entries the page shows
+ * at once (`standInShown`), so it selects only what is there to see.
  */
 export function standInMessage(p, current) {
   if (!p || typeof p !== 'object') return;
@@ -369,19 +464,35 @@ export function standInMessage(p, current) {
   const made = {
     id,
     navigationId: bridge.navigationId,
-    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false, came: false })),
+    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false })),
     until: null,
     timer: 0,
     grace: 0,
     bars: 0,
     barsShown: false,
-    forms: new Map()
+    forms: new Map(),
+    style: null
   };
   shown.set(id, made);
+  // The styles the elements built have on the page, there before they are, so they show as the page will show them.
+  const css = entries
+    .map((e) => e.css)
+    .join('\n')
+    .slice(0, MAX_CSS);
+  if (css.trim()) {
+    made.style = document.createElement('style');
+    made.style.setAttribute(STAND_IN_CSS, id);
+    made.style.textContent = css;
+    document.head.append(made.style);
+  }
   // In the list's order, so each is placed beside the one before it in the same change.
-  for (const e of [...made.entries].sort((x, y) => x.spec.at - y.spec.at)) place(made, e);
+  for (const e of [...made.entries].sort((x, y) => x.spec.at - y.spec.at)) {
+    place(made, e);
+    if (!e.placed.length) e.done = true;
+  }
+  send('standInShown', { id, shown: made.entries.flatMap((e, i) => (e.placed.some((q) => q.el) ? [i] : [])) });
   if (made.entries.every((e) => e.done)) return end(made);
-  made.timer = setTimeout(() => shown.get(id) === made && end(made), STAND_IN_SHOW_MS);
+  made.timer = setTimeout(() => shown.get(id) === made && end(made, true), STAND_IN_SHOW_MS);
   if (made.entries.some((e) => e.placed.some((q) => !q.el)))
     made.bars = setTimeout(() => {
       if (shown.get(id) !== made) return;

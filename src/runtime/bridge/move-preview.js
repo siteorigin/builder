@@ -226,9 +226,10 @@ function copyOf(unit) {
  * A copy of `unit` to show in its place: nothing in it plays or loads (a video, a map's frame), the ids in it are its
  * own, so a picture's gradient or symbol, or a button's dialog, inside it is found in it rather than in the hidden
  * element, and its form controls are in the bridge's own forms (`forms`, see formFor), so a checked one never unchecks
- * the page's own and no form of the page sends or checks it. Shared with stand-ins (stand-ins.js).
+ * the page's own and no form of the page sends or checks it. Its ids end in `suffix`, one of its own for each copy
+ * shown at once, and nothing in it runs a handler written in its markup. Shared with stand-ins (stand-ins.js).
  */
-export function copyUnit(unit, forms) {
+export function copyUnit(unit, forms, suffix = '--so-move') {
   const copy = unit.cloneNode(true);
   const all = [copy, ...copy.querySelectorAll('*')];
   // The page's own, element for element, as cloned.
@@ -245,9 +246,10 @@ export function copyUnit(unit, forms) {
       el.setAttribute('preload', 'none');
     }
     if (CONTROLS.has(tag)) el.setAttribute('form', formFor(originals[i]?.form ?? null, forms));
+    for (const attr of [...el.attributes]) if (attr.localName.startsWith('on')) el.removeAttribute(attr.name);
     if (el.id) {
-      renamed.set(el.id, `${el.id}--so-move`);
-      el.id = `${el.id}--so-move`;
+      renamed.set(el.id, `${el.id}${suffix}`);
+      el.id = `${el.id}${suffix}`;
     }
   }
   if (renamed.size) {

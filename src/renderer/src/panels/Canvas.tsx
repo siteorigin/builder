@@ -101,7 +101,7 @@ import { arrivedRestored, documentOf, leaving, newScrollMemory, reloadingFrame }
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
-import { setStandInSink } from '../lib/stand-ins';
+import { earlyDesc, setStandInSink } from '../lib/stand-ins';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import {
@@ -2684,6 +2684,10 @@ export function Canvas() {
     const dm = getState().definitionMode;
     const st = getState().snapshot?.state;
     if (dm?.studio) return st ? studioDescOf(st, dm.definitionId, ref) : null;
+    // A new element selected as the page shows its stand-in, before the project has it: found as its stand-in is (a
+    // placement's copy by its design's root), lib/stand-ins.
+    const planned = earlyDesc(ref);
+    if (planned && ref && st && !refExists(st, ref)) return planned;
     const at = pageRefFor(ref, via);
     return st && at ? descOf(st, at) : null;
   }

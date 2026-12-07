@@ -1,0 +1,247 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { ProjectSnapshot } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { ProjectSession } from '../../src/main/project/session';
+
+// A new element selected as the canvas shows its stand-in, before its save lands (#4593): the editor's store and actions
+// run against a real project session through a stand-in for the preload bridge, whose saves wait for the test to let
+// them through, with the project's update sent after each as the main process sends `project:changed`.
+let session: ProjectSession;
+let opening = 'opening#1';
+let openings = 0;
+const calls: Promise<unknown>[] = [];
+const track = <T>(p: Promise<T>) => (calls.push(p), p);
+/** Saves wait for this while it is set. */
+let gate: Promise<void> | null = null;
+/** A save refused rather than made, while set. */
+let refuse = false;
+const bridge = {
+  project: {
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      track(
+        (async () => {
+          if (gate) await gate;
+          if (refuse) return { ok: false, revision: session.revision, error: { code: 'INVALID_OPERATION', message: 'No.' } };
+          const r = await session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' });
+          refresh();
+          return r;
+        })()
+      ),
+    resync: async () => refresh(null),
+    snapshot: async () => current()
+  },
+  ai: { stop: async () => {} }
+};
+vi.stubGlobal('window', { builder: bridge });
+
+interface EditorState {
+  toasts: Array<{ text: string }>;
+  snapshot: ProjectSnapshot | null;
+  modal: unknown;
+  selection: ElementRef | null;
+  layerSet: unknown;
+  slotTarget: unknown;
+  pageId: string | null;
+  definitionMode: unknown;
+  templateMode: unknown;
+  mode: 'edit' | 'preview';
+}
+interface Sink {
+  show(id: string, entries: unknown[]): boolean;
+  handoff(id: string, revision: number): void;
+  clear(id: string): void;
+}
+const load = (path: string) => import(/* @vite-ignore */ path);
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  deleteSelection: () => Promise<void>;
+  duplicateSelection: () => Promise<void>;
+  waitsForEarly: () => boolean;
+};
+const standIns = (await load('../../src/renderer/src/lib/stand-ins')) as {
+  setStandInSink: (s: Sink | null) => void;
+  standInReport: (id: string, shown: number[] | null) => void;
+  selectedEarly: (ref: ElementRef | null) => boolean;
+};
+const { getState, setState, shownUpdate } = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+  shownUpdate: (snap: ProjectSnapshot) => Partial<EditorState>;
+};
+
+const current = () =>
+  ({
+    state: session.state,
+    revision: session.revision,
+    history: session.historyInfo(),
+    workspaceKey: opening,
+    aiBusy: false
+  }) as unknown as ProjectSnapshot;
+function refresh<T>(r?: T): T | undefined {
+  setState(shownUpdate(current()));
+  return r;
+}
+async function settle() {
+  for (let i = 0; i < 20; i++) {
+    await Promise.all(calls.splice(0));
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/** The changes the canvas was asked to show, and what became of each. */
+let shownIds: string[] = [];
+let said: string[] = [];
+const dirs: string[] = [];
+let owner: OwnerRef;
+let a = '';
+let b = '';
+const ref = (nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
+const children = (id: string, s: ProjectState = session.state) => (s.pages[owner.id].nodes[id] as { children: string[] }).children;
+let stack = '';
+
+beforeEach(async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'so-stand-ins-'));
+  dirs.push(dir);
+  // A page with a Stack holding two paragraphs.
+  let state = createStarterState('blank', 'Studio', false);
+  owner = { kind: 'page', id: state.site.homePageId };
+  const step = (ops: Parameters<typeof applyOperations>[1]) => {
+    const out = applyOperations(state, ops);
+    state = out.state;
+    return out.results.map((r) => r.nodeId as string);
+  };
+  const [section] = step([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+  [stack] = step([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }]);
+  [a, b] = step([
+    { type: 'node.insert', owner, parentId: stack, primitive: 'paragraph', text: 'Ada' },
+    { type: 'node.insert', owner, parentId: stack, primitive: 'paragraph', text: 'Bo' }
+  ]);
+  session = await ProjectSession.create(dir, state);
+  opening = `opening#${++openings}`;
+  gate = null;
+  refuse = false;
+  shownIds = [];
+  said = [];
+  standIns.setStandInSink({
+    show: (id) => (shownIds.push(id), true),
+    handoff: (id, revision) => said.push(`handoff ${id === shownIds.at(-1)} ${revision}`),
+    clear: (id) => said.push(`clear ${id === shownIds.at(-1)}`)
+  });
+  setState({
+    mode: 'edit',
+    snapshot: null,
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    slotTarget: null,
+    modal: null,
+    definitionMode: null,
+    templateMode: null,
+    pageId: owner.id
+  });
+  refresh();
+});
+afterEach(async () => {
+  try {
+    await settle();
+  } finally {
+    standIns.setStandInSink(null);
+    await session.close();
+    dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  }
+});
+
+/** Duplicate `a` with its save held back, and the page saying it shows the copy: what is selected meanwhile. */
+async function duplicateShown() {
+  let open!: () => void;
+  gate = new Promise((r) => (open = r));
+  setState({ selection: ref(a) });
+  const done = actions.duplicateSelection();
+  await tick();
+  standIns.standInReport(shownIds.at(-1)!, [0]);
+  return { done, open, early: getState().selection };
+}
+
+describe('a new element selected as the canvas shows it', () => {
+  it('is selected as soon as the page shows it, and kept through an update that does not have it yet', async () => {
+    const { done, open, early } = await duplicateShown();
+    expect(early?.nodeId).not.toBe(a);
+    expect(standIns.selectedEarly(early)).toBe(true);
+    expect(actions.waitsForEarly()).toBe(true);
+    // Another change lands first: its update does not have the copy, which stays selected.
+    refresh();
+    expect(getState().selection).toBe(early);
+    open();
+    await done;
+    await settle();
+    expect(getState().selection).toBe(early);
+    expect(children(stack)).toEqual([a, early!.nodeId, b]);
+    expect(said).toEqual([`handoff true ${session.revision}`]);
+  });
+
+  it('waits for it before Delete acts, and then deletes it, not what was selected before', async () => {
+    const { done, open, early } = await duplicateShown();
+    const deleting = actions.deleteSelection();
+    await tick();
+    // Nothing is deleted while the copy's save is on its way.
+    expect(children(stack)).toEqual([a, b]);
+    open();
+    await done;
+    await deleting;
+    await settle();
+    expect(children(stack)).toEqual([a, b]);
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^Duplicate /), expect.stringMatching(/^Delete /)])
+    );
+    expect(early?.nodeId).not.toBe(a);
+  });
+
+  it('gives the selection back when the save is refused, or the page’s time for it runs out', async () => {
+    refuse = true;
+    const first = await duplicateShown();
+    first.open();
+    await first.done;
+    expect(getState().selection?.nodeId).toBe(a);
+    expect(said).toEqual(['clear true']);
+    refuse = false;
+    const second = await duplicateShown();
+    // The page took the stand-in away before the save answered.
+    standIns.standInReport(shownIds.at(-1)!, null);
+    expect(getState().selection?.nodeId).toBe(a);
+    // The save lands later: the copy is selected, as nothing else was picked meanwhile.
+    second.open();
+    await second.done;
+    await settle();
+    expect(getState().selection?.nodeId).toBe(children(stack)[1]);
+  });
+
+  it('leaves what the author picks meanwhile selected when the save lands', async () => {
+    const { done, open } = await duplicateShown();
+    setState({ selection: ref(b) });
+    open();
+    await done;
+    await settle();
+    expect(getState().selection?.nodeId).toBe(b);
+  });
+
+  it('is selected only once the page says it shows it', async () => {
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    setState({ selection: ref(a) });
+    const done = actions.duplicateSelection();
+    await tick();
+    expect(getState().selection?.nodeId).toBe(a);
+    // The page shows nothing of it (nothing it could copy): the selection stays until the save lands.
+    standIns.standInReport(shownIds.at(-1)!, []);
+    expect(getState().selection?.nodeId).toBe(a);
+    open();
+    await done;
+    await settle();
+    expect(getState().selection?.nodeId).toBe(children(stack)[1]);
+  });
+});

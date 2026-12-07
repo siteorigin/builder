@@ -72,6 +72,7 @@ import {
   type Workspace
 } from './lib/workspace';
 import { renameLabels, type RenameLabel } from './lib/page-navigation';
+import { earlyPending } from './lib/stand-ins';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { parseColumnGridSettings, type ColumnGridSettings } from './lib/column-grid';
@@ -4091,6 +4092,10 @@ function restoredSelection(
  */
 export function shownUpdate(snap: ProjectSnapshot, s: State = getState()): Partial<State> {
   const view = keepViewValid(snap.state, s);
+  // A new element selected as the canvas shows it, its save still on its way (lib/stand-ins): an update that does not
+  // have it yet (another change landing first) keeps it, on the page it was made on.
+  if (view.selection === null && earlyPending(s.selection) && view.pageId === s.pageId && view.definitionMode === s.definitionMode)
+    delete view.selection;
   let update: Partial<State> = { snapshot: snap, runtime: snap.runtime, ...view, ...keepSeoSubject(snap.state, s.seoSubject) };
   if (!restoring.length) return update;
   let now: Restoring['picked'] = { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget };

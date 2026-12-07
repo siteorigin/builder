@@ -18,6 +18,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
 import { placedPanel } from './right-rail';
 import {
+  afterEarly,
   currentOwner,
   focusInLayers,
   focusSelectedRow,
@@ -26,6 +27,7 @@ import {
   lockedGroup,
   planLayers,
   removeCut,
+  waitsForEarly,
   type InsertAt,
   type LayersPlan
 } from './actions';
@@ -221,6 +223,8 @@ const openingNow = () => getState().snapshot?.workspaceKey || null;
  *  elements selected together in Layers; or what `plan` names (a menu's, made as it opened). False when nothing is
  *  selected to copy. */
 export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
+  // A new element selected as the canvas shows it is copied once the project has it (actions' afterEarly).
+  if (waitsForEarly()) return (void afterEarly().then(() => copySelection()), true);
   if (!plan) return false;
   const g = plan.group;
   if (g.owner.kind !== 'page') {
@@ -256,6 +260,7 @@ async function cutsSettled(): Promise<void> {
  * the menus never offer it then.
  */
 export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
+  if (waitsForEarly() && cutOffered(getState())) return (void afterEarly().then(() => cutSelection()), true);
   if (!plan || !cutOffered(getState())) return false;
   const why = cutRefusal(plan);
   if (why) return (toast(why, 'error'), true);
@@ -480,6 +485,8 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  * only while the author is still where they pressed it. A copied component goes as a fresh placement (pasteComponent).
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
+  // Pasted beside a new element selected as the canvas shows it once the project has it (actions' afterEarly).
+  await afterEarly();
   // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
   // with it still there; and only while the author is still on the page (or component) they pressed it on, editing.
   if (cutting.size) {
