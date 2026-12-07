@@ -23,7 +23,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
-  `import { useStore, projectHistory } from ${src('renderer/src/store')};`,
+  `import { useStore, projectHistory, noteInput } from ${src('renderer/src/store')};`,
   `import { runWriterHistory } from ${src('renderer/src/lib/post-draft')};`,
   `import { hasDraft } from ${src('renderer/src/lib/pending')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
@@ -69,6 +69,9 @@ const ENTRY = [
   '  undos: () => window.undos.length,',
   '  edits: () => window.edits,',
   '  hold: (on) => (window.held = on),',
+  '  release: () => window.releaseEdit(),',
+  // A control changed somewhere else in the editor (the editor's input listener).
+  '  changeElsewhere: () => noteInput(),',
   // The post's text saved somewhere else (a guest, the AI) while the writer holds typing of its own.
   "  elsewhere: (text) => land([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_one', body: [{ type: 'p', spans: [{ text }] }] }]),",
   // The Undo on its way shows, then answers: the newest step it was sent for undone.
@@ -197,6 +200,18 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     // The writer's own save of that typing is no change made after the press.
     await expect.poll(undos, { timeout: 3_000 }).toBe(1);
     expect(await so('body')).toBe('The first post. More.');
+  });
+
+  it('drops the Undo pressed in the writer when a change starts elsewhere while its typing is saved', async () => {
+    await typed(' More.');
+    await so('hold', true);
+    await so('press', 'undo');
+    await expect.poll(() => so<number>('edits')).toBe(1);
+    await so('changeElsewhere');
+    await so('release');
+    await expect.poll(() => so('body')).toBe('The first post. More.');
+    await page.waitForTimeout(150);
+    expect(await undos()).toBe(0);
   });
 
   it('drops the Undo waiting its turn once Replace saved text starts the author’s save', async () => {
