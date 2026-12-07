@@ -10,12 +10,21 @@ import type { ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
 import { OPERATION_SCHEMAS, type OperationType } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
-import { themePinProblem } from '@catalogue/index';
 import { CliError, EXIT, okEnvelope, type Envelope, type WriteResult } from './envelope';
-import { appOnlyOperations, parseOperations, planOperations, readSnapshot, removesSomething, summarize, type FileChange } from './plan';
+import {
+  appOnlyOperations,
+  cliThemeProblem,
+  parseOperations,
+  planOperations,
+  readSnapshot,
+  removesSomething,
+  summarize,
+  type FileChange
+} from './plan';
 import { withProjectLock } from './lock';
 import { checkUnchanged, commit, planUndo, popEntry, pushEntry, recover, refuseAppPending, refusePending, sameUndo } from './transaction';
 import { contentModeOn } from '@shared/content-mode';
+import { missingCodeMessage } from '../project/missing-code';
 
 const project = z.string().default('.').describe('The project folder (default: the current folder).');
 const apply = z.boolean().default(false).describe('Write the change. Without it, the change is only planned.');
@@ -91,6 +100,26 @@ async function edit(
   return okEnvelope(name, { ...result, status: 'applied' });
 }
 
+/**
+ * Project code components whose file was not there when the project was read (#1540), as the app's Project health says
+ * them: their pages can't be built until it is put back or the component is removed. An empty file is there.
+ */
+function missingCode(state: ProjectState, raw: ReadonlyMap<string, string>): Diagnostic[] {
+  return Object.values(state.components).flatMap((def): Diagnostic[] =>
+    def.kind === 'code' && def.owner === 'project' && def.sourcePath && !raw.has(def.sourcePath)
+      ? [
+          {
+            severity: 'error',
+            code: 'CODE_SOURCE_MISSING',
+            owner: { kind: 'component', id: def.id },
+            site: def.sourcePath,
+            message: missingCodeMessage(def.name, def.sourcePath)
+          }
+        ]
+      : []
+  );
+}
+
 const sorted = <T>(rows: T[], key: (r: T) => string) => rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
 /** A read of the project: its state, read as the app reads it. */
@@ -111,9 +140,11 @@ export const COMMANDS: CommandSpec[] = [
       const dir = resolve(args.project);
       // A change cut short says so first: the project may not read as one until its files are put back.
       await refusePending(dir);
-      const { state } = await readSnapshot(dir);
-      const pin = themePinProblem(state);
-      const diagnostics: Diagnostic[] = pin ? [{ severity: 'error', code: 'THEME_UNAVAILABLE', message: pin }] : validateState(state);
+      const { state, raw } = await readSnapshot(dir);
+      const pin = cliThemeProblem(state);
+      const diagnostics: Diagnostic[] = pin
+        ? [{ severity: 'error', code: 'THEME_UNAVAILABLE', message: pin }]
+        : [...validateState(state), ...missingCode(state, raw)];
       const counts = { error: 0, warning: 0, info: 0 };
       for (const d of diagnostics) counts[d.severity]++;
       return okEnvelope(

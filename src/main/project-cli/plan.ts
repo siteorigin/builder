@@ -12,7 +12,7 @@ import { formatRefusal } from '@shared/format';
 import { applyOperations } from '@pipeline/apply';
 import { blocksSaving, coreValidation, introducedDiagnostics, refusalText } from '@pipeline/validate';
 import { contentModeRefusal } from '@pipeline/content-mode';
-import { listThemes, themePinProblem } from '@catalogue/index';
+import { findTheme, listThemes, themePinProblem } from '@catalogue/index';
 import { madeRequiredBy } from '@engine/required';
 import { EngineError } from '@engine/tree';
 import {
@@ -192,6 +192,20 @@ function writesCode(before: ProjectState, next: ProjectState): string | null {
   return null;
 }
 
+/**
+ * Why the CLI cannot read or change a project with its theme (`themePinProblem`), said for the CLI: it carries only the
+ * themes that ship with it, so a theme installed in the app (a lock with a digest pins one) or one it doesn't have is
+ * one it cannot load, and the app's advice to install the theme and restart would be no help.
+ */
+export function cliThemeProblem(state: ProjectState): string | null {
+  const pin = themePinProblem(state);
+  if (!pin) return null;
+  const id = state.site.themeId;
+  const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
+  if (findTheme(id) && !lock?.digest) return pin;
+  return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}${lock?.digest ? ', installed in SiteOrigin Builder' : ''}. The siteorigin CLI loads only the themes that ship with it, so it cannot check or change this project: open it in SiteOrigin Builder with that theme installed.`;
+}
+
 const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(state).core.filter(blocksSaving);
 
 /**
@@ -199,7 +213,7 @@ const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(sta
  * refused for what it brings, not for an older problem it leaves as it was.
  */
 export function gate(before: ProjectState, next: ProjectState, ops: readonly EditOperation[], opts: { code?: boolean } = {}): void {
-  const pin = themePinProblem(next);
+  const pin = cliThemeProblem(next);
   if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
   const code = opts.code === false ? null : writesCode(before, next);
   if (code) throw new CliError('UNSUPPORTED_OPERATION', `The change writes ${code}. Change code in SiteOrigin Builder, which checks it.`);
@@ -231,7 +245,7 @@ export interface EditPlan {
 /** Plan `ops` on `snapshot` through the app's own pipeline and save gate, or refuse them. */
 export async function planOperations(snapshot: Snapshot, ops: EditOperation[]): Promise<EditPlan> {
   const { state } = snapshot;
-  const pin = themePinProblem(state);
+  const pin = cliThemeProblem(state);
   if (pin) throw new CliError('THEME_UNAVAILABLE', pin);
   for (const [i, op] of ops.entries()) {
     const why = NEEDS_APP[op.type];

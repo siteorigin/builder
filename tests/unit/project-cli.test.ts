@@ -19,7 +19,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -245,6 +245,58 @@ describe('project CLI: golden envelopes and exit codes', () => {
     const words = await cli(['doctor', '--project', dir]);
     expect(words.code).toBe(3);
     expect(words.out).toMatch(/^error: /m);
+  });
+
+  it('doctor names a project code component whose file is gone (CODE_SOURCE_MISSING): exit 3', async () => {
+    const { dir, state } = project();
+    const ops = [{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>', properties: {} }] as never;
+    const next = applyOperations(state, ops, { author: 'user' }).state;
+    writeDocs(dir, stateToDocs(next));
+    const def = Object.values(next.components).find((d) => d.kind === 'code' && d.owner === 'project')!;
+    expect(def.sourcePath).toBeTruthy();
+    const ok = await cli(['doctor', '--project', dir, '--json']);
+    expect(ok.code).toBe(0);
+    expect((ok.env!.diagnostics as Array<{ code: string }>).some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(false);
+    rmSync(join(dir, def.sourcePath!));
+    const r = await cli(['doctor', '--project', dir, '--json']);
+    expect(r.code).toBe(EXIT.INVALID_PROJECT);
+    expect(r.env!.diagnostics).toContainEqual({
+      severity: 'error',
+      code: 'CODE_SOURCE_MISSING',
+      owner: { kind: 'component', id: def.id },
+      site: def.sourcePath,
+      message: expect.stringContaining(def.sourcePath!)
+    });
+  });
+
+  it('a code component whose file is there but empty is not missing', async () => {
+    const { dir, state } = project();
+    const ops = [{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>', properties: {} }] as never;
+    const next = applyOperations(state, ops, { author: 'user' }).state;
+    writeDocs(dir, stateToDocs(next));
+    const def = Object.values(next.components).find((d) => d.kind === 'code' && d.owner === 'project')!;
+    writeFileSync(join(dir, def.sourcePath!), '');
+    const r = await cli(['doctor', '--project', dir, '--json']);
+    expect((r.env!.diagnostics as Array<{ code: string }>).some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(false);
+  });
+
+  it.each([
+    ['a theme the CLI does not carry', () => ({ id: 'studio', version: '1.2.3', digest: 'a'.repeat(64), site: 'studio' })],
+    [
+      'an installed theme with the ID of one the CLI carries',
+      (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId })
+    ]
+  ])('names the theme the CLI cannot load (%s): exit 3, for doctor and for a plan', async (_what, lockOf) => {
+    const { dir, state } = project();
+    const { site, ...theme } = lockOf(state);
+    writeDocs(dir, stateToDocs({ ...state, site: { ...state.site, themeId: site }, themeLock: { ...state.themeLock, theme } }));
+    const wording = `This project uses the theme "${theme.id}" ${theme.version}, installed in SiteOrigin Builder. The siteorigin CLI loads only the themes that ship with it`;
+    const doctor = await cli(['doctor', '--project', dir, '--json']);
+    expect(doctor.code).toBe(EXIT.INVALID_PROJECT);
+    expect(doctor.env!.diagnostics).toEqual([{ severity: 'error', code: 'THEME_UNAVAILABLE', message: expect.stringContaining(wording) }]);
+    const plan = await cli(['site', 'update', '--name', 'Elsewhere', '--project', dir, '--json']);
+    expect(plan.code).toBe(EXIT.INVALID_PROJECT);
+    expect(plan.env).toMatchObject({ ok: false, error: { code: 'THEME_UNAVAILABLE', message: expect.stringContaining(wording) } });
   });
 
   it.each([
@@ -627,6 +679,28 @@ describe('project CLI: undo', () => {
     expect(r.code).toBe(EXIT.REFUSED);
     expect(r.env).toMatchObject({ error: { code: 'VALIDATION_REFUSED' } });
     expect(existsSync(join(dir, `siteorigin/components/${definitionId}/component.json`))).toBe(true);
+  });
+
+  it('undoing the deletion of a code component puts its source back byte for byte, and the app reads it from there', async () => {
+    const { dir, state } = project();
+    const ops = [{ type: 'component.createCode', name: 'Widget', source: '<p>hi</p>\n', properties: {} }] as never;
+    const made = applyOperations(state, ops, { author: 'user' }).state;
+    writeDocs(dir, stateToDocs(made));
+    const def = Object.values(made.components).find((d) => d.kind === 'code' && d.owner === 'project')!;
+    const start = tree(dir);
+    const gone = await cli(['components', 'delete', def.id, '--project', dir, '--apply', '--yes', '--json']);
+    expect(gone.code).toBe(0);
+    expect(existsSync(join(dir, def.sourcePath!))).toBe(false);
+    expect((await cli(['undo', '--project', dir, '--apply', '--yes'])).code).toBe(0);
+    const after = Object.entries(tree(dir)).filter(([p]) => !p.split(sep).join('/').startsWith(`${JOURNAL_DIR}/`));
+    expect(Object.fromEntries(after)).toEqual(start);
+    // No compiled copy is needed: the app reads a code component from its source, as for any project it opens.
+    const s = await ProjectSession.openReadOnly(dir, { reason: 'open elsewhere', canUnlock: true } as ReadOnlyInfo);
+    try {
+      expect(s.state.components[def.id]).toMatchObject({ kind: 'code', source: '<p>hi</p>\n', sourcePath: def.sourcePath });
+    } finally {
+      await s.close();
+    }
   });
 
   it(`keeps the last ${MAX_ENTRIES} changes`, async () => {
