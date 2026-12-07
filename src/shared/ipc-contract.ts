@@ -318,6 +318,8 @@ const createProject = shape({
   attempt: opt(str),
   source: opt(str)
 });
+/** A dictation model's quality tier (DictationTier). */
+const dictationTier = oneOf('fast', 'balanced', 'best');
 /** A Shopify store as the Shopify settings name it (ShopifyDraft). */
 const shopifyDraft = shape({ mode: oneOf('mock', 'live'), shopDomain: str, publicToken: opt(str) });
 /** A product or collection chosen from a Shopify store (ShopifyBinding). */
@@ -407,16 +409,15 @@ export const IPC = {
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),
   'app:setCredentialProtection': ch('app.setCredentialProtection', bool),
-  // The tier and the session are the dictation service's to check in full (tierOf, the session's number).
-  'dictation:status': ch('dictation.status'),
-  'dictation:download': ch('dictation.download', anything),
-  'dictation:pause': ch('dictation.pause', anything),
-  'dictation:remove': ch('dictation.remove', anything),
+    'dictation:status': ch('dictation.status'),
+  'dictation:download': ch('dictation.download', dictationTier),
+  'dictation:pause': ch('dictation.pause', dictationTier),
+  'dictation:remove': ch('dictation.remove', dictationTier),
   'dictation:revealFolder': ch('dictation.revealFolder'),
   'dictation:openMicrophoneSettings': ch('dictation.openMicrophoneSettings'),
   'dictation:check': ch('dictation.check'),
   'dictation:start': ch('dictation.start'),
-  'dictation:stop': ch('dictation.stop', anything, anything),
+  'dictation:stop': ch('dictation.stop', int, oneOf('finish', 'discard')),
   'app:setSettings': ch('app.setSettings', settingsPatch),
   'app:openExternal': ch('app.openExternal', str),
   'app:buildDetails': ch('app.buildDetails'),
