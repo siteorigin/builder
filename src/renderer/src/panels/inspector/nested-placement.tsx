@@ -178,7 +178,7 @@ export function NestedInputs({
                     ) : undefined
                   }
                   value={raw ?? schema.default}
-                  undescribed={key === 'logo' && headerLogoBesideName(placedDef, node.props) ? LOGO_BESIDE_NAME_NOTE : undefined}
+                  undescribed={key === 'logo' && headerLogoBesideName(state, placedDef, node.props) ? LOGO_BESIDE_NAME_NOTE : undefined}
                   onChange={(v, edit) =>
                     void claim(key, {}, () =>
                       applyWith(

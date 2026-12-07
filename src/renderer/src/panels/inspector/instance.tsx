@@ -1045,7 +1045,7 @@ export function InstanceInspector({
                     sameTab={key === 'redirect' && isFormDefinition(def)}
                     linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                     error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
-                    undescribed={key === 'logo' && headerLogoBesideName(def, node.props) ? LOGO_BESIDE_NAME_NOTE : undefined}
+                    undescribed={key === 'logo' && headerLogoBesideName(state, def, node.props) ? LOGO_BESIDE_NAME_NOTE : undefined}
                     action={
                       hideAction(own) ?? (schema.type === 'image' ? framingAction(key, node.props[key] ?? schema.default) : undefined)
                     }

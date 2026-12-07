@@ -1245,7 +1245,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props }
         : undefined;
     if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
-    besideName = n.kind === 'instance' && headerLogoBesideName(def, shownProps ?? n.props) ? (shownProps ?? n.props).logo : undefined;
+    besideName = n.kind === 'instance' && headerLogoBesideName(state, def, shownProps ?? n.props) ? (shownProps ?? n.props).logo : undefined;
     recordings = new Set();
     if (n.kind === 'instance')
       for (const [k, sch] of Object.entries(props ?? {}))

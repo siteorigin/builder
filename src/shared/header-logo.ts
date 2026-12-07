@@ -6,7 +6,7 @@
  * the logo's description is never read, so nothing asks for one there.
  */
 import { rendersAsShipped } from '@engine/shipped-copy';
-import { isBinding, isBindingRef, type ComponentDefinition, type ProjectState } from './types';
+import { isBinding, type ComponentDefinition, type ProjectState } from './types';
 
 /** The header property that holds the logo's size. */
 export const LOGO_SIZE_PROP = 'logoSize';
@@ -17,15 +17,19 @@ function sizesLogo(def: ComponentDefinition): boolean {
   return def.properties.logo?.type === 'image' && def.properties[LOGO_SIZE_PROP]?.type === 'enum';
 }
 
+/** Whether a logo value as the header holds it shows a picture: one the library has, as an image. */
+function showsPicture(state: ProjectState, logo: unknown): boolean {
+  const assetId = logo && typeof logo === 'object' ? (logo as { assetId?: unknown }).assetId : undefined;
+  return typeof assetId === 'string' && Object.hasOwn(state.assets.assets, assetId) && state.assets.assets[assetId].kind === 'image';
+}
+
 /** The properties a header placement leaves out of its Content: the logo's size while it shows no logo. */
 export function headerHiddenProps(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
   if (!def || !sizesLogo(def)) return [];
   const logo = (Object.hasOwn(props, 'logo') ? props.logo : undefined) ?? def.properties.logo.default;
   // A logo bound to data or to the design around it is known only where the header renders, so its size stays.
   if (isBinding(logo)) return [];
-  const assetId = logo && typeof logo === 'object' ? (logo as { assetId?: unknown }).assetId : undefined;
-  const shown = typeof assetId === 'string' && Object.hasOwn(state.assets.assets, assetId) && state.assets.assets[assetId].kind === 'image';
-  return shown ? [] : [LOGO_SIZE_PROP];
+  return showsPicture(state, logo) ? [] : [LOGO_SIZE_PROP];
 }
 
 /** Said in the logo's card in place of its description while the site name shows beside it (headerLogoBesideName). */
@@ -37,20 +41,12 @@ export const LOGO_BESIDE_NAME_NOTE =
  * (#4081; tests/unit/foundation-html.test.ts holds the release to that). Only for the header exactly as Foundation
  * ships it (rendersAsShipped): a copy made unique decides in its own code what it does with its logo. Each setting is
  * read as the code is given it, its own value or else its default; one bound to data or state is known only where the
- * header renders, so the logo is not taken to sit beside the name.
+ * header renders, so the logo is not taken to sit beside the name. A logo with no picture (removed, or one the library
+ * no longer has as an image) sits beside nothing.
  */
-export function headerLogoBesideName(def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
-  if (!def || def.componentId !== 'shell.header' || !rendersAsShipped(def)) return false;
+export function headerLogoBesideName(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
+  if (!def || def.componentId !== 'shell.header' || def.properties.logo?.type !== 'image' || !rendersAsShipped(def)) return false;
   const given = (key: string): unknown => (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key]?.default;
-  const logo = given('logo');
   const name = given('siteName');
-  return (
-    def.properties.logo?.type === 'image' &&
-    !!logo &&
-    typeof logo === 'object' &&
-    !isBindingRef(logo) &&
-    given('showSiteName') === true &&
-    typeof name === 'string' &&
-    !!name.trim()
-  );
+  return given('showSiteName') === true && typeof name === 'string' && !!name.trim() && showsPicture(state, given('logo'));
 }

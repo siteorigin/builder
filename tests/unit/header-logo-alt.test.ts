@@ -101,10 +101,22 @@ describe('the shared header’s logo and its description (#4081)', () => {
     const { s, nodeId } = withLogo();
     const node = s.site.shell.header.nodes[nodeId] as { definitionId: string; props: Record<string, unknown> };
     const def = s.components[node.definitionId];
-    expect(headerLogoBesideName(def, node.props)).toBe(true);
-    expect(headerLogoBesideName(def, { ...node.props, logo: { $prop: 'brand' } })).toBe(false);
-    expect(headerLogoBesideName(def, { ...node.props, siteName: { $prop: 'name' } })).toBe(false);
-    expect(headerLogoBesideName(def, { ...node.props, showSiteName: { $prop: 'show' } })).toBe(false);
-    expect(headerLogoBesideName(undefined, node.props)).toBe(false);
+    expect(headerLogoBesideName(s, def, node.props)).toBe(true);
+    expect(headerLogoBesideName(s, def, { ...node.props, logo: { $prop: 'brand' } })).toBe(false);
+    expect(headerLogoBesideName(s, def, { ...node.props, siteName: { $prop: 'name' } })).toBe(false);
+    expect(headerLogoBesideName(s, def, { ...node.props, showSiteName: { $prop: 'show' } })).toBe(false);
+    expect(headerLogoBesideName(s, undefined, node.props)).toBe(false);
+  });
+
+  it('takes a logo with no picture as beside nothing, its description kept for the next one', () => {
+    const { s, nodeId } = withLogo();
+    const node = s.site.shell.header.nodes[nodeId] as { definitionId: string; props: Record<string, unknown> };
+    const def = s.components[node.definitionId];
+    // Removed, keeping the description it had: the Inspector shows that description, not why it needs none.
+    expect(headerLogoBesideName(s, def, { ...node.props, logo: { assetId: null, alt: 'Test Studio' } })).toBe(false);
+    // A picture the library no longer has is said to be missing, as anywhere else.
+    const gone = set(s, nodeId, 'logo', { assetId: 'as_gone', alt: '' });
+    expect(headerLogoBesideName(gone, def, (gone.site.shell.header.nodes[nodeId] as { props: Record<string, unknown> }).props)).toBe(false);
+    expect(validateState(gone).some((d) => d.code === 'ASSET_MISSING' && d.nodeId === nodeId)).toBe(true);
   });
 });
