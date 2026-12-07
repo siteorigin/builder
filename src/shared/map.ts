@@ -111,6 +111,25 @@ function mapLinkMessage(address: string): string {
     : 'A map link is not an address. Paste it into the field to fill in the place, or type the address.';
 }
 
+/**
+ * What an author can paste into Address, Latitude or Longitude to set the place in one step (pastedMapProps): said
+ * wherever a map asks for its place, so no one thinks it takes decimal numbers typed by hand (#4048).
+ */
+export const MAP_PASTE_HINT =
+  'Paste a link to the place from Google Maps or OpenStreetMap, a map’s embed code, or a “latitude, longitude” pair such as 51.4545, -2.5879.';
+
+/** Why an OpenStreetMap map with only an address shows nothing, and the ways out of it: there is no geocoder (#4048). */
+const ADDRESS_ONLY =
+  'OpenStreetMap can’t find a place from an address alone: it needs the latitude and longitude. Paste a link to the place or a “latitude, longitude” pair into Address, or choose Google Maps under Map from to show the address.';
+
+/**
+ * Whether choosing Google Maps alone would show the place: an OpenStreetMap map with an address Google can search
+ * for and no coordinates (or none it needs). The inspector offers the switch in place.
+ */
+export function showsWithGoogle(props: Record<string, unknown>): boolean {
+  return props.provider !== 'google' && checkMap(props).status !== 'ok' && checkMap({ ...props, provider: 'google' }).status === 'ok';
+}
+
 const blank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
 /** Whether a map's settings name a place it can show, and if not, which setting to fix. */
@@ -121,8 +140,7 @@ export function checkMap(props: Record<string, unknown>): MapCheck {
   const noLat = blank(props.latitude);
   const noLon = blank(props.longitude);
   if (!rawAddress && noLat && noLon) return { status: 'empty' };
-  if (rawAddress && isMapLink(rawAddress))
-    return { status: 'unsupported', field: 'address', message: mapLinkMessage(rawAddress) };
+  if (rawAddress && isMapLink(rawAddress)) return { status: 'unsupported', field: 'address', message: mapLinkMessage(rawAddress) };
   if (rawAddress && !address)
     return { status: 'unsupported', field: 'address', message: `The address is longer than ${MAX_ADDRESS} characters.` };
   const lat = parseCoordinate(props.latitude, MAX_LAT);
@@ -146,8 +164,7 @@ export function checkMap(props: Record<string, unknown>): MapCheck {
     return {
       status: 'unsupported',
       field: 'latitude',
-      message:
-        'An OpenStreetMap map needs the place’s latitude and longitude. Copy them from the map’s Share panel, or choose Google Maps to show the address.'
+      message: ADDRESS_ONLY
     };
   return { status: 'ok', place: { provider, address, ...coords } };
 }
@@ -219,11 +236,23 @@ export type MapFieldNotes = Partial<Record<'address' | 'latitude' | 'longitude' 
 /** The inspector's word on a map: whether its settings name a place it can show, and where the map loads from. */
 export function mapFieldNotes(props: Record<string, unknown>): MapFieldNotes {
   const check = checkMap(props);
-  if (check.status === 'empty') return {};
+  // An empty map says what its place fields take, typed or pasted.
+  if (check.status === 'empty')
+    return {
+      address: {
+        hint:
+          props.provider === 'google'
+            ? 'Type the address, or paste a link to the place from Google Maps or a map’s embed code.'
+            : 'Paste a link to the place from Google Maps or OpenStreetMap, or a map’s embed code, to fill in the place.'
+      },
+      latitude: { hint: 'Or paste a “latitude, longitude” pair, such as 51.4545, -2.5879, into either field.' }
+    };
   if (check.status === 'unsupported') return { [check.field]: { error: `${check.message} Visitors see no map until then.` } };
   const name = MAP_PROVIDERS[check.place.provider].name;
   return {
-    provider: { hint: `Visitors’ browsers load the map from ${name} only when they press Show map, in Preview or on your published site. Edit never loads it. The directions link works without it.` }
+    provider: {
+      hint: `Visitors’ browsers load the map from ${name} only when they press Show map, in Preview or on your published site. Edit never loads it. The directions link works without it.`
+    }
   };
 }
 

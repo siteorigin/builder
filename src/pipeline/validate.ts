@@ -1371,7 +1371,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       });
     // Pages and the shared header and footer, as the export notes name them: a collection's layout is read without the
     // values of the entries it shows.
-    for (const e of owner.kind === 'page' || owner.kind === 'shell' ? emptySections(state, tree) : [])
+    // A Map naming a place it can't show is MAP_PLACE_UNSUPPORTED's to report, with the setting to fix (#4048).
+    for (const e of owner.kind === 'page' || owner.kind === 'shell' ? emptySections(state, tree).filter((e) => !e.placeUnsupported) : [])
       out.push({
         severity: 'warning',
         code: 'SECTION_EMPTY',

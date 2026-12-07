@@ -161,8 +161,8 @@ export function mapFrameSvelte(instrument = false): string {
 			{hasSettings
 				? 'This map’s settings don’t name a place it can show, so visitors won’t see a map here. Check the address and coordinates in the inspector.'
 				: provider === 'google'
-					? 'No place yet. Enter the address in the inspector. Visitors won’t see this box.'
-					: 'No place yet. Enter its latitude and longitude in the inspector. Visitors won’t see this box.'}
+					? 'No place yet. Type the address, or paste a link to the place, in the inspector. Visitors won’t see this box.'
+					: 'No place yet. Paste a link to the place, or its latitude and longitude, in the inspector. Visitors won’t see this box.'}
 		</p>
 	</div>`
     : '';
@@ -195,7 +195,7 @@ export function mapFrameSvelte(instrument = false): string {
 		if (shown && shown !== src) shown = '';
 	});
 	async function show() {
-		${instrument ? "// Only Preview loads it: in Edit, and before the editor has taken over the page, a press selects the section.\n\t\tif (!previewing()) return;\n\t\t" : ''}shown = src;
+		${instrument ? '// Only Preview loads it: in Edit, and before the editor has taken over the page, a press selects the section.\n\t\tif (!previewing()) return;\n\t\t' : ''}shown = src;
 		await tick();
 		frame?.focus();
 	}${editorScript}
