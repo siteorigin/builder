@@ -37,9 +37,12 @@ import {
   WIDTH_STEP,
   columnBoxes,
   contentBox,
+  edgeSpot,
   freeSpot,
   gapDecls,
   gutters,
+  hitHalves,
+  LONG_HALF,
   planGap,
   planSplit,
   planWidth,
@@ -52,6 +55,7 @@ import {
   widthDecls,
   widthDragValue,
   widthReach,
+  type HandleKind,
   type Spot,
   type SplitPlan
 } from '../lib/layout-drag';
@@ -61,15 +65,6 @@ const DRAG_START = 3;
 const altName = api.platform === 'darwin' ? 'Option' : 'Alt';
 /** The readout's inset from the page's edge. */
 const HUD_INSET = 4;
-/** Half a bar handle's target along its bar: the target runs the bar's length (Canvas.css), across it is GRIP_HALF. */
-const LONG_HALF = 16;
-/** Half a handle's target each way: a bar's runs along it; a column divider's and a max width's are square. */
-const halves = (g: { kind: string; axis: 'x' | 'y' }) =>
-  g.kind === 'split' || g.kind === 'width'
-    ? { hx: GRIP_HALF, hy: GRIP_HALF }
-    : g.axis === 'y'
-      ? { hx: LONG_HALF, hy: GRIP_HALF }
-      : { hx: GRIP_HALF, hy: LONG_HALF };
 /** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
 const STACK = 26;
 /** The readout's hint on the value's line: the gap and margin before its rule, and the rule and space after it. */
@@ -89,7 +84,7 @@ type Rect = { left: number; top: number; width: number; height: number };
 interface Grip {
   /** Its test ID and key, the same for as long as the selection keeps it. */
   id: string;
-  kind: 'padding' | 'margin' | 'gap' | 'width' | 'split';
+  kind: HandleKind;
   label: string;
   /** Which of the selection's handles of that name this is, for its accessible name ("top", "between columns 1 and 2"). */
   where: string;
@@ -318,73 +313,87 @@ export function SpacingHandles({
       if (side === 'left') return { left: box.left + bd.left * z, top: box.top + bd.top * z, width: pd.left * z, height: innerH };
       return { left: box.left + box.width - (bd.right + pd.right) * z, top: box.top + bd.top * z, width: pd.right * z, height: innerH };
     };
-    for (const h of SPACING_HANDLES) {
-      const plan = planHandle(h, t, scope, shown, rtl);
-      if (!plan) continue;
-      const signed = h.box === 'margin';
-      const start = h.box === 'padding' ? pd[h.side] : mg[h.side];
-      let at = spaceAt(h);
-      // Padding handles on a box smaller than two of them slide along their edges, clear of each other (the one held
-      // stays under the pointer).
-      if (h.box === 'padding') {
-        if (dragged?.id === `spacing-padding-${h.side}`) at = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
-        else {
-          // Along its edge, as far as the page lets a whole target sit.
-          const keep = (v: number, size: number | undefined) =>
-            size === undefined ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
-          const along =
-            h.axis === 'y'
-              ? { along: 'x' as const, from: keep(box.left - 60, frame?.width), to: keep(box.left + box.width + 60, frame?.width) }
-              : { along: 'y' as const, from: keep(box.top - 60, frame?.height), to: keep(box.top + box.height + 60, frame?.height) };
-          at =
-            freeSpot(
-              out.map((g) => ({ ...g.at, axis: g.axis })),
-              { ...at, axis: h.axis },
-              along
-            ) ?? at;
+    // Padding and margin, placed clear of `reserved` (the layout handle being dragged, which keeps its place) and of
+    // each other, in order. The padding being dragged keeps its place too, so it goes first and the rest go round it:
+    // across its edge where the pointer or the keyboard has it, along it where it was pressed. One being dragged that
+    // its plan no longer offers is drawn where it was (see shownDragged), and the rest go round that.
+    const placeSpacing = (reserved: Spot[]) => {
+      const heldH = SPACING_HANDLES.find((h) => dragged?.id === `spacing-${h.box}-${h.side}`);
+      let pinned: { x: number; y: number } | null = null;
+      let ahead = reserved;
+      if (heldH && dragged) {
+        if (!planHandle(heldH, t, scope, shown, rtl)) ahead = [...reserved, { ...dragged.at, axis: dragged.axis, kind: dragged.kind }];
+        else if (heldH.box === 'padding') {
+          const at = spaceAt(heldH);
+          pinned = heldH.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
+          padAt[heldH.side] = pinned;
+          ahead = [...reserved, { ...pinned, axis: heldH.axis, kind: heldH.box }];
         }
-        padAt[h.side] = at;
       }
-      // A margin handle that would still touch one already drawn (a box shorter than two handles) slides along its
-      // edge to the nearest clear place, past the box's corners if need be.
-      if (h.box === 'margin') {
-        const edge = (v: number) => (frame ? Math.max(GRIP_HALF, Math.min(v, frame.width - GRIP_HALF)) : v);
-        at =
-          freeSpot(
-            out.map((g) => ({ ...g.at, axis: g.axis })),
-            { ...at, axis: 'y' },
-            { along: 'x', from: edge(box.left - 40), to: edge(box.left + box.width + 40) }
-          ) ?? at;
+      for (const h of SPACING_HANDLES) {
+        const plan = planHandle(h, t, scope, shown, rtl);
+        if (!plan) continue;
+        const signed = h.box === 'margin';
+        const start = h.box === 'padding' ? pd[h.side] : mg[h.side];
+        // Padding handles on a box smaller than two of them, and a margin handle that would touch one already drawn (a
+        // box shorter than two handles), slide along their edge to the nearest clear place (see edgeSpot). One with no
+        // room anywhere is not drawn.
+        const isPinned = h === heldH && pinned !== null;
+        let at = isPinned && pinned ? pinned : spaceAt(h);
+        if (!isPinned) {
+          const alongX = h.axis === 'y';
+          const got = edgeSpot(
+            [...ahead, ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))],
+            { ...at, axis: h.axis, kind: h.box },
+            {
+              lo: alongX ? box.left : box.top,
+              hi: alongX ? box.left + box.width : box.top + box.height,
+              reach: h.box === 'padding' ? 60 : 40,
+              size: alongX ? frame?.width : frame?.height
+            }
+          );
+          if (got) at = { x: got.x, y: got.y };
+          else if (dragged?.id !== `spacing-${h.box}-${h.side}`) continue;
+        }
+        if (h.box === 'padding') padAt[h.side] = at;
+        out.push({
+          id: `spacing-${h.box}-${h.side}`,
+          kind: h.box,
+          label: plan.label,
+          where: h.side,
+          property: plan.property,
+          axis: h.axis,
+          at,
+          bands: plan.sides.map((side) => band(h.box, side)),
+          scale: 'space',
+          start,
+          rest: said([plan.property, ...(h.pair ? [h.pair] : [])], start, 'space'),
+          dir: h.grow,
+          now: Math.round(start),
+          least: Math.min(0, Math.round(start)),
+          most: top(start, 'space'),
+          amount: start,
+          stopsAt: spaceStops,
+          travelFor: (px) => (px - start) * z * h.grow,
+          reach: (travel, zm, stops, exact) =>
+            dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
+          decls: (v) => previewDecls(plan, v, rtl),
+          media: previewMedia(scope),
+          unchanged: stored(plan.property),
+          text: dragLabel
+        });
       }
-      out.push({
-        id: `spacing-${h.box}-${h.side}`,
-        kind: h.box,
-        label: plan.label,
-        where: h.side,
-        property: plan.property,
-        axis: h.axis,
-        at,
-        bands: plan.sides.map((side) => band(h.box, side)),
-        scale: 'space',
-        start,
-        rest: said([plan.property, ...(h.pair ? [h.pair] : [])], start, 'space'),
-        dir: h.grow,
-        now: Math.round(start),
-        least: Math.min(0, Math.round(start)),
-        most: top(start, 'space'),
-        amount: start,
-        stopsAt: spaceStops,
-        travelFor: (px) => (px - start) * z * h.grow,
-        reach: (travel, zm, stops, exact) =>
-          dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
-        decls: (v) => previewDecls(plan, v, rtl),
-        media: previewMedia(scope),
-        unchanged: stored(plan.property),
-        text: dragLabel
-      });
-    }
+    };
+    /** The layout handle being dragged, where it is shown (`at`), or failing that where it was drawn. */
+    const heldLayout = (at: { x: number; y: number } | null): Spot[] =>
+      dragged && dragged.kind !== 'padding' && dragged.kind !== 'margin'
+        ? [{ ...(at ?? dragged.at), axis: dragged.axis, kind: dragged.kind }]
+        : [];
     const layout = spacing.layout;
-    if (!layout) return out;
+    if (!layout) {
+      placeSpacing(heldLayout(null));
+      return out;
+    }
     // The page's boxes on screen: frame pixels from the selected box's corner, at the zoom.
     const sx = (x: number) => box.left + (x - layout.box.x) * z;
     const sy = (y: number) => box.top + (y - layout.box.y) * z;
@@ -392,7 +401,7 @@ export function SpacingHandles({
     const edges = { padding: pd, border: bd };
     const all = gutters(layout, edges, rtl);
     // Each layout handle takes the nearest place along its gutter or edge that leaves every handle already drawn
-    // reachable: padding and margin first, then the one being dragged, then dividers, gaps and widths. One with no
+    // reachable: the one being dragged first, then padding and margin, then dividers, gaps and widths. One with no
     // room left is not drawn.
     // Layout handles are gathered first and placed once all are known (see `place` below).
     type Slide = { along: 'x' | 'y'; from: number; to: number };
@@ -474,7 +483,9 @@ export function SpacingHandles({
       });
       for (const g of mine) {
         const r = onScreen(g.rect);
-        const past = g.pieces ? 0 : 24;
+        // Far enough past either end to clear a padding bar across it: half the padding bar's thickness and half this
+        // bar's length.
+        const past = g.pieces ? 0 : GRIP_HALF + LONG_HALF;
         put(
           {
             id: `layout-gap-${axis}-${g.index}`,
@@ -568,23 +579,26 @@ export function SpacingHandles({
       }
     }
     // The handle being dragged goes first, where it is shown: across its drag where it was pressed, along it where its
-    // gutter or edge is now; the rest keep clear of it and of padding and margin, in order (dividers, gaps, widths).
-    const held = drag.current?.grip;
-    const placed: Spot[] = out.map((g) => ({ ...g.at, axis: g.axis }));
+    // gutter or edge is now (a divider stepped from the keyboard moves along the box's top). Padding and margin keep
+    // clear of it, then the rest, in order (dividers, gaps, widths).
+    const held = dragged;
     const mine = held ? wanted.find((w) => w.grip.id === held.id) : undefined;
+    let heldAt: { x: number; y: number } | null = null;
     if (held && mine) {
       // Kept on its gutter's stretch, which an item spanning the rest may move as the drag resizes it.
       const was = held.axis === 'x' ? held.at.y : held.at.x;
       const { slide } = [mine, ...(mine.also ?? [])].find((o) => was >= o.slide.from && was <= o.slide.to) ?? mine;
       const keep = (v: number) => Math.max(slide.from, Math.min(v, slide.to));
-      const at = held.axis === 'x' ? { x: mine.prefer.x, y: keep(held.at.y) } : { x: keep(held.at.x), y: mine.prefer.y };
-      placed.push({ ...at, axis: held.axis });
-      out.push({ ...mine.grip, at });
-    } else if (held && held.kind !== 'padding' && held.kind !== 'margin') placed.push({ ...held.at, axis: held.axis });
+      heldAt = held.axis === 'x' ? { x: mine.prefer.x, y: keep(held.at.y) } : { x: keep(held.at.x), y: mine.prefer.y };
+    }
+    const reserved = heldLayout(heldAt);
+    placeSpacing(reserved);
+    const placed: Spot[] = [...reserved, ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))];
+    if (mine && heldAt) out.push({ ...mine.grip, at: heldAt });
     for (const w of wanted) {
       if (w === mine) continue;
       const at = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])].reduce<Spot | null>(
-        (got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis }, o.slide),
+        (got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
         null
       );
       if (!at) continue;
@@ -1046,7 +1060,7 @@ export function SpacingHandles({
     const fh = frame?.height ?? Infinity;
     type Spot = { left: number; top: number; slide: 'x' | 'y'; stacked?: boolean };
     // Overlay pixels between the handle's centre and the readout beside it: past its target and focus ring each way.
-    const { hx, hy } = halves(g);
+    const { hx, hy } = hitHalves(g);
     const offX = hx + 10;
     const offY = hy + 6;
     const right: Spot = { left: x + offX, top: y - h / 2, slide: 'y' };
@@ -1137,7 +1151,7 @@ export function SpacingHandles({
         : held
             .filter((o) => o.id !== g.id)
             .map((o) => {
-              const { hx: rx, hy: ry } = halves(o);
+              const { hx: rx, hy: ry } = hitHalves(o);
               return { at: o.at, rx, ry };
             }))
     ];
