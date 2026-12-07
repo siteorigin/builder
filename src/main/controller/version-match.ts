@@ -9,8 +9,8 @@ import type { ProjectSession } from '../project/session';
 interface MatchKey {
   session: ProjectSession;
   revision: number;
-  docs: ProjectSession['docs'];
-  versions: ProjectSession['versions']['versions'];
+  docs: object;
+  versions: readonly object[];
   problem: string | null;
   /** Counts every change the session told of, the files alone included (a restored version's pictures). */
   epoch: number;
@@ -48,12 +48,13 @@ export class VersionMatch {
   ) {}
 
   private keyOf(s: ProjectSession): MatchKey {
+    const { docs, versions, problem } = s.versionMatchInputs();
     return {
       session: s,
       revision: s.revision,
-      docs: s.docs,
-      versions: s.versions.versions,
-      problem: s.versions.problem,
+      docs,
+      versions,
+      problem,
       epoch: this.epochOf(s),
       files: this.files
     };
@@ -62,7 +63,12 @@ export class VersionMatch {
   /** The project's files were seen changing outside the app: no answer from before stands, and it is worked out again. */
   filesChanged() {
     this.files++;
-    if (this.shown) this.soon();
+    if (!this.shown) return;
+    // What the editor shows was worked out before the change: it is told at once, and no version is said to match
+    // until the site is looked at again.
+    const said = !!this.shown.ids?.length;
+    this.soon();
+    if (said) this.changed();
   }
 
   /** The IDs of the versions `s` matches as it is now; undefined while that isn't known, and a pass is then asked for. */
@@ -108,7 +114,8 @@ export class VersionMatch {
     } finally {
       this.running = false;
     }
-    if (this.current() !== s) return;
+    // Another project was opened meanwhile: its own pass, which this one held up, goes now.
+    if (this.current() !== s) return void (this.current() && this.soon());
     // The site moved on meanwhile: worked out again for the site as it is now.
     if (!sameKey(key, this.keyOf(s))) return this.soon();
     this.shown = { key, ids };

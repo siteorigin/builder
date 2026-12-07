@@ -1265,6 +1265,15 @@ export async function matchingVersions(
   hashes: Map<string, { text: string; hash: string }>,
   stop: () => boolean
 ): Promise<string[] | null> {
+  // Queued behind any save, as a review is, so it never compares with a restore half done; it never writes.
+  return session.serialize(() => matchingNow(session, hashes, stop), false);
+}
+
+async function matchingNow(
+  session: SavedVersionsHost,
+  hashes: Map<string, { text: string; hash: string }>,
+  stop: () => boolean
+): Promise<string[] | null> {
   const store = session.versions;
   if (store.problem) return [];
   // A restore names the manifest as the site it holds is named: one named otherwise now is a change to every version.
@@ -1295,6 +1304,20 @@ export async function matchingVersions(
     if (!found) files.set(path, (found = currentHash(session, path)));
     return found;
   };
+  // Versions in Git holding the same tree differ from the folder in the same files: it is looked at once for them all.
+  const others = new Map<string, Promise<boolean>>();
+  const othersDiffer = (v: SavedVersion & { git: NonNullable<SavedVersion['git']> }) => {
+    let found = others.get(v.git.tree);
+    if (!found)
+      others.set(
+        v.git.tree,
+        (found = session.otherFiles(v, docs, false).then(
+          (paths) => paths.length > 0,
+          () => true
+        ))
+      );
+    return found;
+  };
   const out: string[] = [];
   for (const v of [...candidates].reverse()) {
     if (stop()) return null;
@@ -1309,13 +1332,7 @@ export async function matchingVersions(
     }
     if (!same || stop()) continue;
     // A version in Git holds the whole site: a hand-written file differing from its own is a difference too (#1396).
-    if (v.git) {
-      try {
-        if ((await session.otherFiles(v, docs, false)).length) continue;
-      } catch {
-        continue;
-      }
-    }
+    if (v.git && (await othersDiffer({ ...v, git: v.git }))) continue;
     out.push(v.id);
   }
   return stop() ? null : out;

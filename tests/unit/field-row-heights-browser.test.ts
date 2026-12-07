@@ -200,7 +200,7 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
   });
 
   it('says in words which version the site matches and which one is live, as part of the row (#4216)', async () => {
-    const live = { id: 'v1', by: 'host', site: 'books.example' };
+    const live = { id: 'v2', by: 'host', site: 'books.example' };
     await open('versions', {
       matchingVersions: ['v1'],
       publishStatus: {
@@ -214,16 +214,17 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     });
     const [first, second] = [page.locator('li[data-version="v1"]'), page.locator('li[data-version="v2"]')];
     await first.waitFor();
-    expect(await first.locator('.version-marks').innerText()).toMatch(/Matches your site\s+Live on books\.example/);
-    // Nothing to restore: its review is what the button offers, described by the marks.
+    // The site is the first; the host has the second. Each row says only its own.
+    expect(await first.locator('.version-marks').innerText()).toBe('Matches your site');
+    expect(await second.locator('.version-marks').innerText()).toBe('Live on books.example');
+    // Nothing to restore: its review is what the button offers, described by its mark.
     const review = first.getByRole('button', { name: 'Review “Before launch”…' });
     await expect.poll(() => review.evaluate((b) => (b as HTMLButtonElement).innerText)).toBe('Review…');
     expect(await review.getAttribute('aria-describedby')).toBe('version-marks-v1');
-    expect((await page.locator('#version-marks-v1').innerText()).replace(/\s+/g, ' ')).toBe('Matches your site Live on books.example');
-    // Every other row as it was.
-    expect(await second.locator('.version-marks').count()).toBe(0);
+    // The live one can still be restored, and its button is described by its mark.
     const restore = second.getByRole('button', { name: 'Restore “First draft”…' });
-    expect(await restore.getAttribute('aria-describedby')).toBeNull();
+    expect(await restore.evaluate((b) => (b as HTMLButtonElement).innerText)).toBe('Restore…');
+    expect(await restore.getAttribute('aria-describedby')).toBe('version-marks-v2');
     expect(await controlHeights(first)).toEqual([26, 26, 26, 26]);
     expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');
   });

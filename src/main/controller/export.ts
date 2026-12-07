@@ -3630,7 +3630,7 @@ export class ExportCoordinator {
     }
   }
 
-  private async readPublishingNow(s: ProjectSession): Promise<void> {
+  private async readPublishingNow(s: ProjectSession, overtaken = 0): Promise<void> {
     const [host, git] = await Promise.all([
       this.hosting.hostingBinding().then(
         (r) => (r.ok ? r.binding : null),
@@ -3677,11 +3677,19 @@ export class ExportCoordinator {
     authoring();
     if (this.context.session !== s) return;
     // The records were written again while the files were read (a publish began sending, say): what was read is older
-    // than what is shown, so it is read again rather than shown.
-    if (writes !== this.publishWrites) return void this.refreshPublishing(s);
+    // than what is shown, so it is read again in place rather than shown; a few times, then by the next refresh.
+    if (writes !== this.publishWrites) {
+      if (overtaken < 3) return this.readPublishingNow(s, overtaken + 1);
+      return void this.publishingNext(s);
+    }
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
+  }
+
+  /** Read the publishing state again once the read under way has finished. */
+  private publishingNext(s: ProjectSession) {
+    void Promise.resolve().then(() => this.refreshPublishing(s));
   }
 
   /** Files of the open project may have changed: look at its publishing state, and its endpoints, once they have settled. */

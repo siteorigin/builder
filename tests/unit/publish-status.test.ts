@@ -89,6 +89,8 @@ describe('publishStatus', () => {
       by: 'git',
       liveVersion: { id: 'vhost0001', by: 'host', site: 'books.example' }
     });
+    // The host's full site, its own target (#2530), as well as its static one.
+    expect(status(bound, { hostFull: hostRecord })?.liveVersion).toMatchObject({ id: 'vhost0001', by: 'host' });
     // The repository's while no host is bound.
     expect(status({ ...bound, host: null }, { host: hostRecord, git: gitRecord })?.liveVersion).toEqual({
       id: 'vgit00001',
@@ -121,8 +123,10 @@ describe('publishStatus', () => {
     try {
       const path = join(dir, 'publish-history.json');
       const host = record({ bindingId: 'hb_1', version: 'vhost0001' });
-      expect(await writePublishRecords(path, { host })).toBe(true);
-      expect((await readPublishRecords(path)).records).toEqual({ host });
+      const hostFull = record({ bindingId: 'hb_1', delivery: 'd2', version: 'vfull0001' });
+      const git = record({ version: 'vgit00001' });
+      expect(await writePublishRecords(path, { host, hostFull, git })).toBe(true);
+      expect((await readPublishRecords(path)).records).toEqual({ host, hostFull, git });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

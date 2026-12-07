@@ -747,13 +747,25 @@ describe('which saved versions the site matches (#4216)', () => {
     await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
     const saved = await ok(s.saveVersion('With the photo'));
     expect(await agrees(s)).toEqual([saved.id]);
-    // A size of the picture changed in place, outside the app: restoring would put it back.
-    writeFileSync(join(dir, a.files[1]), 'another picture');
-    expect(await agrees(s)).toEqual([]);
-    writeFileSync(join(dir, a.files[1]), a.bytes[1]);
-    expect(await agrees(s)).toEqual([saved.id]);
+    // The picture changed in place, outside the app, its original or a smaller copy: restoring would put it back.
+    for (const i of [0, 1]) {
+      writeFileSync(join(dir, a.files[i]), 'another picture');
+      expect(await agrees(s)).toEqual([]);
+      writeFileSync(join(dir, a.files[i]), a.bytes[i]);
+      expect(await agrees(s)).toEqual([saved.id]);
+    }
     rmSync(join(dir, a.files[2]));
     expect(await agrees(s)).toEqual([]);
+  });
+
+  both('counts a hand-written file of the site only for a version in Git, which holds the whole site (#1396)', async (mode) => {
+    const { dir, s } = await make();
+    const saved = await ok(s.saveVersion('Before the notes'));
+    writeFileSync(join(dir, 'NOTES.md'), 'Written by hand.');
+    // A restore leaves it either way; a version in Git says it differs, one in the plain store never held it.
+    expect(await agrees(s)).toEqual(mode === 'git' ? [] : [saved.id]);
+    rmSync(join(dir, 'NOTES.md'));
+    expect(await agrees(s)).toEqual([saved.id]);
   });
 
   it('says nothing matches while the manifest is named otherwise than the site, as a restore would rename it', async () => {
