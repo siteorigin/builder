@@ -181,7 +181,10 @@ describe('mapping a site', () => {
       kind: 'refused',
       message: expect.stringMatching(/private network/)
     });
-    expect(await createWebPageHost(new AbortController().signal, { parser: inProcessParser }).map('http://localhost/')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await createWebPageHost(new AbortController().signal, { parser: inProcessParser }).map('http://localhost/')).toMatchObject({
+      ok: false,
+      kind: 'refused'
+    });
     expect(env.asked).toEqual([]);
   });
 
