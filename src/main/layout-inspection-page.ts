@@ -130,9 +130,7 @@ export async function measureLayoutPage(page: CdpPage, load: LayoutPageLoad, sig
       type,
       payload
     }));
-    page
-      .send('Runtime.evaluate', { expression: `${JSON.stringify(stamped)}.forEach((m) => window.__siteoriginPost(m))` })
-      .catch(fail);
+    page.send('Runtime.evaluate', { expression: `${JSON.stringify(stamped)}.forEach((m) => window.__siteoriginPost(m))` }).catch(fail);
   };
   const onEvent = (method: string, params: Record<string, unknown>, sessionId?: string) => {
     if (finished) return;

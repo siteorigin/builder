@@ -36,7 +36,7 @@ const BRIDGE = `
       menuReceived() {},
       menuDialogState() {},
       leaveResult() {},
-      inspectResult() {},
+      setPreviewScheme() {},
       componentPreviewResult() {},
       project: ns({ feed: async () => null }),
       // Settings load only where a test gives them (window.__settings); otherwise they never answer.

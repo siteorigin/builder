@@ -44,11 +44,14 @@ beforeAll(async () => {
     const url = new URL(route.request().url());
     if (url.origin === EDITOR && url.pathname === '/measure.html') return route.fulfill({ contentType: 'text/html', body: host });
     if (url.origin === PREVIEW && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
-    if (url.origin === PREVIEW && url.pathname.startsWith('/p')) return route.fulfill({ contentType: 'text/html', body: pages.get(url.pathname) ?? '' });
+    if (url.origin === PREVIEW && url.pathname.startsWith('/p'))
+      return route.fulfill({ contentType: 'text/html', body: pages.get(url.pathname) ?? '' });
     return route.fulfill({ status: 404, body: '' });
   });
   const port = readFileSync(join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0];
-  const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const { webSocketDebuggerUrl } = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as {
+    webSocketDebuggerUrl: string;
+  };
   socket = new WebSocket(webSocketDebuggerUrl);
   await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
   socket.onmessage = (e) => {

@@ -18,7 +18,8 @@ function fakePage() {
     send: async (method, params, sessionId) => {
       sent.push({ method, params, sessionId });
       if (method === 'Page.navigate') queueMicrotask(() => emit('Page.loadEventFired', {}));
-      if (method === 'Runtime.evaluate' && String(params?.expression).includes("createElement('iframe')")) return { result: { value: true } };
+      if (method === 'Runtime.evaluate' && String(params?.expression).includes("createElement('iframe')"))
+        return { result: { value: true } };
       return {};
     },
     listen: (l) => (listeners.add(l), () => void listeners.delete(l))
@@ -119,7 +120,12 @@ describe('a layout check’s load of a page', () => {
     f.bridge({ navigationId: 'd2.0', revision: 4, type: 'ready', payload: {} });
     f.bridge({ type: 'inspectResult', payload: { requestId: 'r1', report: { stale: true } } });
     // Asked again of the new load.
-    expect(f.posted().filter((m) => m.type === 'inspect').map((m) => [m.navigationId, m.revision])).toEqual([
+    expect(
+      f
+        .posted()
+        .filter((m) => m.type === 'inspect')
+        .map((m) => [m.navigationId, m.revision])
+    ).toEqual([
       ['d1.0', 3],
       ['d2.0', 4]
     ]);

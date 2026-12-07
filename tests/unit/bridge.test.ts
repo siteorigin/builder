@@ -4,15 +4,7 @@
  * frame last said it shows. An inline edit's commit keeps its own checks, whatever page or revision it comes from.
  */
 import { describe, expect, it, vi } from 'vitest';
-import {
-  acceptMessage,
-  inPage,
-  postToFrame,
-  staleFor,
-  viewAfter,
-  type BridgeMessage,
-  type FrameView
-} from '../../src/shared/bridge';
+import { acceptMessage, inPage, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../src/shared/bridge';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const SESSION = 'so-1-2-3';

@@ -72,7 +72,10 @@ describe('a layout check of a page', () => {
   });
 
   it('says the preview has not caught up when the second load still misses every section', async () => {
-    const { d } = deps([{ issues: [], sections: [] }, { issues: [], sections: [] }]);
+    const { d } = deps([
+      { issues: [], sections: [] },
+      { issues: [], sections: [] }
+    ]);
     expect(await inspectLayoutPage({ requestId: 'r1', pageId: home, width: 390 }, d)).toEqual({ error: NOT_CAUGHT_UP });
   });
 
@@ -101,7 +104,12 @@ describe('a layout check of a page', () => {
 
 describe('a layout check waits for the preview to publish', () => {
   it('stamps a report with the revision the preview served, and never an error', async () => {
-    expect(await measureWhenPublished(async () => ({ previewRevision: 7, caughtUp: true }), async () => ({ issues: [] }))).toEqual({
+    expect(
+      await measureWhenPublished(
+        async () => ({ previewRevision: 7, caughtUp: true }),
+        async () => ({ issues: [] })
+      )
+    ).toEqual({
       issues: [],
       previewRevision: 7
     });
@@ -112,7 +120,12 @@ describe('a layout check waits for the preview to publish', () => {
       )
     ).toEqual({ error: 'Timed out loading the page.' });
     // No preview revision to say.
-    expect(await measureWhenPublished(async () => ({ previewRevision: null, caughtUp: true }), async () => ({ issues: [] }))).toEqual({
+    expect(
+      await measureWhenPublished(
+        async () => ({ previewRevision: null, caughtUp: true }),
+        async () => ({ issues: [] })
+      )
+    ).toEqual({
       issues: []
     });
   });

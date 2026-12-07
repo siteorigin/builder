@@ -92,7 +92,9 @@ export function measureWhenPublished(
         if (done) return;
         done = true;
         clearTimeout(timer);
-        resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
+        resolve(
+          r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r
+        );
       })
       .catch((e: unknown) => {
         clearTimeout(timer);

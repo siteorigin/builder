@@ -105,7 +105,11 @@ describe('the windows of the AI’s layout checks', () => {
     expect(w.opts).toMatchObject({ show: false, focusable: false, skipTaskbar: true, width: 391, height: 900 });
     expect(w.opts.webPreferences).toMatchObject({ session: defaultSession, sandbox: true, contextIsolation: true, nodeIntegration: false });
     expect(guarded).toEqual([w.webContents]);
-    expect(loads[0].load).toMatchObject({ host: 'app://editor/measure.html', url: `http://127.0.0.1:5173${state.pages[home].route}`, width: 391 });
+    expect(loads[0].load).toMatchObject({
+      host: 'app://editor/measure.html',
+      url: `http://127.0.0.1:5173${state.pages[home].route}`,
+      width: 391
+    });
     expect(loads[0].load.sessionId).toMatch(/^so-measure-so-/);
     loads[0].answer({ report: { issues: [], sections }, answered: true });
     expect(await answer).toEqual({ issues: [] });

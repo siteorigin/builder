@@ -445,7 +445,14 @@ const layoutInspector = createLayoutInspector({
     const ms = (k: string) => (typeof waited?.[k] === 'number' ? (waited[k] as number) : null);
     const held = (report as { pictures?: { pictures?: unknown; pixels?: unknown } } | null)?.pictures;
     const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-    perf.mark(name, { ...at, images: ms('images'), fonts: ms('fonts'), frame: ms('frame'), pictures: n(held?.pictures), pixels: n(held?.pixels) });
+    perf.mark(name, {
+      ...at,
+      images: ms('images'),
+      fonts: ms('fonts'),
+      frame: ms('frame'),
+      pictures: n(held?.pictures),
+      pixels: n(held?.pixels)
+    });
   }
 });
 controller.keepPages({
