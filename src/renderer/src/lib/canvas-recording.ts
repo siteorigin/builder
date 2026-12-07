@@ -51,6 +51,8 @@ export interface RecordedFrame {
   thumb: string;
   /** The region of the page it shows, in the page's CSS pixels, as the page was scrolled when it was taken. */
   region: ScreenshotRect;
+  /** Settles once the page has said where it was scrolled for this frame (or given up): `region` is then its own. */
+  placed: Promise<unknown>;
 }
 
 interface Recording {
@@ -193,10 +195,11 @@ function takeFrame(rec: Recording) {
         height: r.height,
         url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
         thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
-        region: pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll)
+        region: pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll),
+        placed: scrolled
       };
       rec.frames.push(frame);
-      void scrolled.then((at) => {
+      frame.placed = scrolled.then((at) => {
         if (at && current === rec) frame.region = pageRegion(rec.rect, rec.frameBox, rec.zoom, at);
       });
       const s = getState().canvasRecording;
@@ -355,19 +358,23 @@ export async function attachPicked(picks: readonly number[]): Promise<boolean> {
   if (!frames.length) return false;
   const free = freeSlots(s, rec.conversationId);
   if (frames.length > free) return (toast(FULL(free), 'info'), false);
-  const request: FrameKeepRequest = {
-    recording: rec.id,
-    count: rec.frames.length,
-    duration: rec.duration,
-    ...(rec.page ? { page: rec.page } : {}),
-    viewport: rec.viewport,
-    frames: frames.map((i) => ({ index: i + 1, at: rec.frames[i].at, region: rec.frames[i].region, data: rec.frames[i].data }))
-  };
   setState({ canvasRecording: { ...state, phase: 'keeping' } });
   // A message sent meanwhile would leave without them; discarded meanwhile, the recording lets it go.
   const held = holdCapturing();
   rec.held = held;
   try {
+    // Each frame's region is placed by the page's own answer for it: one still to come is waited for (the page answers,
+    // or gives up, within half a second).
+    await Promise.all(frames.map((i) => rec.frames[i].placed));
+    if (current !== rec || getState().canvasRecording?.id !== rec.id) return false;
+    const request: FrameKeepRequest = {
+      recording: rec.id,
+      count: rec.frames.length,
+      duration: rec.duration,
+      ...(rec.page ? { page: rec.page } : {}),
+      viewport: rec.viewport,
+      frames: frames.map((i) => ({ index: i + 1, at: rec.frames[i].at, region: rec.frames[i].region, data: rec.frames[i].data }))
+    };
     const r = await api.ai.keepFrames(request, rec.workspaceKey).catch((e: unknown) => ({
       ok: false as const,
       message: e instanceof Error && e.message ? e.message : 'The frames couldn’t be added.'

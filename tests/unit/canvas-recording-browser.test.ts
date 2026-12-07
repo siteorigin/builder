@@ -32,7 +32,8 @@ const ENTRY = [
   '  registerCanvasSurface({',
   "    frame: () => document.querySelector('iframe'),",
   "    view: () => document.querySelector('.canvas-scroll').getBoundingClientRect(),",
-  '    scroll: async () => ({ x: 0, y: 40 })',
+  // The page scrolls on as it records: each answer is further down than the last.
+  '    scroll: async () => ({ x: 0, y: (window.scrolled = (window.scrolled ?? 30) + 10) })',
   '  });',
   "  createRoot(document.getElementById('ui')).render(createElement(CanvasRecording));",
   '  return startRegionCapture();',
@@ -125,7 +126,7 @@ type Read = {
   shots: Record<string, Array<{ id: string }>>;
   toasts: string[];
   frameCalls: number;
-  keepCalls: Array<{ recording: string; count: number; frames: Array<{ index: number; at: number }> }>;
+  keepCalls: Array<{ recording: string; count: number; frames: Array<{ index: number; at: number; region: { y: number } }> }>;
   created: number;
   revoked: number;
   /** Object URLs made and not yet revoked. */
@@ -301,6 +302,10 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     const asked = (await read()).keepCalls[0];
     expect(asked.count).toBe(12);
     expect(asked.frames.map((f) => f.index)).toEqual([1, 6, 11]);
+    // Each frame names the region it shows: the page's answer for it, further down for each later frame.
+    const ys = asked.frames.map((f) => f.region.y);
+    expect(ys[0]).toBeLessThan(ys[1]);
+    expect(ys[1]).toBeLessThan(ys[2]);
     expect((await read()).sending).toBe(true);
     await page.evaluate((recording) => {
       const shot = (id: string, index: number) => ({
