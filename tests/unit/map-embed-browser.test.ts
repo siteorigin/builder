@@ -247,6 +247,28 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
   });
 
+  it('keeps the Loads from line inside a short fixed-height embed, and the icon in a tall one', async () => {
+    for (const [height, icon] of [
+      [152, false],
+      [100, false],
+      [400, true]
+    ] as const) {
+      const { page, site } = await open({ kind: 'embed', url: BOOKING, title: 'Our studio', size: 'fixed', height });
+      try {
+        const frame = (await site.locator('.so-embed__frame').boundingBox())!;
+        expect(Math.round(frame.height)).toBe(height);
+        const note = (await site.locator('.so-embed__note').boundingBox())!;
+        const label = (await site.locator('.so-embed__label').boundingBox())!;
+        // The frame's border is inside its box: everything must sit within it.
+        expect(label.y).toBeGreaterThanOrEqual(frame.y);
+        expect(note.y + note.height).toBeLessThanOrEqual(frame.y + frame.height - 1);
+        expect(await site.locator('.so-embed__icon').isVisible()).toBe(icon);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('frames embedded content sandboxed on a press, or at once when the placement says so', async () => {
     const pressed = await open({ kind: 'embed', url: BOOKING, title: 'Book a consultation' });
     try {
