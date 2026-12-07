@@ -486,7 +486,7 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses to remove a package an endpoint, a stylesheet or a script uses, naming each place (#4633)', async () => {
     const { c, dir, opening, read } = await opened();
     npm.answer = addZod;
-    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    expect((await changePackage(c, { add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     mkdirSync(join(dir, 'src/routes/api/orders'), { recursive: true });
     writeFileSync(
       join(dir, 'src/routes/api/orders/+server.ts'),
@@ -497,7 +497,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     pkg.scripts.schema = 'zod --emit';
     writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, '\t')}\n`);
     settings.trusted.set(dir, await configHashOf(dir));
-    const r = await c.changeProjectPackage({ remove: 'zod' }, opening);
+    const r = await changePackage(c, { remove: 'zod' }, opening);
     expect(r).toEqual({
       ok: false,
       message:
@@ -520,7 +520,7 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses a removal when a helper using the package is written while npm works it out (#4633)', async () => {
     const { c, dir, opening, read } = await opened();
     npm.answer = addZod;
-    expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
+    expect((await changePackage(c, { add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     npm.answer = (files) => {
       const p = JSON.parse(files['package.json']);
       delete p.dependencies;
@@ -528,7 +528,7 @@ describe('changing the project’s npm packages (#1480)', () => {
     };
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
-    const removing = c.changeProjectPackage({ remove: 'zod' }, opening);
+    const removing = changePackage(c, { remove: 'zod' }, opening);
     await until(() => npm.runs.length === 2);
     writeFileSync(join(dir, 'src/lib/schema.js'), `export const s = await import('zod');\n`);
     release();
