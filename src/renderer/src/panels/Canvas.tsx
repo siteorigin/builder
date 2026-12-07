@@ -144,10 +144,11 @@ import { PreviewStatus, stoppedAnnouncement, useSlowWait } from './PreviewStatus
 import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { outlinesFirstPage, showsKeptPage } from '../lib/first-page';
+import { outlinesFirstPage, showsKeptPage, startupProgress } from '../lib/first-page';
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
+import { PROGRESS_LEAST, StartupProgress } from './StartupProgress';
 import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
@@ -3551,7 +3552,7 @@ export function Canvas() {
   // something to say takes its card instead: the website tools being set up, a start running long, a stop, a page
   // that failed. Each opening has its first page once; later pages, restarts and retries show as they always have.
   // Not for a project followed from another computer, whose preview is the host's to start or pause.
-  const slowWait = useSlowWait(runtime);
+  const slowWait = useSlowWait(runtime, workspaceKey);
   const [firstPageOf, setFirstPageOf] = useState<string | null>(null);
   // Marked by this opening's own frame: a new opening starts with the frame not ready and no page problem (App's
   // openSnapshot), so nothing the project open before reported can mark it.
@@ -3634,7 +3635,10 @@ export function Canvas() {
   );
   // The outline as drawn: not while the picture stands in its place.
   const outlineDrawn = outlined && !keptShown;
-  // The status bar says the preview is starting while the picture stands in, which has no loading sign of its own.
+  // How far the wait has got, over the outline or the picture standing in for the page (#4403): the start's steps as
+  // its process reports them, then the page opening, its first screen under the picture included.
+  const progress = startupProgress(firstWait, runtime.state === 'starting' ? runtime.steps : undefined);
+  // The status bar says the preview is starting while the picture stands in, as its progress on the canvas does.
   useLayoutEffect(() => {
     if (getState().keptPageShown !== keptShown) setState({ keptPageShown: keptShown });
   }, [keptShown]);
@@ -4134,11 +4138,14 @@ export function Canvas() {
       chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel
         ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12
         : 0;
-    const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
+    // The first page's progress over the picture standing in for it keeps its least room (StartupProgress).
+    const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0) || (keptShown && progress ? PROGRESS_LEAST + 12 : 0);
     const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
     const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
+    // Not while the first page is on its way: its actions would be out of reach (the frame is inert under the outline).
     const stripStart =
       !staleFrame &&
+      !outlined &&
       !resizing &&
       !reorder &&
       !insertDrop &&
@@ -4553,7 +4560,24 @@ export function Canvas() {
           <PreviewStatus runtime={runtime} slow={slowWait} outlined={outlined} />
         </div>
       )}
-      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} />}
+      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} caption={false} />}
+      {progress && (
+        <StartupProgress
+          progress={progress}
+          viewport={viewport}
+          zoom={zoomSetting}
+          // The frame holding the picture's place is measured; its width label, for a width between the presets, keeps
+          // the strip's right-hand end when both fit (the chrome's labelMode).
+          at={
+            keptShown && scrollView
+              ? {
+                  left: Math.max(0, -scrollView.left),
+                  room: frameW - (customWidth && PROGRESS_LEAST + 12 + labelW.note <= frameW ? labelW.note + 12 : 0)
+                }
+              : null
+          }
+        />
+      )}
       {/* Said in the strip above the page (see frame-status below), and here for screen readers. The project's first
           page is part of its opening, which App announces. */}
       <p className="sr-only" role="status">

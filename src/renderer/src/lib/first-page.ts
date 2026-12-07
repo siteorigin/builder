@@ -1,5 +1,6 @@
 import type { RuntimeState } from '@shared/api';
 import { keptPageFits, keptPlaceFits, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
+import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, type PreviewStartMark } from '@shared/preview-start';
 
 /** What the canvas knows about a project's first page while it waits for it (Canvas). */
 export interface FirstPageWait {
@@ -50,4 +51,50 @@ export function showsKeptPage(
   place: string
 ): boolean {
   return !!kept && !!now && decoded && outlinesFirstPage(w) && keptPageFits(kept, now) && keptPlaceFits(kept, place);
+}
+
+/**
+ * Where the first page's wait has got to, as the canvas's progress shows it (#4403): setting up a new project's website
+ * tools, the preview starting before its process speaks for it, each step its process reports (PREVIEW_START_STEPS),
+ * then the page opening in the frame, which under the picture kept of it includes drawing its first screen (Canvas
+ * `holdForFirstScreen`). In the order a wait passes through them; a start that skips a step passes over its place.
+ */
+export const STARTUP_PHASES = ['setup', 'starting', ...PREVIEW_START_STEPS, 'opening'] as const;
+export type StartupPhase = (typeof STARTUP_PHASES)[number];
+
+/** The progress shown for a first page's wait: its phase, in a few words, and how far along it is (short of 1, which
+ *  is the page ready, when the progress has gone). */
+export interface StartupProgress {
+  phase: StartupPhase;
+  label: string;
+  done: number;
+}
+
+/** Each phase in a few words: a step as the start's card lists it (PREVIEW_START_LABELS), the rest as the status bar
+ *  says them. */
+const PHASE_LABELS: Record<StartupPhase, string> = {
+  setup: 'Setting up website tools',
+  starting: 'Starting preview',
+  ...PREVIEW_START_LABELS,
+  opening: 'Opening page'
+};
+
+/**
+ * The progress of the first page's wait, for exactly the wait the outline (or the picture standing in for it) is drawn
+ * for, and null for any other: the page ready, a wait with something to say (its card), a later page. `steps` are the
+ * start's own (RuntimeState `starting`): a start whose process has not reported one yet (started early, before the
+ * opening took it over) is the start as a whole, never a step it may not have reached.
+ */
+export function startupProgress(w: FirstPageWait, steps?: readonly PreviewStartMark[]): StartupProgress | null {
+  if (!outlinesFirstPage(w)) return null;
+  const last = w.runtime === 'starting' ? steps?.at(-1)?.step : undefined;
+  const phase: StartupPhase =
+    w.runtime === 'preparing'
+      ? 'setup'
+      : w.runtime === 'ready'
+        ? 'opening'
+        : last && PREVIEW_START_STEPS.includes(last)
+          ? last
+          : 'starting';
+  return { phase, label: PHASE_LABELS[phase], done: (STARTUP_PHASES.indexOf(phase) + 1) / (STARTUP_PHASES.length + 1) };
 }

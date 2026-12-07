@@ -39,10 +39,11 @@ function useLoadingSign(): { shown: boolean; began: number } {
  * own size, and lifts off the page by a short fade once the page has arrived (`leaving`).
  *
  * Its one sign of progress, once the wait is noticeable, is a soft sheen sweeping across the page's shapes. With
- * motion reduced the sheen stays still and the strip above the page says the preview is loading instead. Decorative:
- * the opening is announced once, by App.
+ * motion reduced the sheen stays still and the strip above the page says the preview is loading instead; on the
+ * editor's canvas the strip is left to the start's own progress (StartupProgress, `caption` off). Decorative: the
+ * opening is announced once, by App.
  */
-export function CanvasSkeleton({ leaving = false }: { leaving?: boolean }) {
+export function CanvasSkeleton({ leaving = false, caption = true }: { leaving?: boolean; caption?: boolean }) {
   const sign = useLoadingSign();
   // A sign showing as the page arrives fades with the outline; one not showing yet never appears during the fade.
   const signedBefore = useRef(false);
@@ -63,7 +64,8 @@ export function CanvasSkeleton({ leaving = false }: { leaving?: boolean }) {
   };
   return (
     <div className={`canvas-skeleton${leaving ? ' leaving' : ''}`} style={page} aria-hidden="true" data-testid="canvas-skeleton">
-      {live && <p className="sk-caption">Loading preview…</p>}
+      {/* Not on the editor's canvas, whose progress (StartupProgress) says where the wait has got to in its place. */}
+      {live && caption && <p className="sk-caption">Loading preview…</p>}
       <div className={`sk-page${live ? ' live' : ''}`} data-layout={viewport < NARROW_PAGE ? 'narrow' : 'wide'}>
         <div className="sk-sheet">
           <div className="sk-nav">
