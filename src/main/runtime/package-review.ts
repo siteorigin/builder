@@ -114,8 +114,10 @@ export function cleanLogLine(line: string): string {
       .replace(ESCAPES, '')
       // A scheme's address: everything after `?` or `#` up to the next space or quote goes, and so does `user:pass@`.
       .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s"<>`]*)/gi, (match: string, scheme: string, rest: string, at0: number, whole: string) => {
-        // Another address run into this one (`'https://a/x','https://b/y'`) is cleaned as its own.
-        const next = /[a-z][a-z0-9+.-]*:\/\//i.exec(rest);
+        // Another address run into this one's path (`'https://a/x','https://b/y'`) is cleaned as its own. One in a
+        // query or fragment goes with it.
+        const query = rest.search(/[?#]/);
+        const next = /[a-z][a-z0-9+.-]*:\/\//i.exec(query === -1 ? rest : rest.slice(0, query));
         if (next) return cleanLogLine(`${scheme}${rest.slice(0, next.index)}`) + cleanLogLine(rest.slice(next.index));
         // Cut short where npm clipped the line: what is left may be a user name and password with no `@` to tell it by.
         if (at0 + match.length === whole.length && whole.endsWith('…')) return `${scheme}…`;
@@ -168,13 +170,12 @@ export class PackageLog {
 }
 
 /**
- * The conditions a package's `exports` are read under, for each place the website's build resolves an import (Vite,
- * for the browser and for the server).
+ * The conditions a package's `exports` are read under, for each way the website's build resolves an import (Vite, for
+ * the browser and the server, in the preview and in the production build).
  */
-const ENVIRONMENTS: ReadonlyArray<ReadonlySet<string>> = [
-  new Set(['svelte', 'browser', 'import', 'module', 'development', 'production', 'default']),
-  new Set(['svelte', 'node', 'import', 'module', 'development', 'production', 'default'])
-];
+const ENVIRONMENTS: ReadonlyArray<ReadonlySet<string>> = ['browser', 'node'].flatMap((place) =>
+  ['development', 'production'].map((mode) => new Set(['svelte', place, mode, 'import', 'module', 'default']))
+);
 
 /**
  * The file an `exports` target names under `conditions`, as Node.js reads it: the first condition in the target's own
@@ -199,24 +200,28 @@ function exportTarget(target: unknown, conditions: ReadonlySet<string>): string 
   return undefined;
 }
 
-/** The file a target names for the browser or the server, whichever finds one; null when each that applies withholds it. */
-function anyTarget(target: unknown): string | null | undefined {
-  let found: string | null | undefined;
+/** The files a target names, one for each environment that finds one; null when one withholds it and none finds a file. */
+function targets(target: unknown): string[] | null | undefined {
+  const files = new Set<string>();
+  let withheld = false;
   for (const conditions of ENVIRONMENTS) {
     const r = exportTarget(target, conditions);
-    if (typeof r === 'string') return r;
-    if (r === null) found = null;
+    if (typeof r === 'string') files.add(r);
+    else if (r === null) withheld = true;
   }
-  return found;
+  return files.size ? [...files] : withheld ? null : undefined;
 }
 
-/** What a package's `exports` give for `key` (`.` or `./sub`), patterns with `*` included; undefined when they don't export it. */
-export function exported(exports: unknown, key: string): string | null | undefined {
+/**
+ * The files a package's `exports` give for `key` (`.` or `./sub`) in any of the build's environments, patterns with `*`
+ * included; null when withheld, undefined when they don't export it.
+ */
+export function exportedFiles(exports: unknown, key: string): string[] | null | undefined {
   const map =
     exports && typeof exports === 'object' && !Array.isArray(exports) && Object.keys(exports).some((k) => k.startsWith('.'))
       ? (exports as Record<string, unknown>)
       : { '.': exports };
-  if (Object.hasOwn(map, key)) return anyTarget(map[key]);
+  if (Object.hasOwn(map, key)) return targets(map[key]);
   // The pattern with the longest part before its `*` wins, as Node.js reads them.
   let best: { prefix: string; target: unknown; star: string } | null = null;
   for (const [k, target] of Object.entries(map)) {
@@ -227,8 +232,14 @@ export function exported(exports: unknown, key: string): string | null | undefin
     if (!best || prefix.length > best.prefix.length) best = { prefix, target, star: key.slice(prefix.length, key.length - suffix.length) };
   }
   if (!best) return undefined;
-  const t = anyTarget(best.target);
-  return typeof t === 'string' ? t.replaceAll('*', best.star) : t;
+  const t = targets(best.target);
+  return Array.isArray(t) ? t.map((f) => f.replaceAll('*', best.star)) : t;
+}
+
+/** The first file `exportedFiles` gives for `key`, null when withheld, undefined when not exported. */
+export function exported(exports: unknown, key: string): string | null | undefined {
+  const files = exportedFiles(exports, key);
+  return Array.isArray(files) ? files[0] : files;
 }
 
 const exists = (path: string) =>
@@ -256,8 +267,11 @@ export async function importResolves(modules: string, spec: string): Promise<boo
   }
   const sub = spec.slice(name.length);
   if (manifest && manifest.exports !== undefined && manifest.exports !== null) {
-    const target = exported(manifest.exports, `.${sub}`);
-    return typeof target === 'string' && (await exists(join(dir, target)));
+    // Found where any of the build's environments finds a file.
+    const files = exportedFiles(manifest.exports, `.${sub}`);
+    if (!Array.isArray(files)) return false;
+    for (const file of files) if (await exists(join(dir, file))) return true;
+    return false;
   }
   // The package's own entry is taken as its build finds it (main, or index.js); a path in it must be there.
   if (!sub) return true;

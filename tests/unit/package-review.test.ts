@@ -6,6 +6,7 @@ import {
   checkPackageImports,
   cleanLogLine,
   exported,
+  exportedFiles,
   importResolves,
   PACKAGE_LOG_LIMIT,
   PackageLog,
@@ -112,7 +113,12 @@ describe('cleanLogLine', () => {
     expect(cleanLogLine("tried 'https://a.example/x','https://u:pw@b.example/y?t=1'")).toBe(
       "tried 'https://a.example/x','https://…@b.example/y?…"
     );
+    expect(cleanLogLine("tried 'https://a.example/x','http://u:pw@b.example/y'")).toBe(
+      "tried 'https://a.example/x','http://…@b.example/y'"
+    );
     expect(cleanLogLine('git+ssh://git:token@host.example/repo')).toBe('git+ssh://…@host.example/repo');
+    // An address inside another's query goes with the query.
+    expect(cleanLogLine('GET https://r.example/cb?next=demo://example/secret done')).toBe('GET https://r.example/cb?… done');
   });
 
   it('takes out what follows an apostrophe inside an address', () => {
@@ -176,6 +182,10 @@ describe('exported', () => {
     expect(exported({ '.': { import: null, default: './fallback.js' } }, '.')).toBeNull();
     // Found for the server alone is found.
     expect(exported({ '.': { browser: null, node: './server.js' } }, '.')).toBe('./server.js');
+    // Found in the preview alone is found, and each environment's file is given.
+    expect(exported({ '.': { production: null, development: './dev.js' } }, '.')).toBe('./dev.js');
+    expect(exportedFiles({ '.': { browser: './client.js', node: './server.js' } }, '.')).toEqual(['./client.js', './server.js']);
+    expect(exportedFiles({ '.': { browser: null, default: './x.js' } }, '.')).toEqual(['./x.js']);
     // The longest pattern wins wherever it is written.
     expect(exported({ './a/b/*': './specific/*.js', './a/*': './general/*.js' }, './a/b/x')).toBe('./specific/x.js');
     expect(exported({ import: './a.mjs' }, '.')).toBe('./a.mjs');
@@ -203,6 +213,8 @@ describe('checking imports against the packages set up', () => {
       '@scope/plain/package.json': JSON.stringify({ main: 'main.js' }),
       '@scope/plain/main.js': '',
       'gone/package.json': JSON.stringify({ exports: { '.': './missing.js' } }),
+      'split/package.json': JSON.stringify({ exports: { '.': { browser: './missing.js', node: './server.js' } } }),
+      'split/server.js': '',
       '@scope/plain/dist/style.css': ''
     });
     expect(await importResolves(m, 'zod')).toBe(true);
@@ -214,6 +226,8 @@ describe('checking imports against the packages set up', () => {
     expect(await importResolves(m, 'absent')).toBe(false);
     // Exported, but the file it names isn't there.
     expect(await importResolves(m, 'gone')).toBe(false);
+    // The browser's file is missing, the server's is there: the import still finds a file.
+    expect(await importResolves(m, 'split')).toBe(true);
   });
 
   it('names each import of a changed package that finds nothing, and checks no other package', async () => {
