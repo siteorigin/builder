@@ -154,7 +154,9 @@ export function transcriptMarkdown(
     // it; the closing fence's own room is made by taking the cut back until the whole fits.
     const sep = out ? '\n\n' : '';
     let left = room - bytesOf(out) - bytesOf(sep);
-    while (left > 256) {
+    // Only when enough is left to be worth keeping; a long closing fence then takes its room from the cut.
+    if (left <= 256) break;
+    while (left > 0) {
       const words = atWord(prefixWithin(s, left));
       const cut = closeFences(words);
       const over = bytesOf(out + sep + cut) - room;

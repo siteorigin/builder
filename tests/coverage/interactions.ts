@@ -4808,6 +4808,39 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Clear history… is never chosen by an e2e script', owner: 'assistant' }]
   },
   {
+    id: 'assistant.transcript',
+    area: 'assistant',
+    intent: 'Find words in a long AI conversation, and copy the whole conversation to paste elsewhere',
+    start: 'An AI conversation with several turns, some with folded steps or an undone report',
+    routes: ['chat:Find in this conversation', 'chat:Conversations', 'item:Chat:Copy chat as Markdown'],
+    outcome:
+      'Cmd/Ctrl+F in the AI column opens a find bar that counts the matches, steps between them with Enter and Shift+Enter, opens folded turns holding one, brings it into view, and closes on Escape; the copy is the requests and replies in order as Markdown, attachments by name, steps left out, cut short with a notice past its cap',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'opens with Cmd+F from the composer, counts the matches, steps between them, and closes with Escape'
+      },
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'opens the steps of a turn that hold a match, and folds them again once Find closes'
+      },
+      {
+        test: 'tests/unit/chat-transcript-find-browser.test.ts',
+        kind: 'unit',
+        step: 'copies the conversation as Markdown from the header menu'
+      },
+      {
+        test: 'tests/unit/chat-transcript-markdown.test.ts',
+        kind: 'unit',
+        step: 'stops within the cap with a notice, keeping whole sections and never half a character'
+      }
+    ],
+    gaps: [{ missing: 'No e2e script finds in a conversation or copies it in the built app', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.failure',
     area: 'assistant',
     intent: 'Try again when the AI provider failed',
