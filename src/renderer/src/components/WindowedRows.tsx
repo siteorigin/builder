@@ -258,7 +258,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
       const key = (child as HTMLElement).dataset.row;
       const p = key && key !== a.key ? was.get(key) : undefined;
       const q = p ? at.get(key!) : undefined;
-      if (!p || !q || p.group !== from.group || (p.index < from.index) === (q.index < to.index)) continue;
+      if (!p || !q || p.group !== from.group || p.index < from.index === q.index < to.index) continue;
       const r = child.getBoundingClientRect();
       if (r.height && r.bottom > top && r.top < bottom) return true;
     }
