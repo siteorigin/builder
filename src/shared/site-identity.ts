@@ -761,7 +761,9 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     v === undefined ? {} : ({ [k]: v } as Partial<Publisher>);
   // Each part on its own: one a hand edit damaged is left out without the rest.
   const parts = local
-    ? Object.fromEntries(ADDRESS_PARTS.flatMap((k) => (usable<string>(k, stored, isImage) ? [[k, usable<string>(k, stored, isImage)!]] : [])))
+    ? Object.fromEntries(
+        ADDRESS_PARTS.flatMap((k) => (usable<string>(k, stored, isImage) ? [[k, usable<string>(k, stored, isImage)!]] : []))
+      )
     : {};
   return {
     kind: kind ?? 'Organization',

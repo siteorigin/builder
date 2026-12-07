@@ -255,7 +255,13 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
   it('takes a local business’s address in parts for search engines, each saved on its own beside the line the site shows (#4107)', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
     await landed('site-identity-kind');
-    const PARTS = ['site-identity-street', 'site-identity-locality', 'site-identity-region', 'site-identity-postal-code', 'site-identity-country'];
+    const PARTS = [
+      'site-identity-street',
+      'site-identity-locality',
+      'site-identity-region',
+      'site-identity-postal-code',
+      'site-identity-country'
+    ];
     // An organization gives none.
     expect(await page.locator(PARTS.map((id) => `#${id}`).join(', ')).count()).toBe(0);
     await page.evaluate(
@@ -263,9 +269,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     );
     await expect.poll(() => page.locator('#site-identity-street').count()).toBe(1);
     expect(
-      await page.evaluate(
-        `${JSON.stringify(PARTS)}.map((id) => document.querySelector('label[for="' + id + '"]')?.textContent)`
-      )
+      await page.evaluate(`${JSON.stringify(PARTS)}.map((id) => document.querySelector('label[for="' + id + '"]')?.textContent)`)
     ).toEqual(['Street address', 'City or locality', 'Region', 'Postal code', 'Country']);
     await page.locator('#site-identity-street').fill('142 Oak Street');
     await page.locator('#site-identity-street').press('Tab');

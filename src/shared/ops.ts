@@ -2143,8 +2143,18 @@ export const OPERATION_SCHEMAS = {
           .describe(
             'Local business only: the street part of its postal address, for search engines only (with addressLocality, addressRegion, postalCode and addressCountry). The site still shows address.'
           ),
-        addressLocality: z.string().max(IDENTITY_LIMITS.addressLocality).nullable().optional().describe('Local business only: the city or town.'),
-        addressRegion: z.string().max(IDENTITY_LIMITS.addressRegion).nullable().optional().describe('Local business only: the state or province.'),
+        addressLocality: z
+          .string()
+          .max(IDENTITY_LIMITS.addressLocality)
+          .nullable()
+          .optional()
+          .describe('Local business only: the city or town.'),
+        addressRegion: z
+          .string()
+          .max(IDENTITY_LIMITS.addressRegion)
+          .nullable()
+          .optional()
+          .describe('Local business only: the state or province.'),
         postalCode: z.string().max(IDENTITY_LIMITS.postalCode).nullable().optional().describe('Local business only.'),
         addressCountry: z
           .string()

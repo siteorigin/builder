@@ -554,13 +554,18 @@ describe('the publisher in the connected graph', () => {
     const handEdited = copy(s);
     handEdited.site.identity = { kind: 'Organization', address: '142 Oak Street', streetAddress: '142 Oak Street' } as never;
     expect(homeGraph(handEdited)['@graph'][0].address).toBe('142 Oak Street');
-    handEdited.site.identity = { kind: 'LocalBusiness', streetAddress: 42, addressLocality: 'Portland', postalCode: '9'.repeat(30) } as never;
+    handEdited.site.identity = {
+      kind: 'LocalBusiness',
+      streetAddress: 42,
+      addressLocality: 'Portland',
+      postalCode: '9'.repeat(30)
+    } as never;
     expect(homeGraph(handEdited)['@graph'][0].address).toEqual({ '@type': 'PostalAddress', addressLocality: 'Portland' });
 
     // The AI sets them through update_site_seo, as Site details does.
-    expect(
-      SITE_SEO_ARGS.safeParse({ identity: { streetAddress: '142 Oak Street', addressCountry: 'US', postalCode: '' } }).success
-    ).toBe(true);
+    expect(SITE_SEO_ARGS.safeParse({ identity: { streetAddress: '142 Oak Street', addressCountry: 'US', postalCode: '' } }).success).toBe(
+      true
+    );
     expect(SITE_SEO_ARGS.safeParse({ identity: { postalCode: '9'.repeat(21) } }).success).toBe(false);
   });
 
