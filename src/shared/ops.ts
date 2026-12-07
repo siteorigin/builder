@@ -3001,7 +3001,8 @@ export const OPERATION_SCHEMAS = {
   }),
   // Editor only: the file an existing library image or document has, after the author located or chose it. Its uses
   // and descriptions stay, as does a name the author chose (one still the old file's own follows the new file); the
-  // file details are replaced as a whole.
+  // file details are replaced as a whole. An image's crop and turn (#1932) carried over to its new file (#4640) comes
+  // as `edit`, with the new file as its source: the file details are then the edited picture, its copies to be made.
   'asset.relink': z.object({
     type: z.literal('asset.relink'),
     assetId: z.string(),
@@ -3013,7 +3014,18 @@ export const OPERATION_SCHEMAS = {
     height: z.number().optional(),
     variants: ASSET_VARIANTS.optional(),
     originalName: z.string().max(255).optional(),
-    duration: AUDIO_DURATION.optional()
+    duration: AUDIO_DURATION.optional(),
+    edit: IMAGE_EDIT.extend({
+      source: z.object({
+        file: ASSET_FILE,
+        mime: RELINK_MIME,
+        bytes: z.number().int().nonnegative(),
+        hash: z.string().regex(/^[a-f0-9]{64}$/),
+        width: z.number().int().positive(),
+        height: z.number().int().positive()
+      })
+    }).optional(),
+    copiesPending: z.literal(true).optional()
   }),
   // Editor only: a library image cropped and turned in Assets (#1932), or with `edit` null shown as it was before.
   // The file details are the picture now shown, already written, whose copies are made once it lands (copiesPending);

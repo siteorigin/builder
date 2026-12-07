@@ -35,12 +35,15 @@ import {
   restoreEditSource,
   reviewAudioFile,
   reviewImportFile,
+  MovingPicture,
   storeImageEdit,
   storeImageConversion,
-  storeLibraryWebCopy
+  storeLibraryWebCopy,
+  type StoredFile,
+  type WriteFence
 } from '../project/assets';
-import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
-import { CONVERT_LABELS, isConvertMime, type ConvertMime } from '@shared/picture-formats';
+import { editSourceOf, fitEdit, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
+import { CONVERT_LABELS, isConvertMime, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { heicDecoder, type PhotoDecoder } from '../project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../project/asset-files';
@@ -55,6 +58,13 @@ import type { LibraryImport } from './support';
 
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
 class AssetChanged extends Error {}
+
+/**
+ * A library record is still as it was: its file and hash, and for an image its crop and turn and the source they are
+ * made of (#4640): two crops of one picture can make the very same file.
+ */
+const asItWas = (now: AssetRecord, was: AssetRecord) =>
+  now.file === was.file && now.hash === was.hash && sameEdit(now.edit, was.edit) && now.edit?.source.hash === was.edit?.source.hash;
 
 const sameFontSource = (a: FontSource | undefined, b: FontSource) =>
   !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
@@ -980,10 +990,11 @@ export class AssetCoordinator {
   }
 
   /**
-   * Find the file of a library image whose original is missing. The same picture is put back where the library
-   * expects it, with its smaller copies, and the project itself does not change. A different picture becomes the
-   * image's file (one step that can be undone), so every use, with its alt text, shows it. A font takes only its very
-   * file, put back the same way (#1425). `path` skips the dialog.
+   * Find the file of a library image whose original is missing, or give a present one a new file (Replace file, #4640).
+   * The same picture is put back where the library expects it, with its smaller copies, and the project itself does
+   * not change. A different picture becomes the image's file (one step that can be undone), so every use, with its alt
+   * text, shows it. A crop and turn (#1932) carries over to it when it fits, and is cleared with a notice when it
+   * doesn't. A font takes only its very file, put back the same way (#1425). `path` skips the dialog.
    */
   async locateAsset(
     assetId: string,
@@ -1000,10 +1011,19 @@ export class AssetCoordinator {
     const what = before?.kind === 'video' ? 'video' : audio ? 'recording' : document ? 'document' : font ? 'font' : 'image';
     const gone = { ok: false, message: `That ${what} is no longer in the library.` };
     if (before?.kind !== 'image' && !document && !font) return gone;
+    // An image whose file is there gets a new one (Replace file); one whose file has gone is located.
+    const replacing =
+      before.kind === 'image' &&
+      (await Promise.resolve()
+        .then(() => fs.lstat(safeJoin(s.dir, before.file)))
+        .then(
+          (st) => st.isFile(),
+          () => false
+        ));
     let file = path;
     if (!file) {
       const r = await dialog.showOpenDialog(this.context.getWindow()!, {
-        title: document ? `Choose a file for ${before.name || `the ${what}`}` : `Locate ${before.name || `the ${what}`}`,
+        title: document || replacing ? `Choose a file for ${before.name || `the ${what}`}` : `Locate ${before.name || `the ${what}`}`,
         buttonLabel: 'Use this file',
         properties: ['openFile'],
         filters: [
@@ -1034,11 +1054,17 @@ export class AssetCoordinator {
         const record = s.state.assets.assets[assetId];
         if (record?.kind !== before.kind) return gone;
         const name = record.name.trim() || `The ${what}`;
-        if (record.file !== before.file || record.hash !== before.hash)
+        if (!asItWas(record, before))
           return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
         try {
           const at = { revision: -1 };
-          const found = await locateAssetFile(s.dir, record, file, this.assetFence(s, record, at), Object.values(s.state.assets.assets));
+          const found = await locateAssetFile(
+            s.dir,
+            record,
+            file,
+            this.assetFence(s, record, at, true),
+            Object.values(s.state.assets.assets)
+          );
           if (found.same) {
             await this.peers.external.checkAssetFiles(s);
             // An image waiting for copies its missing file kept from being made has them made now.
@@ -1053,24 +1079,38 @@ export class AssetCoordinator {
                 ok: false,
                 message: `${name} is back, but ${missingParts({ original: false, variants: found.failed })} could not be made again. Make the copies again in Assets.`
               };
-            return { ok: true, message: `${name} is back in the project folder.` };
+            // A present image given its own picture again (Replace file) had nothing to put back.
+            return {
+              ok: true,
+              message: found.written.length ? `${name} is back in the project folder.` : `${name} already has that file.`
+            };
           }
+          const carried = await this.carryEdit(s, record, found.stored, this.assetFence(s, record, at, true));
+          if (carried.unchanged) {
+            await this.peers.external.checkAssetFiles(s);
+            // Copies its file's absence kept from being made are made now that it is back.
+            this.copiesFailed.delete(`${record.id}:${record.hash}`);
+            this.copyPending(s);
+            return { ok: true, message: `${name} already shows that picture.` };
+          }
+          const op = carried.op;
           // Only on top of the project as it was when the files were written: a relink that landed meanwhile wins.
           const relink = (expectedRevision: number) =>
             s.apply(
-              { operations: [{ type: 'asset.relink', assetId, ...found.stored }], expectedRevision },
-              { label: document ? `Replace the file of ${name}` : `Relink ${name}`, source: 'user' }
+              { operations: [op], expectedRevision },
+              { label: document || replacing ? `Replace the file of ${name}` : `Relink ${name}`, source: 'user' }
             );
           let r = await relink(at.revision);
           // An unrelated change that landed meanwhile is no reason to fail, as long as the image itself is as it was.
           const still = s.state.assets.assets[assetId];
-          if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
+          if (r.error?.code === 'STALE_REVISION' && still && asItWas(still, record)) r = await relink(s.revision);
           if (r.error?.code === 'STALE_REVISION')
             return {
               ok: false,
               message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.`
             };
           if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
+          if (op.copiesPending) this.copyPending(s);
           // What the record is called now: a name that came from the old file follows the new one (#2261).
           const named = s.state.assets.assets[assetId]?.name.trim() || name;
           if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
@@ -1081,7 +1121,7 @@ export class AssetCoordinator {
           // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
           // offers the check when it reopens (#1864); the editor's own save of it follows (renderer store keepAltReview).
           if (altReview.length && r.entryId && this.context.session === s) {
-            const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: found.stored.hash };
+            const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: op.hash };
             this.peers.lifecycle.locatedChecks.set(check.entryId, check);
             // Those the editor hasn't named yet, this one among them, are added back by saveLocalState.
             const was = Array.isArray(this.peers.lifecycle.localState.altReviews)
@@ -1100,11 +1140,11 @@ export class AssetCoordinator {
           }
           return {
             ok: true,
-            message: `${basename(file)} now shows wherever ${named} is used.`,
+            message: `${basename(file)} now shows wherever ${named} is used${carried.note}`,
             entryId: r.entryId,
             revision: r.revision,
             altReview,
-            hash: found.stored.hash
+            hash: op.hash
           };
         } catch (e) {
           if (e instanceof AssetChanged)
@@ -1113,6 +1153,64 @@ export class AssetCoordinator {
         }
       })
     );
+  }
+
+  /**
+   * The relink that gives `record` the new file `stored` (#4640). An image's crop and turn carries over when it fits the
+   * new picture (fitEdit): the edited picture is made of the new file and written now, and the relink names it, with
+   * the new file as the edit's source, so the change is still one step. One that no longer fits, or a new file that
+   * can't be cropped, is cleared, and `note` says so. `unchanged`: the new file is the edit's own source, and the
+   * picture it makes is the one shown already (its file written again if it had gone).
+   */
+  private async carryEdit(
+    s: ProjectSession,
+    record: AssetRecord,
+    stored: StoredFile,
+    fence: WriteFence
+  ): Promise<{ op: Extract<EditOperation, { type: 'asset.relink' }>; note: string; unchanged?: boolean }> {
+    const plain = { type: 'asset.relink' as const, assetId: record.id, ...stored };
+    const edit = record.kind === 'image' ? record.edit : undefined;
+    if (!edit) return { op: plain, note: '.' };
+    const cleared = (why: string) => ({ op: plain, note: `. Its crop and rotation were cleared: ${why}.` });
+    if (!isCopyMime(stored.mime) || !stored.width || !stored.height)
+      return cleared('only a JPEG, PNG, WebP or AVIF picture can be cropped or turned');
+    const source = {
+      file: stored.file,
+      mime: stored.mime,
+      bytes: stored.bytes,
+      hash: stored.hash,
+      width: stored.width,
+      height: stored.height
+    };
+    const fitted = fitEdit(edit, edit.source, source);
+    if (!fitted) return cleared(`they don’t fit the new picture, which is ${source.width} × ${source.height}`);
+    // The new picture cropped to the whole of itself: shown as it is.
+    if (!fitted.edit) return { op: plain, note: '.' };
+    let made;
+    try {
+      made = await storeImageEdit(s.dir, { ...record, ...source, variants: undefined, edit: undefined }, fitted.edit, fence);
+    } catch (e) {
+      // A new picture that moves is still a picture the library takes: it shows as it is.
+      if (e instanceof MovingPicture) return cleared('the new picture moves, and only a still picture can be cropped or turned');
+      throw e;
+    }
+    const op = {
+      type: 'asset.relink' as const,
+      assetId: record.id,
+      file: made.file,
+      mime: made.mime,
+      bytes: made.bytes,
+      hash: made.hash,
+      width: made.width,
+      height: made.height,
+      ...(stored.originalName ? { originalName: stored.originalName } : {}),
+      edit: { ...fitted.edit, source },
+      ...(made.copiesPending ? { copiesPending: true as const } : {})
+    };
+    if (made.hash === record.hash && made.file === record.file && source.hash === edit.source.hash && sameEdit(fitted.edit, edit))
+      return { op, note: '.', unchanged: true };
+    const how = fitted.edit.crop && fitted.edit.rotate ? 'cropped and rotated' : fitted.edit.crop ? 'cropped' : 'rotated';
+    return { op, note: `, ${how} as before.` };
   }
 
   /**
@@ -1131,10 +1229,11 @@ export class AssetCoordinator {
    * Writes for one library image happen only while the project is still this one, open and owned by this app, and
    * the image still has the file they were made for; the slow part (decoding, resizing) is done before.
    */
-  private assetFence(s: ProjectSession, record: AssetRecord, at?: { revision: number }) {
+  private assetFence(s: ProjectSession, record: AssetRecord, at?: { revision: number }, whole = false) {
     return this.writeFence(s, () => {
       const now = s.state.assets.assets[record.id];
-      if (now?.file !== record.file || now.hash !== record.hash) throw new AssetChanged();
+      // Copies are made of the picture shown, whatever it was made of; a new file (`whole`) carries its crop over too.
+      if (!now || now.file !== record.file || now.hash !== record.hash || (whole && !asItWas(now, record))) throw new AssetChanged();
       // What the record change that follows the writes expects to build on: anything landing between is a conflict.
       if (at) at.revision = s.revision;
     });

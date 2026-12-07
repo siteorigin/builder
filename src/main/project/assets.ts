@@ -1917,6 +1917,9 @@ export type StoredEdit = Pick<AssetEditSource, 'file' | 'mime' | 'bytes' | 'hash
  * made again once it shows. Returns what the image's record should now say, for asset.edit. Rejects, saying why, when
  * the source is missing or another picture, the edit can't be made of it, or the project could not be written.
  */
+/** A picture that moves, which no crop or turn can be made of (#1932): the edit is refused whatever it is. */
+export class MovingPicture extends Error {}
+
 export async function storeImageEdit(
   projectDir: string,
   record: AssetRecord,
@@ -1981,7 +1984,7 @@ export async function storeImageEdit(
     if (made.unreadable) throw new Error(`${name} could not be cropped or turned because ${unusableReason('damaged', source.mime)}`);
     // A moving picture is refused whatever the crop: trying again would not help.
     if (made.error && /still JPEG/.test(made.error))
-      throw new Error(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
+      throw new MovingPicture(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
     throw new Error(
       `${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`
     );

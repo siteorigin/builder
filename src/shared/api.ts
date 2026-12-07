@@ -2138,6 +2138,12 @@ export interface ImportReviewRow {
   reason?: string;
 }
 
+/**
+ * The most files one drop onto Assets brings in (#4640). A larger drop, such as a folder's contents dropped by accident,
+ * is refused before any of its files is read, so it never holds up the import queue in main.
+ */
+export const MAX_DROPPED_FILES = 100;
+
 export interface ImportReview {
   /** Every file chosen, in order; rows say what each one would be. */
   paths: string[];

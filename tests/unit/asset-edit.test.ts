@@ -761,3 +761,180 @@ describe('cropping and turning in Assets', () => {
     expect(s.state.assets.assets[HERO]).toEqual(hero);
   }, 60_000);
 });
+
+describe('a crop and turn carried over to a new file (#4640)', () => {
+  const edited = () => {
+    const s = createStarterState('blank', 'Edits', false);
+    s.assets.assets.a_photo = image();
+    return applyOperations(s, [editOp()]).state;
+  };
+  const source = { file: 'static/assets/new-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 900, hash: '4'.repeat(64), width: 300, height: 400 };
+  const carried = (over: Partial<Extract<EditOperation, { type: 'asset.relink' }>> = {}): EditOperation => ({
+    type: 'asset.relink',
+    assetId: 'a_photo',
+    file: 'static/assets/new-5e5e5e5e.jpg',
+    mime: 'image/jpeg',
+    bytes: 500,
+    hash: '5'.repeat(64),
+    width: 200,
+    height: 100,
+    edit: { rotate: 90, crop: { x: 10, y: 20, width: 200, height: 100 }, source },
+    copiesPending: true,
+    ...over
+  });
+
+  it('shows the picture the edit makes of the new file, keeping that file as its source', () => {
+    expect(validateOperation(carried()).ok).toBe(true);
+    const a = applyOperations(edited(), [carried()]).state.assets.assets.a_photo;
+    expect(a).toMatchObject({ id: 'a_photo', file: 'static/assets/new-5e5e5e5e.jpg', width: 200, height: 100, copiesPending: true });
+    expect(a.variants).toBeUndefined();
+    expect(a.edit).toEqual({ rotate: 90, crop: { x: 10, y: 20, width: 200, height: 100 }, source });
+  });
+
+  it('refuses an edit the new file can’t make, a picture of the wrong size or format, copies, or another kind of asset', () => {
+    const refused = (op: EditOperation) => expect(() => applyOperations(edited(), [op])).toThrow();
+    refused(carried({ edit: { rotate: 0, crop: { x: 200, y: 0, width: 200, height: 100 }, source } }));
+    refused(carried({ width: 199 }));
+    refused(carried({ file: 'static/assets/new-5e5e5e5e.png', mime: 'image/png' }));
+    refused(carried({ variants: [{ width: 100, file: 'static/assets/new-5e5e5e5e-100w.jpg' }] }));
+    refused(carried({ edit: { rotate: 90, crop: { x: 0, y: 0, width: 400, height: 300 }, source } }));
+    refused(carried({ edit: { rotate: 0, source: { ...source, file: 'static/assets/new-0a0b0c0d.svg', mime: 'image/svg+xml' } } }));
+    const withDoc = edited();
+    withDoc.assets.assets.a_doc = {
+      ...image({ id: 'a_doc' }),
+      kind: 'document',
+      file: 'static/assets/menu-1a2b3c4d.pdf',
+      mime: 'application/pdf'
+    };
+    expect(() =>
+      applyOperations(withDoc, [
+        {
+          type: 'asset.relink',
+          assetId: 'a_doc',
+          file: 'static/assets/m-1a2b3c4d.pdf',
+          mime: 'application/pdf',
+          bytes: 1,
+          hash: '6'.repeat(64),
+          copiesPending: true
+        }
+      ])
+    ).toThrow();
+  });
+});
+
+describe('Replace file for an image in Assets (#4640)', () => {
+  const crop = { rotate: 90 as const, crop: { x: 100, y: 50, width: 800, height: 450 } };
+  /** A plain JPEG of `width` × `height`. */
+  const picture = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: { r: 30, g: 120, b: 200 } } })
+      .jpeg()
+      .toBuffer();
+
+  it('gives a present image a new picture in one step, its uses and alt text kept, the alt text to check', async () => {
+    const { c, dir } = await openProject();
+    const s = c.session!;
+    const hero = s.state.assets.assets[HERO];
+    const uses = c.snapshot()!.assetUsage[HERO];
+    const file = sourceFile('studio.jpg', await picture(800, 600));
+    const r = await c.locateAsset(HERO, file);
+    expect(r).toMatchObject({ ok: true, message: 'studio.jpg now shows wherever Hero interior is used.', entryId: expect.any(String) });
+    expect(r.altReview!.length).toBeGreaterThan(0);
+    expect(c.snapshot()!.history.entries.find((e) => e.id === r.entryId)).toMatchObject({ label: 'Replace the file of Hero interior' });
+    const now = s.state.assets.assets[HERO];
+    expect(now).toMatchObject({ id: HERO, mime: 'image/jpeg', width: 800, height: 600, hash: r.hash, originalName: 'studio.jpg' });
+    expect(sha(readFileSync(join(dir, now.file)))).toBe(now.hash);
+    // Its responsive copies are the new picture's, made before it lands.
+    expect(now.variants?.length).toBeGreaterThan(0);
+    expect(now.variants!.every((v) => !(hero.variants ?? []).some((h) => h.file === v.file))).toBe(true);
+    for (const v of now.variants!) expect((await sharp(join(dir, v.file)).metadata()).width).toBe(v.width);
+    expect(c.snapshot()!.assetUsage[HERO]).toBe(uses);
+    // One undo puts the old picture back.
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.assets.assets[HERO]).toMatchObject({ file: hero.file, hash: hero.hash });
+    // The same picture again changes nothing.
+    const same = sourceFile('hero.webp', readFileSync(join(dir, hero.file)));
+    const revision = s.revision;
+    expect(await c.locateAsset(HERO, same)).toEqual({ ok: true, message: 'Hero interior already has that file.' });
+    expect(s.revision).toBe(revision);
+  }, 120_000);
+
+  it('carries a crop and turn over to a picture of the same shape, cutting the same part, in the same one step', async () => {
+    const { c, dir } = await openProject();
+    const s = c.session!;
+    const opening = c.snapshot()!.workspaceKey;
+    const hero = s.state.assets.assets[HERO];
+    expect((await c.editImage(HERO, { edit: crop, expected: { hash: hero.hash, edit: null, source: hero.hash }, opening })).ok).toBe(true);
+    const cropped = s.state.assets.assets[HERO];
+    await until(() => !s.state.assets.assets[HERO].copiesPending, 'the crop’s copies');
+    const entries = c.snapshot()!.history.entries.length;
+    // Hero is 1024 × 1280; half its size is the same shape.
+    const r = await c.locateAsset(HERO, sourceFile('studio.jpg', await picture(512, 640)));
+    expect(r).toMatchObject({ ok: true, message: 'studio.jpg now shows wherever Hero interior is used, cropped and rotated as before.' });
+    expect(c.snapshot()!.history.entries.length).toBe(entries + 1);
+    const now = s.state.assets.assets[HERO];
+    expect(now.edit).toMatchObject({
+      rotate: 90,
+      crop: { x: 50, y: 25, width: 400, height: 225 },
+      source: { width: 512, height: 640, mime: 'image/jpeg' }
+    });
+    expect(now).toMatchObject({ width: 400, height: 225, mime: 'image/jpeg', hash: r.hash });
+    expect(sha(readFileSync(join(dir, now.file)))).toBe(now.hash);
+    expect(sha(readFileSync(join(dir, now.edit!.source.file)))).toBe(now.edit!.source.hash);
+    expect(await sharp(join(dir, now.file)).metadata()).toMatchObject({ width: 400, height: 225 });
+    // Its copies are made of the edited picture once it lands.
+    expect(now.copiesPending).toBe(true);
+    await until(
+      () => !s.state.assets.assets[HERO].copiesPending && !!s.state.assets.assets[HERO].variants?.length,
+      'the carried crop’s copies'
+    );
+    for (const v of s.state.assets.assets[HERO].variants!)
+      expect((await sharp(join(dir, v.file)).metadata()).height).toBe(Math.round((v.width * 225) / 400));
+    // Undo goes back to the old picture and its crop.
+    expect((await s.undo()).ok).toBe(true);
+    expect(s.state.assets.assets[HERO]).toMatchObject({ file: cropped.file, hash: cropped.hash, edit: cropped.edit });
+  }, 120_000);
+
+  it('clears a crop that doesn’t fit the new picture, and says so', async () => {
+    const { c } = await openProject();
+    const s = c.session!;
+    const opening = c.snapshot()!.workspaceKey;
+    const hero = s.state.assets.assets[HERO];
+    expect((await c.editImage(HERO, { edit: crop, expected: { hash: hero.hash, edit: null, source: hero.hash }, opening })).ok).toBe(true);
+    const r = await c.locateAsset(HERO, sourceFile('square.jpg', await picture(600, 600)));
+    expect(r).toMatchObject({
+      ok: true,
+      message:
+        'square.jpg now shows wherever Hero interior is used. Its crop and rotation were cleared: they don’t fit the new picture, which is 600 × 600.'
+    });
+    expect(s.state.assets.assets[HERO]).toMatchObject({ width: 600, height: 600, hash: r.hash });
+    expect(s.state.assets.assets[HERO].edit).toBeUndefined();
+    // A picture that can't be cropped at all clears it too.
+    expect((await s.undo()).ok).toBe(true);
+    const svg = sourceFile(
+      'mark.svg',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>')
+    );
+    expect(await c.locateAsset(HERO, svg)).toMatchObject({
+      ok: true,
+      message:
+        'mark.svg now shows wherever Hero interior is used. Its crop and rotation were cleared: only a JPEG, PNG, WebP or AVIF picture can be cropped or turned.'
+    });
+    expect(s.state.assets.assets[HERO].edit).toBeUndefined();
+    // So does one that moves, though it is the same shape and the crop would fit it.
+    expect((await s.undo()).ok).toBe(true);
+    const frame = (background: string) =>
+      sharp({ create: { width: 64, height: 80, channels: 3, background } })
+        .png()
+        .toBuffer();
+    const moving = await sharp([await frame('#f00'), await frame('#00f')], { join: { animated: true } })
+      .webp()
+      .toBuffer();
+    expect(await c.locateAsset(HERO, sourceFile('spin.webp', moving))).toMatchObject({
+      ok: true,
+      message:
+        'spin.webp now shows wherever Hero interior is used. Its crop and rotation were cleared: the new picture moves, and only a still picture can be cropped or turned.'
+    });
+    expect(s.state.assets.assets[HERO]).toMatchObject({ mime: 'image/webp', width: 64, height: 80 });
+    expect(s.state.assets.assets[HERO].edit).toBeUndefined();
+  }, 120_000);
+});
