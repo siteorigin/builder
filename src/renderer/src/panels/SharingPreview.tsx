@@ -5,7 +5,15 @@ import { useStore } from '../store';
 import { AssetImage } from '../components/AssetImage';
 import { openSiteSettings } from '../lib/site-settings';
 import type { LinkCard } from '../lib/seo-preview';
-import { cropWarning, faviconWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
+import {
+  cropWarning,
+  faviconWarning,
+  fitWithin,
+  pictureWarning,
+  SHARE_PLATFORMS,
+  shareCardLayout,
+  type ShareImageBox
+} from '../lib/share-card-layout';
 import { missingKey } from './ImagesPicker';
 
 /** Site details, in Site settings, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */

@@ -3,7 +3,14 @@
  * out, and how many lines of title and description it keeps.
  */
 import { describe, expect, it } from 'vitest';
-import { cropWarning, faviconWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout } from '../../src/renderer/src/lib/share-card-layout';
+import {
+  cropWarning,
+  faviconWarning,
+  fitWithin,
+  pictureWarning,
+  SHARE_PLATFORMS,
+  shareCardLayout
+} from '../../src/renderer/src/lib/share-card-layout';
 
 const size = (width?: number, height?: number) => ({ width, height });
 const slot = (platform: Parameters<typeof shareCardLayout>[0], width?: number, height?: number) =>
