@@ -96,6 +96,8 @@ import { RemoteSessionControl } from './RemoteSession';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
+import { canRenameProject } from '../lib/project-name';
+import { openProjectSettings } from '../lib/site-settings';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
 import { ProjectName } from './ProjectName';
@@ -831,6 +833,10 @@ export function Toolbar() {
       ? [{ label: 'Code workspace…', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'code-workspace' } }) }]
       : []),
     { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
+    // The project's own name (#4144), in Site settings' Project group: the site's name stays as it is.
+    ...(canRenameProject(snap)
+      ? [{ label: 'Rename project…', icon: <Pencil />, onSelect: () => void openProjectSettings('projectName') }]
+      : []),
     // Both open Saved versions, at its name field, ready to type a version's name and save it. The undo list is the
     // dialog's other tab, Changes.
     { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },

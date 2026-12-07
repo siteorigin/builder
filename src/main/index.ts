@@ -2464,6 +2464,7 @@ function registerIpc() {
   handle('project:unlock', () => controller.unlock());
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
+  handle('project:setProjectName', (opening: unknown, name: unknown) => controller.setProjectName(opening, name));
   handle('project:saveLocalState', (s, key) => controller.saveLocalState(s, key));
   handle('project:keptDrafts', (opening: unknown) => controller.keptDraftsOf(opening));
   handle('project:keepDraft', (opening: unknown, draft: unknown) => controller.keepDraft(opening, draft));

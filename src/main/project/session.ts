@@ -1804,6 +1804,9 @@ export class ProjectSession extends EventEmitter {
   setPublishPostsLive(on: boolean): Promise<ApplyResult> {
     return sessionCommands.setPublishPostsLive(this.host, on);
   }
+  setProjectName(name: string): Promise<ApplyResult> {
+    return sessionCommands.setProjectName(this.host, name);
+  }
 
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {

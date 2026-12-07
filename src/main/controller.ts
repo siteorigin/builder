@@ -800,6 +800,10 @@ export class Controller {
     return this.lifecycle.setPublishPostsLive(opening, on);
   }
 
+  setProjectName(opening: unknown, name: unknown): Promise<{ ok: boolean; message?: string }> {
+    return this.lifecycle.setProjectName(opening, name);
+  }
+
   compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     return this.lifecycle.compareConflict(path);
   }

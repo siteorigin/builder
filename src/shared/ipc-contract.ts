@@ -766,6 +766,7 @@ export const IPC = {
   'project:unlock': ch('project.unlock'),
   'project:setEditingMode': ch('project.setEditingMode', str, oneOf('content', 'full')),
   'project:setPublishPostsLive': ch('project.setPublishPostsLive', str, bool),
+  'project:setProjectName': ch('project.setProjectName', str, str),
   'project:saveLocalState': ch('project.saveLocalState', saved(localWorkspaceState), str),
   'project:keptDrafts': ch('project.keptDrafts', str),
   'project:keepDraft': ch('project.keepDraft', str, shape({ id: str, kind: str, seq: num, at: num, data: anything })),

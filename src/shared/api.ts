@@ -1907,7 +1907,7 @@ export type SiteSettingsSection =
   | 'site-not-found';
 
 /** What Site settings' Project group holds, each reached by its own control there (#2897). */
-export type ProjectSettingsField = 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive';
+export type ProjectSettingsField = 'projectName' | 'description' | 'notes' | 'handover' | 'contentMode' | 'publishPostsLive';
 
 /** The site settings in Site settings' Site details group, each reached by its own control there. */
 export type SiteDetailsField =
@@ -4383,6 +4383,12 @@ export interface BuilderApi {
      * ProjectManifest.publishPostsLive, saved outside History.
      */
     setPublishPostsLive(opening: string, on: boolean): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * Give the project `opening` names a name of its own (#4144), as Recent projects, the toolbar and the window title
+     * show it, without renaming its site: ProjectManifest.workingCopyName, saved outside History. An empty name clears
+     * it, and the project follows its site's name again.
+     */
+    setProjectName(opening: string, name: string): Promise<{ ok: boolean; message?: string }>;
     /** `workspaceKey` is the opening of the project the state belongs to (from its snapshot); any other is dropped. */
     saveLocalState(state: LocalWorkspaceState, workspaceKey: string): Promise<void>;
     /**

@@ -790,6 +790,16 @@ export function CommandMenu() {
       })),
       // The project's private brief, handover note and design lock (#2897), in Site settings' Project group.
       {
+        id: 'project-name',
+        label: 'Rename project',
+        keywords: 'project name rename working copy recent projects title private',
+        action: 'Open the project’s name in Site settings',
+        kind: 'Site settings',
+        group: 'Project',
+        icon: <NotebookPen />,
+        run: () => void openProjectSettings('projectName')
+      },
+      {
         id: 'brief',
         label: 'Project brief',
         keywords: 'project summary description working notes ai client audience goals private',

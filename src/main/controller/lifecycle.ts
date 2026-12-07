@@ -2123,6 +2123,19 @@ export class ProjectLifecycle {
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
   }
 
+  /**
+   * Give the project `opening` names a name of its own (#4144), never another opened since, or clear it with an empty
+   * name: the site's name is left as it is. Recent projects follows on the change (see the session's `changed` listener).
+   */
+  async setProjectName(opening: unknown, name: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.context.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof name !== 'string') return { ok: false, message: 'A project’s name is text.' };
+    const r = await s.setProjectName(name);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The project could not be renamed.' };
+  }
+
   /** Both versions of a file in conflict, for the author to compare before choosing. */
   async compareConflict(
     path: string

@@ -5,6 +5,7 @@
  * serialization, revision order and the commit pipeline stay the session's.
  */
 import { readFileSync } from 'node:fs';
+import { MAX_COPY_NAME, ownProjectName } from '@shared/project-name';
 import type { ComponentDefinition, ProjectState, PublishedDoc } from '@shared/types';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
@@ -229,6 +230,43 @@ export function setPublishPostsLive(session: CommandsHost, on: boolean): Promise
           history: false,
           source: 'user'
         }
+      );
+    } catch (e) {
+      if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
+      throw e;
+    }
+    return { ok: true, revision: session.revision };
+  });
+}
+
+/**
+ * Give the project a name of its own (#4144), as Recent projects, the toolbar and the window title show it, or clear it
+ * with an empty name so it follows its site's name again: ProjectManifest.workingCopyName, which the site's name never
+ * changes. Saved outside History, as the other private settings are, and never while the AI works.
+ */
+export function setProjectName(session: CommandsHost, raw: string): Promise<ApplyResult> {
+  return session.serialize(async () => {
+    const name = ownProjectName(raw);
+    if (name.length > MAX_COPY_NAME)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'INVALID_ARGUMENT', message: `Use a name of up to ${MAX_COPY_NAME} characters.`, recoverable: true }
+      };
+    if (session.activeRun)
+      return {
+        ok: false,
+        revision: session.revision,
+        error: { code: 'BUSY', message: 'Stop the AI before renaming the project.', recoverable: true }
+      };
+    const blocked = await session.writeBlocked();
+    if (blocked) return blocked;
+    const { workingCopyName: was, ...manifest } = session.state.manifest;
+    if ((was ?? '') === name) return { ok: true, revision: session.revision };
+    try {
+      await session.persist(
+        { ...session.state, manifest: name ? { ...manifest, workingCopyName: name } : manifest },
+        { label: name ? 'Rename project' : 'Name project after its site', history: false, source: 'user' }
       );
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: session.revision, error: session.diskConflict(e) };
