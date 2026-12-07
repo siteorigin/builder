@@ -97,7 +97,7 @@ import {
   type BridgeDesc,
   type CodeTextTarget
 } from '@shared/model';
-import { NEW_STUDIO, type StudioView } from '@shared/studio';
+import { NEW_STUDIO, type StudioCapture, type StudioSurround, type StudioView } from '@shared/studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
 import { sampleEntries, templateOwner } from '@shared/template-view';
 import { entryAt } from './entry-source';
@@ -2360,6 +2360,15 @@ export function setStudioView(patch: Partial<StudioView>) {
   const dm = getState().definitionMode;
   if (!dm?.studio) return;
   setState({ definitionMode: { ...dm, studio: { ...dm.studio, ...patch } } });
+}
+
+/**
+ * The page's answer to the studio that asked it for a placement's surroundings (#4533): kept while that studio is
+ * still the one asking, and the first preview is prepared (in them, or with none on the site's own surface). An answer
+ * for a studio closed or opened again since goes nowhere.
+ */
+export function settleStudioSurround(asked: StudioCapture, got: StudioSurround | null) {
+  if (getState().definitionMode?.studio?.surround === asked) setStudioView({ surround: got ?? undefined });
 }
 
 /**

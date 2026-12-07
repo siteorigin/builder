@@ -120,10 +120,11 @@ import {
   capturingSurround,
   studioBoard,
   studioSpec,
+  surroundAnswer,
   swapHold,
+  type StudioCapture,
   type StudioSurround
 } from '@shared/studio';
-import { previewSurround } from '@shared/component-preview';
 import { useCanvasPalette } from '../lib/appearance';
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
@@ -143,6 +144,7 @@ import {
   setMode,
   selectOnPage,
   setStudioView,
+  settleStudioSurround,
   structuralTarget,
   takeUnscrolled
 } from '../lib/actions';
@@ -1411,15 +1413,13 @@ export function Canvas() {
   // from), and the studio's previews are shown in them. No answer (the frame not ready or on another page, the
   // placement gone, no reply in time), or one that comes after the palette has changed, leaves the site's own surface.
   // Only the studio that asked takes the answer: one opened again since has a request of its own, or none.
-  const surroundAsked = studioView?.studio && capturingSurround(studioView.studio) ? studioView.studio.surround! : null;
+  const surroundAsked = studioView?.studio && capturingSurround(studioView.studio) ? (studioView.studio.surround as StudioCapture) : null;
   const studioPaletteNow = useRef(studioPalette);
   studioPaletteNow.current = studioPalette;
   useEffect(() => {
     const asked = surroundAsked;
     if (!asked) return;
-    const settle = (got: StudioSurround | null) => {
-      if (getState().definitionMode?.studio?.surround === asked) setStudioView({ surround: got ?? undefined });
-    };
+    const settle = (got: StudioSurround | null) => settleStudioSurround(asked, got);
     const s = getState();
     const st = s.snapshot?.state;
     const placement = [placementRef.current, s.definitionMode?.returnSelection].find(shownPlacement);
@@ -1434,9 +1434,7 @@ export function Canvas() {
     }, 1500);
     measureWaiters.current.set(requestId, (raw) => {
       clearTimeout(timer);
-      const styles = previewSurround(raw);
-      const now = studioPaletteNow.current;
-      settle(styles && now.choice === palette.choice && now.scheme === palette.scheme ? { label: page.title, palette, styles } : null);
+      settle(surroundAnswer(raw, page.title, palette, studioPaletteNow.current));
     });
     post('measureSurroundings', { requestId, desc: descOf(st, placement) });
     // Gone before the answer (the canvas closed): a canvas opened again asks again, as the studio is still asking.

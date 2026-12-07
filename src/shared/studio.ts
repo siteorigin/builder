@@ -12,7 +12,7 @@ import { isCalendarDate } from '@shared/dates';
 import { isEmptyPropValue } from '@shared/required';
 import { instancesOf, placementContent, type PlacementContent, type PlacementRef } from '@engine/tree';
 import { resolveInstanceProps } from '@generator/index';
-import type { ComponentPreviewSpec, PreviewSurround } from '@shared/component-preview';
+import { previewSurround, type ComponentPreviewSpec, type PreviewSurround } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
 import { STUDIO_SAMPLES, isStudioSample, sampleChanges, studioSampleProps, type StudioSample } from '@shared/studio-samples';
 
@@ -92,6 +92,18 @@ export function studioSurround(view: StudioView, palette?: StudioPalette): Previ
   if (!taken || view.surface === 'site') return undefined;
   if (palette && (palette.choice !== taken.palette.choice || palette.scheme !== taken.palette.scheme)) return undefined;
   return taken.styles;
+}
+
+/**
+ * The surroundings a page answered with, as the studio keeps them: what the preview takes of them (previewSurround),
+ * named by the page, in the palette the page was asked in. Null when the page measured nothing, or when the canvas
+ * shows another palette by the time it answers (the page measured that one's colours, which the studio would show
+ * as the other's).
+ */
+export function surroundAnswer(raw: unknown, label: string, asked: StudioPalette, now: StudioPalette): StudioSurround | null {
+  const styles = previewSurround(raw);
+  if (!styles || asked.choice !== now.choice || asked.scheme !== now.scheme) return null;
+  return { label, palette: { choice: asked.choice, scheme: asked.scheme }, styles };
 }
 
 /** A value Component Studio previews a property at. */
