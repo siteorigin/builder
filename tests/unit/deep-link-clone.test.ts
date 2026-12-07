@@ -553,7 +553,8 @@ describe.skipIf(!usableGit || process.platform === 'win32')('the clone a link as
       `filter.probe2.smudge=touch '${mark('smudge2')}'; cat`,
       ...['post-checkout', 'post-index-change', 'reference-transaction'].flatMap((event) => [
         '-c',
-        `hook.mark-${event}.command=touch '${mark(event)}'`,
+        // Git adds the event's own arguments after the command: `:` takes them, so they make no files.
+        `hook.mark-${event}.command=touch '${mark(event)}'; :`,
         '-c',
         `hook.mark-${event}.event=${event}`
       ])
@@ -564,7 +565,7 @@ describe.skipIf(!usableGit || process.platform === 'win32')('the clone a link as
         .sort();
     const configHooks = gitVersion![0] > 2 || gitVersion![1] >= 55;
     // They work: a plain clone runs them.
-    execFileSync('git', [...person, 'clone', '-q', src, join(root, 'plain')], { stdio: 'ignore' });
+    execFileSync('git', [...person, 'clone', '-q', src, join(root, 'plain')], { cwd: root, stdio: 'ignore' });
     expect(marks()).toEqual(
       [
         'ran-smudge',
