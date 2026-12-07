@@ -6,6 +6,8 @@
  */
 import type { SourceReply } from '@shared/api';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
+import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
+import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
 
@@ -136,6 +138,31 @@ export interface SyncRequest {
    */
   spool?: string;
 }
+
+/**
+ * Editing a Sanity source's documents (#4651): one action, signed in with the secret it edits drafts with and nothing
+ * else, at the project's API alone. Its settings are the source's as approved to edit; the details it may change are
+ * the ones the main process worked out (sanityDraftFields).
+ */
+export interface DraftRequest {
+  id: number;
+  mode: 'draft';
+  config: SourceConfig;
+  /** The secret it edits drafts with, by name: only it. */
+  secrets: Record<string, string>;
+  fields: DraftField[];
+  /** Where a record the source's query gives has its title, for the list. */
+  titlePath: string;
+  action: DraftAction;
+}
+
+export type DraftReply =
+  | { id: number; ok: true; draft: DraftPayload }
+  | { id: number; ok: false; code: DraftFailure; errors?: DraftFieldError[] };
+
+/** What the worker is asked, and what it answers. */
+export type WorkerRequest = SyncRequest | DraftRequest;
+export type WorkerReply = SyncReply | DraftReply;
 
 /** How many records a sample shows as the source sent them. */
 export const SAMPLE_SIZE = 3;

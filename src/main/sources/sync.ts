@@ -13,7 +13,7 @@ import { EngineError } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { validateOperation, type ApplyResult, type EditOperation } from '@shared/ops';
 import { randomBytes } from 'node:crypto';
-import { droppedLinksText, holdsSecretValue, MIN_SECRET_LENGTH, sourceSecretNames } from '@shared/sources';
+import { droppedLinksText, holdsSecretValue, MIN_SECRET_LENGTH, projectWriteSecretNames, sourceReadSecretNames } from '@shared/sources';
 import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
@@ -40,8 +40,11 @@ export interface SyncDeps {
   session: SyncSession;
   runner: SyncRunner;
   secrets: SecretStore;
-  /** The settings the user approved (by saving them here) to sign in with their secrets. */
-  approvals: Pick<ApprovalStore, 'approved'>;
+  /**
+   * The settings the user approved (by saving them here) to sign in with their secrets, and the secrets approved only to
+   * edit drafts with (#4651), which no read sends.
+   */
+  approvals: Pick<ApprovalStore, 'approved'> & Partial<Pick<ApprovalStore, 'writeSecrets'>>;
   /** Bring a fetched picture into the library: its record, and whether the library had it already (the same bytes). */
   importImage(
     image: { name: string; mime: string; ext: string; bytes: Buffer },
@@ -311,7 +314,7 @@ function converterMissing(source: SourceDoc): string | null {
  * the user's secrets.
  */
 export async function sampleSource(
-  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'>,
+  deps: Pick<SyncDeps, 'runner' | 'secrets' | 'signal' | 'now'> & { approvals?: Partial<Pick<ApprovalStore, 'writeSecrets'>> },
   state: ProjectState,
   source: SourceDoc,
   opts: { offline?: boolean } = {}
@@ -319,10 +322,17 @@ export async function sampleSource(
   const missing = converterMissing(source);
   if (missing) return { ok: false, code: 'converter', message: missing };
   const projectId = state.manifest.projectId;
+  const named = await readSecrets(deps.approvals, state, source);
+  if ('refused' in named)
+    return {
+      ok: false,
+      code: 'secrets',
+      message: syncFailureMessage(source.name, 'failed', named.refused).replace('was not synced', 'could not be tested')
+    };
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, sourceSecretNames(source));
+    secrets = await deps.secrets.resolve(projectId, named.names);
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
     return {
@@ -404,12 +414,44 @@ export async function sampleSource(
  * are, by saving them here. Settings changed outside the app (a collaborator's commit pointing them elsewhere) are not.
  */
 export async function signInApproved(approvals: Pick<ApprovalStore, 'approved'>, projectId: string, source: SourceDoc): Promise<boolean> {
-  if (!sourceSecretNames(source).length) return true;
+  if (!sourceReadSecretNames(source).length) return true;
   try {
     return await approvals.approved(projectId, source);
   } catch {
     return false;
   }
+}
+
+/**
+ * The secrets a read of `source` sends, by name (#4651): never the one a Sanity source of the project edits its drafts
+ * with, which only draft editing sends, whichever source's settings name it. A read that would send one is refused.
+ */
+export function readSecretNames(
+  state: Pick<ProjectState, 'sources'>,
+  source: SourceDoc,
+  marked: readonly string[] = []
+): { names: string[] } | { refused: string } {
+  const names = sourceReadSecretNames(source);
+  const write = new Set([...projectWriteSecretNames(state.sources), ...marked]);
+  const named = names.find((n) => write.has(n));
+  return named === undefined
+    ? { names }
+    : {
+        refused: `it reads with ${named}, a secret Sanity drafts are edited with, which only editing a draft sends. Give it a secret of its own to read with`
+      };
+}
+
+/**
+ * The secrets a read of `source` sends (readSecretNames), and never one the project in this folder was ever approved to
+ * edit drafts with: one no source edits with any more still never reads.
+ */
+async function readSecrets(
+  approvals: Partial<Pick<ApprovalStore, 'writeSecrets'>> | undefined,
+  state: ProjectState,
+  source: SourceDoc
+): Promise<{ names: string[] } | { refused: string }> {
+  const marked = approvals?.writeSecrets ? await approvals.writeSecrets(state.manifest.projectId).catch(() => []) : [];
+  return readSecretNames(state, source, marked);
 }
 
 /** Why a source whose settings were changed outside the app does not sign in with the user's secrets. */
@@ -434,10 +476,12 @@ export async function inspectSource(
   const refused = (message: string) => message.replace('was not synced', 'could not be read');
   if (!(await signInApproved(deps.approvals, projectId, source)))
     return { ok: false, code: 'unapproved', message: unapprovedMessage(source) };
+  const named = await readSecrets(deps.approvals, state, source);
+  if ('refused' in named) return { ok: false, code: 'secrets', message: refused(syncFailureMessage(source.name, 'failed', named.refused)) };
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, sourceSecretNames(source));
+    secrets = await deps.secrets.resolve(projectId, named.names);
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {
     return {
@@ -544,10 +588,12 @@ export async function syncSource(deps: SyncDeps, sourceId: string): Promise<Sour
   // Settings changed outside the app (its address, say) never take the user's secrets anywhere until saved here.
   if (!(await signInApproved(deps.approvals, projectId, source)))
     return { ok: false, code: 'unapproved', message: unapprovedMessage(source) };
+  const named = await readSecrets(deps.approvals, state, source);
+  if ('refused' in named) return { ok: false, code: 'secrets', message: syncFailureMessage(source.name, 'failed', named.refused) };
   let secrets: Record<string, string>;
   let values: string[];
   try {
-    secrets = await deps.secrets.resolve(projectId, sourceSecretNames(source));
+    secrets = await deps.secrets.resolve(projectId, named.names);
     // Those sent, whatever the store holds by the time it is read again (a secret changed meanwhile), and every other.
     values = [...new Set([...Object.values(secrets), ...(await deps.secrets.values(projectId))])];
   } catch (e) {

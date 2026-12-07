@@ -1122,6 +1122,12 @@ export function remoteApi(joinId: string): RemoteApi {
       stopShopifyCatalogue: async () => undefined,
       shopifyCatalogueCount: async () => ({ ok: false as const, message: 'In a live session, the host exports the website.' }),
       sourceSecretNames: async () => [],
+      // A Sanity source's drafts are edited with the host's secret, on the host's computer (#4651).
+      sanityDraft: async () => ({
+        ok: false as const,
+        code: 'unavailable',
+        message: 'In a live session, the host edits its Sanity drafts.'
+      }),
       // The secrets a source signs in with are the host's, kept on the host's computer: none is linked from here.
       sourceSecretLinks: async () => ({ links: [], variables: null }),
       linkSourceSecret: async () => ({ ok: false, message: 'In a live session, the host keeps the secrets its sources sign in with.' })

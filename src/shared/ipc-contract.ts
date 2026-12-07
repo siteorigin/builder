@@ -563,6 +563,8 @@ export const IPC = {
   'project:testSource': ch('project.testSource', obj, str),
   'project:saveSource': ch('project.saveSource', obj, str, nullable(str)),
   'project:syncSource': ch('project.syncSource', str, str),
+  // A draft action: what the request holds is checked in full by draftRequestOf (src/main/sources/draft-editing.ts).
+  'project:sanityDraft': ch('project.sanityDraft', str, anything, str),
   'project:sourceSecretNames': ch('project.sourceSecretNames', str),
   'project:setSourceSecret': ch('project.setSourceSecret', str, nullable(str), str),
   'project:sourceSecretLinks': ch('project.sourceSecretLinks', str),

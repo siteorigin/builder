@@ -495,12 +495,15 @@ export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): un
   return out;
 }
 
+/** Whether a Sanity source is read from its API rather than its cache: signed in, or one whose drafts are edited here (#4651). */
+const sanityApi = (config: SourceConfig) => !!config.credentials?.token || config.editing === 'drafts';
+
 const sanity: SourceAdapter = {
-  origin: (config, env) => originOf(sanityBase(config, env, !!config.credentials?.token)),
+  origin: (config, env) => originOf(sanityBase(config, env, sanityApi(config))),
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
   async items({ config, secrets, transport, env }) {
     const token = slotSecret(config, 'token', secrets);
-    const u = under(sanityBase(config, env, !!token), `v2021-10-21/data/query/${encodeURIComponent(config.dataset!)}`);
+    const u = under(sanityBase(config, env, sanityApi(config)), `v2021-10-21/data/query/${encodeURIComponent(config.dataset!)}`);
     u.searchParams.set('query', config.groq!);
     const r = await transport.json(u.href, { headers: bearer(token) });
     const out: unknown[] = [];

@@ -19,6 +19,7 @@ import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
+import type { SanityDraftRequest, SanityDraftResult } from './sanity-drafts';
 import type {
   ReviewCaptureProgress,
   ReviewDeleteResult,
@@ -3737,6 +3738,12 @@ export interface BuilderApi {
     ): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }>;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
+    /**
+     * Read or change the documents of Sanity source `sourceId`, whose drafts are edited here (#4651): list them, read one,
+     * save its draft, publish, discard its draft, unpublish, or read its history. Changes are made in Sanity, guarded by
+     * the revisions `base` names; Publish and Unpublish then sync its collection.
+     */
+    sanityDraft(sourceId: string, request: SanityDraftRequest, opening: string): Promise<SanityDraftResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
     sourceSecretNames(opening: string): Promise<string[]>;
     /**

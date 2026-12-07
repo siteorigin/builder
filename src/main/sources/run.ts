@@ -238,6 +238,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       return {};
     }
   };
+  // Only a read: a request of another kind (a draft's change, #4651) is never taken for a sync.
+  if (req.mode !== undefined && req.mode !== 'sync' && req.mode !== 'sample' && req.mode !== 'inspect') return failed('failed');
   const signal = deps.signal ?? new AbortController().signal;
   const adapter = Object.hasOwn(deps.adapters, req.adapter) ? deps.adapters[req.adapter] : undefined;
   if (!adapter) return failed('adapter-unavailable');

@@ -2515,6 +2515,11 @@ export interface SourceConfig {
   dataset?: string;
   /** Sanity: the GROQ query whose result is the list of records. */
   groq?: string;
+  /**
+   * Sanity (#4651): `drafts` lets the author edit its documents' drafts (`drafts.<id>`), publish, unpublish and restore
+   * them from Builder, signed in with the `writeToken` credential, which only those actions send. Absent: it is only read.
+   */
+  editing?: 'drafts';
   /** Strapi: the collection's API ID, plural ("articles"). WordPress: the type of post ("posts", "pages"). */
   resource?: string;
 }

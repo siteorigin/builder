@@ -153,6 +153,7 @@ import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
+import { draftRequestOf } from './sources/draft-editing';
 import { gitClient, gitRuntime, stopGitWorker } from './git/process';
 import { codeIntelClient, stopCodeIntel } from './code-intel/process';
 import { useVersionsGit } from './project/versions-git';
@@ -2061,6 +2062,13 @@ function registerIpc() {
       ? controller.syncSource(sourceId, opening)
       : { ok: false, message: 'There is no such source.' }
   );
+  // Editing a Sanity source's drafts (#4651): only a request of exactly one of its kinds reaches the controller.
+  handle('project:sanityDraft', (sourceId: unknown, request: unknown, opening: unknown) => {
+    const r = draftRequestOf(request);
+    return typeof sourceId === 'string' && r && typeof opening === 'string'
+      ? controller.sanityDraft(sourceId, r, opening)
+      : { ok: false, code: 'invalid', message: 'That cannot be done to a document.' };
+  });
   handle('project:sourceSecretNames', (opening: unknown) => (typeof opening === 'string' ? controller.sourceSecretNames(opening) : []));
   handle('project:setSourceSecret', (name: unknown, value: unknown, opening: unknown) =>
     typeof name === 'string' && (typeof value === 'string' || value === null) && typeof opening === 'string'
