@@ -37,6 +37,7 @@ import {
   hasArchivePages,
   hasTermArchives,
   hasDetailPages,
+  importBlogName,
   isArchiveGrouping
 } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -1318,7 +1319,7 @@ export function PagesPanel() {
           id: 'import',
           label: 'Import…',
           icon: <FileDown />,
-          description: 'A WordPress export’s pages come in as pages of the site, and its posts into Posts',
+          description: `A WordPress export’s pages come in as pages of the site, and its posts into ${importBlogName(snap.state)}`,
           onSelect: () => void importPages()
         }
       ]

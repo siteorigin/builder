@@ -185,6 +185,12 @@ const KINDS: Record<string, [string, string]> = {
   wp_block: ['reusable block', 'reusable blocks']
 };
 
+/**
+ * Why a site's pages are left out of an import into a collection other than the project's blog, and where they come in
+ * instead (#4200): the reader doesn't know the project's collections, so it names the two Imports that bring them.
+ */
+const PAGES_LEFT_OUT = 'pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options';
+
 /** A post or page of the site a link can go to, by its key. */
 interface LinkTarget {
   kind: 'post' | 'page';
@@ -501,7 +507,7 @@ export async function wordpressSource(
   const why = (item: Pick<WordPressItem, 'type' | 'status' | 'password' | 'id'>): string => {
     if (!statusDraft(item.status, item.password)) return 'what it links to is in the trash or was never published';
     if (item.id && leftIds.has(item.id)) return 'what it links to is past the most an import brings';
-    if (item.type === 'page') return 'pages come in only when posts are imported into Posts';
+    if (item.type === 'page') return PAGES_LEFT_OUT;
     if (item.type === 'post') return 'posts are not chosen for this import';
     if (available.has(item.type)) return `its type (“${item.type}”) is not chosen for this import`;
     return 'it links to a kind of item the import doesn’t bring';
@@ -983,13 +989,13 @@ export async function wordpressSource(
       continue;
     }
     const [one, many] = KINDS[type] ?? ['other item', 'other items'];
-    // Pages come in only with posts going into Posts: an import into another collection brings posts alone. A menu's
-    // items come as its links (#3706): those left are in no menu, or past the most one takes.
+    // Pages come in only with posts going into the project's blog (#4200): an import into another collection brings posts
+    // alone. A menu's items come as its links (#3706): those left are in no menu, or past the most one takes.
     const leftOut =
       type === 'nav_menu_item'
         ? `${n === 1 ? 'it is' : 'they are'} in no menu the import can bring`
         : type === 'page'
-          ? 'pages come in only when posts are imported into Posts'
+          ? PAGES_LEFT_OUT
           : withPages
             ? 'only posts and pages are imported'
             : 'only posts are imported';

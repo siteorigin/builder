@@ -4,36 +4,37 @@
  * once it knows what the file is.
  */
 import type { ProjectState } from '@shared/types';
-import { POSTS_COLLECTION_ID, collectionKind, postImportTargetProblem } from '@shared/collections';
+import { collectionKind, importBlogId, postImportTargetProblem } from '@shared/collections';
 import { recordImportTargetProblem } from './record-import';
 
 /** A format Import reads, as the dialog lists it. */
 export type ImportFormat = 'wordpress' | 'markdown' | 'records';
 
 /**
- * What Import takes into collection `collectionId` of `state` (null: Posts, made by the import when the project has
- * none), or into the site's pages (`pages`, whose export's posts go into Posts): the formats it reads there, and a note
- * saying why it takes nothing, or only an export's pages, when that is so. `refused`: it takes nothing.
+ * What Import takes into collection `collectionId` of `state` (null: the project's blog, importBlogId: Posts, made by
+ * the import when the project has no collection posts can go into), or into the site's pages (`pages`, whose export's
+ * posts go into the blog): the formats it reads there, and a note saying why it takes nothing, or only an export's
+ * pages, when that is so. `refused`: it takes nothing.
  */
 export function importOffer(
   state: ProjectState,
   target: { collectionId: string | null; pages?: boolean }
 ): { formats: ImportFormat[]; note: string | null; refused: boolean } {
-  // Posts, when none is named, is the project's own once it has one: what it takes is what Import takes.
-  const posts = () =>
-    Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? importOffer(state, { collectionId: POSTS_COLLECTION_ID }) : null;
+  // The blog (#4200), when none is named, is the project's own once it has one: what it takes is what Import takes.
+  const blogId = importBlogId(state);
+  const blog = () => (Object.hasOwn(state.collections, blogId) ? importOffer(state, { collectionId: blogId }) : null);
   if (target.pages) {
-    // An export's pages come in as the site's whatever Posts takes; its posts, or a Markdown folder's, only if Posts takes them.
-    const problem = posts()?.formats.includes('markdown') === false ? postImportTargetProblem(state, POSTS_COLLECTION_ID) : null;
+    // An export's pages come in as the site's whatever the blog takes; its posts, or a Markdown folder's, only if it takes them.
+    const problem = blog()?.formats.includes('markdown') === false ? postImportTargetProblem(state, blogId) : null;
     return problem
       ? { formats: ['wordpress'], note: `${problem} A WordPress export’s pages still come in as pages of the site.`, refused: false }
       : { formats: ['wordpress', 'markdown'], note: null, refused: false };
   }
-  if (target.collectionId === null) return posts() ?? { formats: ['wordpress', 'markdown'], note: null, refused: false };
+  if (target.collectionId === null) return blog() ?? { formats: ['wordpress', 'markdown'], note: null, refused: false };
   const id = target.collectionId;
   if (!Object.hasOwn(state.collections, id)) return { formats: [], note: postImportTargetProblem(state, id), refused: true };
-  // Posts take an export's pages too (#1847), which need nothing of Posts: they still come while its posts can't.
-  const pages = id === POSTS_COLLECTION_ID;
+  // The blog takes an export's pages too (#1847), which need nothing of it: they still come while its posts can't.
+  const pages = id === blogId;
   const records = collectionKind(state.collections[id].settings) === 'structured';
   const problem = records ? recordImportTargetProblem(state, id) : postImportTargetProblem(state, id);
   if (!problem)

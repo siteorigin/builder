@@ -11,7 +11,7 @@ import { openDialogs, useDialogOpen } from '../components/ui';
 import { withPostRead } from './post-read';
 import { openImport, openSiteChoice } from '../panels/ImportDialog';
 
-/** Where a WordPress site a project starts from goes: its pages to the site's, its posts to Posts. */
+/** Where a WordPress site a project starts from goes: its pages to the site's, its posts to the project's blog (#4200). */
 export const WORDPRESS_START_TARGET: ContentImportTarget = { collectionId: null, pages: true };
 
 type Start = NonNullable<State['wordpressImport']>;

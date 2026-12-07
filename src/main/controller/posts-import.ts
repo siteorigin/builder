@@ -22,7 +22,7 @@ import type {
   PostReadProgress,
   PostReadProgressEvent
 } from '@shared/api';
-import type { AssetRecord } from '@shared/types';
+import type { AssetRecord, ProjectState } from '@shared/types';
 import { ProjectSession } from '../project/session';
 import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
 import { postReader } from '../posts-import/process';
@@ -62,7 +62,7 @@ import {
   type WordPressDump,
   type ZipExport
 } from '../posts-import/source';
-import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
+import { collectionKind, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
@@ -96,6 +96,11 @@ interface PostReviewRead {
   /** `file` is a backup of the whole WordPress site (#3704), as Import recognised it: each read reads that very file. */
   backup?: WordPressBackup;
   collectionId: string | null;
+  /**
+   * Whether a WordPress export's pages come too, as the site's (#1847): settled with the collection as Import was given
+   * the file, as an import into the project's blog (#4200), and kept by every read of the review after.
+   */
+  pages: boolean;
   postTypes: string[];
   /**
    * The custom fields it offers by meta key (#3879), and those the author ticked: kept through a read for other post
@@ -147,6 +152,8 @@ interface LockedBackup {
   opening: string;
   kind: PostImportKind;
   collectionId: string | null;
+  /** Whether a WordPress export's pages come too (PostReviewRead.pages). */
+  pages: boolean;
   path: string;
   zip?: ZipExport;
   dump: boolean;
@@ -154,6 +161,13 @@ interface LockedBackup {
   /** A try under way: one at a time. */
   trying?: string;
 }
+
+/**
+ * Whether a WordPress export's pages may still come with an import going to `to` whose posts can't: it brings them
+ * (PostReviewRead.pages), and the collection it names is still in the project (#1847).
+ */
+const pagesMayCome = (state: ProjectState, to: ImportDestination) =>
+  to.pages && (to.collectionId === null || Object.hasOwn(state.collections, to.collectionId));
 
 /** A review's read of a backup that is protected by a password, read with none or the wrong one (#3709). */
 type Locked = { ok: false; locked: { wrong: boolean } };
@@ -173,7 +187,7 @@ interface PendingSiteChoice {
   session: ProjectSession;
   opening: string;
   generation: number;
-  read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'> & ({ backup: WordPressBackup } | { dump: DumpNetwork });
+  read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages'> & ({ backup: WordPressBackup } | { dump: DumpNetwork });
   sites: ImportSite[];
   reading?: string;
   /** The password the backup was opened with (#3709), in memory alone, for the site chosen's read. */
@@ -341,9 +355,10 @@ export class PostsImport {
   /**
    * Import (#3695): the file or folder at `source` (dropped on Import, or chosen in its chooser for one) is told apart by
    * what it holds, never its name, and read by its own import for `target`, writing nothing. A WordPress export or a
-   * folder of Markdown posts is reviewed for import into `target.collectionId` (null: Posts, made by the import when the
-   * project has none); a spreadsheet or JSON file of records is read as a table for that collection to map, when it is
-   * one of records; anything else says what it looks like. A review of posts replaces any earlier one.
+   * folder of Markdown posts is reviewed for import into `target.collectionId` (null: the project's blog, importBlogId,
+   * made by the import while it is Posts and the project has none); a spreadsheet or JSON file of records is read as a
+   * table for that collection to map, when it is one of records; anything else says what it looks like. A review of
+   * posts replaces any earlier one.
    */
   async reviewContentImport(
     opening: string,
@@ -355,10 +370,10 @@ export class PostsImport {
     const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // Where it goes, as the project is now: Posts, when none is named, is the project's Posts once it has one, whatever
+    // Where it goes, as the project is now: its blog (#4200), when none is named, once the project has one, whatever
     // that holds.
     const into = () => {
-      const id = target.collectionId ?? (!target.pages ? POSTS_COLLECTION_ID : null);
+      const id = target.pages ? null : (target.collectionId ?? importBlogId(s.state));
       return id !== null && Object.hasOwn(s.state.collections, id) ? s.state.collections[id] : undefined;
     };
     // A collection that can take nothing (gone, synced, or of articles without pages or text) says so before a chooser opens.
@@ -421,17 +436,20 @@ export class PostsImport {
       const r = await this.peers.sources.readRecordFile(opening, c.settings.id, path, kind.format);
       return gone() ?? (r.ok ? { ok: true, kind: 'records', collectionId: c.settings.id, table: r.table } : r);
     }
-    // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
-    // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
+    // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into the blog,
+    // as they do with an import naming no collection or naming the blog (#4200): where, settled here as the project is
+    // now, every read of its review keeps. With `requestId`, its read's progress comes as `posts:readProgress` events,
+    // and stopPostRead cancels it (#3691).
+    const to = importDestination(s.state, target.pages ? null : target.collectionId);
     const read = {
       kind: kind.kind,
-      collectionId: target.pages ? null : target.collectionId,
+      ...to,
       path,
       ...(kind.kind === 'wordpress' && kind.zip ? { zip: kind.zip } : {}),
       dump: kind.kind === 'wordpress' && !!kind.dump,
       backup: kind.kind === 'wordpress' ? kind.backup : undefined
     };
-    const r = await this.readForReview(read.kind, opening, read.collectionId, path, requestId, read.zip, read.dump, read.backup);
+    const r = await this.readForReview(read.kind, opening, to, path, requestId, read.zip, read.dump, read.backup);
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
@@ -481,7 +499,7 @@ export class PostsImport {
       r = await this.readForReview(
         asked.kind,
         opening,
-        asked.collectionId,
+        { collectionId: asked.collectionId, pages: asked.pages },
         asked.path,
         readId,
         asked.zip,
@@ -550,9 +568,7 @@ export class PostsImport {
     const { read } = choice;
     const { kind, file, collectionId } = read;
     const target = postImportTargetProblem(s.state, read.collectionId);
-    const pagesMayCome =
-      (read.collectionId === null || read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
-    if (target && !pagesMayCome) return { ok: false, message: target };
+    if (target && !pagesMayCome(s.state, read)) return { ok: false, message: target };
     const readId = requestId ?? choice.id;
     choice.reading = readId;
     try {
@@ -589,7 +605,8 @@ export class PostsImport {
 
   /**
    * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
-   * collection `collectionId` (null: Posts, made when the project has none), writing nothing. The review replaces any
+   * collection `collectionId` (null: the project's blog, importBlogId: Posts, made when the project has no collection of
+   * articles to take them), writing nothing; an import into the blog brings a WordPress export's pages too (#4200). The review replaces any
    * earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`, `path` is a ZIP file
    * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
    * database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of the whole WordPress site,
@@ -606,7 +623,9 @@ export class PostsImport {
     dump = false,
     backup?: WordPressBackup
   ): Promise<PostImportReviewResult> {
-    const r = await this.readForReview(kind, opening, collectionId, path, requestId, zip, dump, backup);
+    const s = this.context.session;
+    const to = s ? importDestination(s.state, collectionId) : { collectionId, pages: false };
+    const r = await this.readForReview(kind, opening, to, path, requestId, zip, dump, backup);
     if (isLocked(r))
       return { ok: false, message: `${basename(path)} is protected by a password. Choose Import… to open it with its password.` };
     if (!('choice' in r)) return r;
@@ -625,7 +644,7 @@ export class PostsImport {
   async readForReview(
     kind: PostImportKind,
     opening: string,
-    collectionId: string | null,
+    { collectionId, pages }: ImportDestination,
     path: string,
     requestId?: string,
     zip?: ZipExport,
@@ -637,15 +656,11 @@ export class PostsImport {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before anything is read. An import into Posts brings a WordPress
-    // export's pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says
+    // A collection posts can't go into says so before anything is read. An import into the blog brings a WordPress
+    // export's pages too (#1847, #4200), which need nothing of it: one of pages alone still comes in, and the review says
     // why the posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
-    const pagesMayCome =
-      kind === 'wordpress' &&
-      (collectionId === null || collectionId === POSTS_COLLECTION_ID) &&
-      Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
-    if (target && !pagesMayCome) return { ok: false, message: target };
+    if (target && !(kind === 'wordpress' && pagesMayCome(s.state, { collectionId, pages }))) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
@@ -657,6 +672,7 @@ export class PostsImport {
         kind,
         file: path,
         collectionId,
+        pages,
         ...(zip ? { zip } : {}),
         ...(kind === 'wordpress' && dump ? { dump: true as const } : {}),
         ...(backup ? { backup } : {})
@@ -716,10 +732,7 @@ export class PostsImport {
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
     const target = postImportTargetProblem(s.state, pending.read.collectionId);
-    const pagesMayCome =
-      (pending.read.collectionId === null || pending.read.collectionId === POSTS_COLLECTION_ID) &&
-      Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
-    if (target && !pagesMayCome) return { ok: false, message: target };
+    if (target && !pagesMayCome(s.state, pending.read)) return { ok: false, message: target };
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -762,7 +775,10 @@ export class PostsImport {
   private async planReview(
     s: ProjectSession,
     opening: string,
-    { kind, file, collectionId, zip, dump, backup }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'zip' | 'dump' | 'backup'>,
+    { kind, file, collectionId, pages: withPages, zip, dump, backup }: Pick<
+      PostReviewRead,
+      'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup'
+    >,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -832,14 +848,13 @@ export class PostsImport {
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
-        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519), and those the
-        // collection holds already, which the import's limits count apart (#3652). An import into Posts brings a
-        // WordPress export's pages too (#1847); one into another collection brings its posts alone.
-        const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
-        // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704).
-        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, {
+        // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704). The posts
+        // imported before, so a link to one this export leaves out still goes to its entry (#1519), and those the
+        // collection holds already, which the import's limits count apart (#3652). An import into the blog brings a
+        // WordPress export's pages too (#1847, #4200); one into another collection brings its posts alone.
+        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), kind === 'wordpress' && withPages, postTypes, {
           signal,
           onProgress: report,
           ...(keeping ? { keeping } : {}),
@@ -852,9 +867,9 @@ export class PostsImport {
         // is kept.
         if ('sites' in got) {
           if (!again && backup && backup.site === undefined && !got.dump)
-            return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current, password);
+            return this.offerSites(s, opening, { kind, file, collectionId, pages: withPages, backup }, got.sites, current, password);
           if (!again && !backup && dump === true && got.dump)
-            return this.offerSites(s, opening, { kind, file, collectionId, dump: got.dump }, got.sites, current);
+            return this.offerSites(s, opening, { kind, file, collectionId, pages: withPages, dump: got.dump }, got.sites, current);
           throw new Error(`${basename(file)} could not be read.`);
         }
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
@@ -1032,6 +1047,7 @@ export class PostsImport {
           kind,
           file,
           collectionId,
+          pages: withPages,
           ...(zip ? { zip } : {}),
           ...(dump ? { dump } : {}),
           ...(backup ? { backup } : {}),
