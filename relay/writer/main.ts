@@ -13,7 +13,7 @@ import { entryWriter } from './editor';
 import { documentPageWriter } from './page-writer';
 import type { WriterView } from './session';
 import { refreshDecisions, refreshDelivery, send } from './outbox';
-import { refreshReviews, reviews, sendWaitingDecisions } from './review';
+import { forgetQueue, refreshReviews, reviews, sendWaitingDecisions } from './review';
 import { reviewDetail, reviewQueue } from './review-view';
 import { formatDate } from './status';
 
@@ -381,6 +381,7 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
   // Anything still running for the link (a photo being kept, a submission being sealed or sent) checks that this
   // browser holds the link before it writes, and stops once it does not.
   await forgetGrant(grant.key);
+  forgetQueue(grant.key);
   tabs?.postMessage({ removed: grant.key });
   if (current(nav)) show(card('Removed', 'Nothing of this link is left in this browser.'));
 }
@@ -397,6 +398,7 @@ tabs?.addEventListener('message', (e: MessageEvent<{ removed?: string }>) => {
  */
 function removedElsewhere(key: string): void {
   if (syncing?.grant.key === key) stopSync();
+  forgetQueue(key);
   if (shown !== key) return;
   begin();
   show(card('Removed', 'This link was removed from this browser in another tab. Nothing of it is left here.'));

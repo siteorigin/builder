@@ -991,7 +991,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       );
       await readAgain(full, 0);
       await editor.page.locator('.review-item', { hasText: 'Revision 1' }).click();
-      await editor.page.getByText('The writer sent a newer revision, which this browser could not keep.').waitFor();
+      await editor.page.getByText('The writer sent a newer revision since, which this browser read but has not kept').waitFor();
       expect(await editor.page.getByRole('button', { name: 'Approve this revision' }).count()).toBe(0);
       // Nothing logged but the revision that could not be kept.
       expect([...writer.problems, ...editor.problems.filter((p) => !p.startsWith('Could not keep a submission for review'))]).toEqual([]);

@@ -33,8 +33,17 @@ export const reviews = (grant: GrantRecord): boolean => grant.invitation.grant.s
 
 export const reviewKey = (grant: GrantRecord, submissionId: string): string => `${grant.key}/${submissionId}`;
 
+/** Where a revision stands among its writer's: what tells its thread, and whether it is newer than another. */
+export interface RevisionPlace {
+  key: string;
+  writer: { grantId: string; generation: number };
+  assignmentId: string;
+  envelope: { context: { baseDigest: string; createdAt: number } };
+  receipt: { seq: number };
+}
+
 /** The revisions that answer one brief from one writer, its link's generation and the base it started from: one thread. */
-export const threadKey = (r: Pick<ReviewRecord, 'writer' | 'assignmentId' | 'envelope'>): string =>
+export const threadKey = (r: Pick<RevisionPlace, 'writer' | 'assignmentId' | 'envelope'>): string =>
   `${r.writer.grantId}/${r.writer.generation}/${r.assignmentId}/${r.envelope.context.baseDigest}`;
 
 /**
@@ -42,11 +51,11 @@ export const threadKey = (r: Pick<ReviewRecord, 'writer' | 'assignmentId' | 'env
  * it. Two sent while offline may reach the mailbox in either order; the signed time is the writer's own, and the
  * writer's page signs each revision later than the one before it whatever its clock says (sealDraft).
  */
-export const revisionOrder = (a: ReviewRecord, b: ReviewRecord): number =>
+export const revisionOrder = (a: RevisionPlace, b: RevisionPlace): number =>
   a.envelope.context.createdAt - b.envelope.context.createdAt || a.receipt.seq - b.receipt.seq;
 
 /** Whether a later revision of the same thread is held: the writer has moved on, and this one is not decided now. */
-export const superseded = (review: ReviewRecord, held: readonly ReviewRecord[]): boolean =>
+export const superseded = (review: RevisionPlace, held: readonly RevisionPlace[]): boolean =>
   held.some((r) => r.key !== review.key && threadKey(r) === threadKey(review) && revisionOrder(r, review) > 0);
 
 /** Run `fn` holding a lock named `name` across this browser's tabs, or at once where the browser has no Web Locks. */
@@ -72,11 +81,19 @@ const checks = new Map<string, QueueCheck>();
 export const queueCheck = (grant: GrantRecord): QueueCheck | undefined => checks.get(grant.key);
 
 /**
- * Revisions this page opened and verified but could not store, by review key: held in memory for as long as the page
- * is open, even once the mailbox no longer lists them, since a newer revision among them keeps its older ones undecided.
+ * Where each revision this page verified but has not stored stands, by review key: noted the moment it is verified and
+ * let go once it is stored, so a newer one keeps its older ones undecided at once, and for as long as the page is open
+ * if it cannot be stored, even after the mailbox lists it no more.
  */
-const unkeptHere = new Map<string, ReviewRecord>();
-const unkeptOf = (grant: GrantRecord): ReviewRecord[] => [...unkeptHere.values()].filter((r) => r.grantKey === grant.key);
+const notStored = new Map<string, RevisionPlace & { grantKey: string }>();
+const notStoredOf = (grant: GrantRecord): RevisionPlace[] => [...notStored.values()].filter((r) => r.grantKey === grant.key);
+
+/** Let go of what this page remembers of a link's queue, once the link is removed from this browser. */
+export function forgetQueue(grantKey: string): void {
+  for (const [key, place] of notStored) if (place.grantKey === grantKey) notStored.delete(key);
+  for (const refusal of refusedHere) if (refusal.startsWith(`${grantKey}/`)) refusedHere.delete(refusal);
+  checks.delete(grantKey);
+}
 
 /**
  * Submissions refused for what they are, by link, message and digest: not fetched again while the page is open. One
@@ -139,6 +156,15 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
         }
         const { value } = opened;
         const key = reviewKey(grant, value.envelope.context.submissionId);
+        const { context } = value.envelope;
+        notStored.set(key, {
+          key,
+          grantKey: grant.key,
+          writer: { grantId: value.writer.scope.grantId, generation: value.writer.scope.generation },
+          assignmentId: context.assignmentId,
+          envelope: { context: { baseDigest: context.baseDigest, createdAt: context.createdAt } },
+          receipt: { seq: receipt.seq }
+        });
         const photos = await Promise.all(
           value.attachments.map(async (a, i) => ({
             attachmentId: a.attachmentId,
@@ -179,12 +205,11 @@ export async function refreshReviews(client: MailboxClient, grant: GrantRecord):
           // Storage full or failing: this one is tried again next time, and the rest still are now.
           console.error('Could not keep a submission for review', error);
           check.unsaved++;
-          unkeptHere.set(record.key, record);
           continue;
         }
+        notStored.delete(key);
         // The grant removed from this browser meanwhile keeps nothing more.
         if (!stored) return kept;
-        unkeptHere.delete(record.key);
         held.add(record.submissionId);
         kept++;
       }
@@ -202,9 +227,9 @@ export function decisionProblem(grant: GrantRecord, review: ReviewRecord, held: 
   if (review.decision) return 'This revision is decided.';
   if (grant.claim.expiresAt <= now) return 'This link has ended: nothing more can be sent with it.';
   if (superseded(review, held)) return SUPERSEDED;
-  // A newer revision this page read but could not store: the writer has moved on all the same.
-  if (superseded(review, unkeptOf(grant)))
-    return 'The writer sent a newer revision, which this browser could not keep. Free some space, and review that one once it shows.';
+  // A newer revision this page verified but has not stored: the writer has moved on all the same.
+  if (superseded(review, notStoredOf(grant)))
+    return 'The writer sent a newer revision since, which this browser read but has not kept, so this one is not decided here.';
   return null;
 }
 
@@ -250,7 +275,7 @@ export async function decide(
       envelope: sealed.envelope,
       body: sealed.body
     };
-    const outcome = await installDecision(grant.key, review.key, record, (r, all) => !superseded(r, [...all, ...unkeptOf(grant)]));
+    const outcome = await installDecision(grant.key, review.key, record, (r, all) => !superseded(r, [...all, ...notStoredOf(grant)]));
     if (!outcome.review) return REMOVED;
     if (!outcome.installed) return outcome.review.decision ? DECIDED_ELSEWHERE : SUPERSEDED;
     return outcome.review;
