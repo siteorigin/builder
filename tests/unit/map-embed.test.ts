@@ -548,8 +548,12 @@ describe('the Map and Embed components', () => {
   });
 
   it('leaves the caption of a compact map or embed that shows nothing out of the markdown mirror (#4676)', () => {
-    for (const id of ['block.map', 'block.embed']) {
-      const block = placed(id, { caption: 'Hidden words' });
+    for (const [id, props] of [
+      ['block.map', {}],
+      ['block.embed', {}],
+      ['block.embed', { url: 'http://cal.com/harbour-studio/consultation' }]
+    ] as const) {
+      const block = placed(id, { ...props, caption: 'Hidden words' });
       const md = generateProject(applyOperations(block.s, [{ type: 'site.update', markdownMirrors: true }]).state).get(
         'static/contact/index.html.md'
       )!;
