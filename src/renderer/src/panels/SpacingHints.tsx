@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useSyncExternalStore } from 'react';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { scopeForWidth } from '@shared/styles';
-import { refExists, refFromDesc } from '@shared/model';
+import { boundaryOf, refExists, refFromDesc, studioRef, studioRefFromDesc } from '@shared/model';
 import type { FrameCollapse, FrameSpacing } from '../lib/payload';
 import { groupTokens, spacingTarget } from '../lib/spacing-drag';
 import {
@@ -26,14 +26,21 @@ import { chromeLabel } from './canvas/SelectionChrome';
 const TAG_H = 20;
 const TAG_CHAR = 7;
 const TAG_PAD = 14;
-/** Room kept between a tag and either side of what the canvas shows (as tagAt keeps it). */
+/** Room kept between a tag and either side of what the canvas shows (as tagAt keeps it), and between a collapsed
+ *  margin's line and its tag. */
 const TAG_ROOM = 8;
+const TAG_GAP = 4;
 
-/** The name the canvas gives the box whose margin wins, when the page names it and it is still in the project. */
-function winnerName(state: ProjectState, c: FrameCollapse): string | null {
+/**
+ * The name the canvas gives the box whose margin wins, when the page names it and it is still in the project: as the
+ * selection chip would name it (a placed section by its placement, not the element its design draws it with), and in
+ * Component Studio as one of the edited component's own nodes.
+ */
+function winnerName(state: ProjectState, c: FrameCollapse, studio: string | null): string | null {
   if (!c.desc) return null;
-  const ref = refFromDesc(state, c.desc);
-  return ref && refExists(state, ref) ? chromeLabel(state, ref) : null;
+  const found = studio ? studioRefFromDesc(state, studio, c.desc) : refFromDesc(state, c.desc);
+  const ref = found && studio ? studioRef(state, studio, found) : found;
+  return ref && refExists(state, ref) ? chromeLabel(state, boundaryOf(state, ref)) : null;
 }
 
 /**
@@ -49,7 +56,8 @@ export function SpacingHints({
   scroller,
   spacing,
   zoom,
-  viewport
+  viewport,
+  studio = null
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -62,6 +70,8 @@ export function SpacingHints({
   spacing: FrameSpacing;
   zoom: number;
   viewport: number;
+  /** In Component Studio, the component being edited: the preview names its nodes in a context of its own. */
+  studio?: string | null;
 }) {
   useSyncExternalStore(subscribeSpacingHint, spacingHintVersion);
   const prop = spacingHint();
@@ -90,18 +100,27 @@ export function SpacingHints({
         if (!band) return null;
         const px = s.box === 'padding' ? spacing.padding[s.side] : spacing.margin[s.side];
         const text = collapse
-          ? collapseText(collapse, winnerName(state, collapse))
+          ? collapseText(collapse, winnerName(state, collapse, studio))
           : hintText(target ? shownSide(state, target, shown, s) : undefined, px, names);
-        // A side with no space is drawn as a line along its edge, as the handles draw one.
-        const edge =
-          band.width < 2 ? { ...band, left: band.left - 1, width: 2 } : band.height < 2 ? { ...band, top: band.top - 1, height: 2 } : null;
+        // A side with no space is drawn as a line along its edge, as the handles draw one; a collapsed margin's always
+        // runs along the edge, however little of it is on screen.
+        const edge = collapse
+          ? { ...band, top: band.top - 1, height: 2 }
+          : band.width < 2
+            ? { ...band, left: band.left - 1, width: 2 }
+            : band.height < 2
+              ? { ...band, top: band.top - 1, height: 2 }
+              : null;
         // A long tag is cut short to what the canvas shows, rather than running off it.
-        const width = Math.max(0, Math.min(text.length * TAG_CHAR + TAG_PAD, clip.right - clip.left - TAG_ROOM));
-        const tag = tagAt(band, clip, { width, height: TAG_H });
+        const room = Math.max(0, clip.right - clip.left - TAG_ROOM);
+        const width = Math.min(text.length * TAG_CHAR + TAG_PAD, room);
+        // A collapsed margin's tag sits beside its line, in the margin's own space, so it never covers the line.
+        const at = collapse ? { ...band, top: band.top + (s.side === 'top' ? -1 : 1) * (TAG_H / 2 + TAG_GAP) } : band;
+        const tag = tagAt(at, clip, { width, height: TAG_H });
         return (
           <div key={`${s.box}-${s.side}`} data-side={`${s.box}-${s.side}`} data-collapsed={collapse ? '' : undefined}>
             <div className={`ov-space-band hint ${s.box}${edge ? ' edge' : ''}${collapse ? ' collapsed' : ''}`} style={edge ?? band} />
-            <div className="ov-space-tag" style={{ ...tag, maxWidth: width }}>
+            <div className="ov-space-tag" style={{ ...tag, maxWidth: room }}>
               {text}
             </div>
           </div>

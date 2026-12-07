@@ -101,6 +101,15 @@ function queryWidthOf(el) {
   }
   return null;
 }
+/** Which of a box's margins collapse into a larger one: a page the reading trips on (odd markup) still gets its report. */
+function collapseOf(el) {
+  try {
+    return marginCollapse(el);
+  } catch {
+    return null;
+  }
+}
+
 export function sendRects() {
   const t0 = bridge.timeRects ? performance.now() : 0;
   const selEls = bridge.selected ? findAll(bridge.selected) : [];
@@ -145,7 +154,7 @@ export function sendRects() {
   const box =
     bridge.mode === 'edit' && first >= 0 && !bridge.selected.part && bridge.selected.slot === undefined ? spacingOf(selEls[first]) : null;
   // Read in the same pass, after the boxes above have brought the page's layout up to date: no further reflow.
-  const collapse = box ? marginCollapse(selEls[first]) : null;
+  const collapse = box ? collapseOf(selEls[first]) : null;
   const spacing = box && {
     ...box,
     layout: layoutReport(selEls[first]),

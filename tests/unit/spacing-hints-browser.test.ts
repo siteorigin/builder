@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import type { InstanceNode } from '@shared/types';
+import { refLabel } from '@shared/model';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://spacing-hints.test';
@@ -237,13 +238,35 @@ describe.skipIf(!browserInstalled)('Style panel spacing rows mark their sides on
     expect((await bands()).map((b) => b.tag)).toEqual(['Collapses with the 24px top margin of the element below']);
   });
 
+  it('names the box whose margin wins as the selection chip would, placing the tag clear of the line', async () => {
+    const st = createStarterState('business', 'Spacing', true);
+    const project = JSON.stringify(st).replace(/</g, '\\u003c');
+    const home = st.pages[st.site.homePageId];
+    const placed = home.nodes[home.rootIds[0]] as InstanceNode;
+    const label = refLabel(st, { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: placed.id });
+    const winner = (ctx: string, node: string) => ({ bottom: { px: 24, side: 'top', relation: 'next', desc: { ctx, node, items: '' } } });
+    await open({ project, collapse: winner(`page:${home.id}`, placed.id) });
+    await control('marginBlockEnd').hover();
+    const [marked] = await bands();
+    expect(marked.tag).toBe(`Collapses with the 24px top margin of ${label} below`);
+    // Under the 2px line along the bottom edge (169px to 171px), not over it.
+    expect(marked.tagAt[1]).toBeGreaterThanOrEqual(171);
+    await page.context().close();
+    // One no longer in the project is told by where it stands.
+    await open({ project, collapse: winner(`page:${home.id}`, 'gone') });
+    await control('marginBlockEnd').hover();
+    expect((await bands()).map((b) => b.tag)).toEqual(['Collapses with the 24px top margin of the element below']);
+  });
+
   it('cuts a collapsed margin\u2019s long tag short to what the canvas shows', async () => {
     await open({
       clip: { left: 120, top: 0, right: 300, bottom: 400 },
       collapse: { bottom: { px: 24, side: 'top', relation: 'next', desc: null } }
     });
     await control('marginBlockEnd').hover();
-    const tag = await page.locator('#canvas .ov-space-tag').evaluate((el) => ({ left: parseFloat(el.style.left), max: el.style.maxWidth }));
+    const tag = await page.evaluate<{ left: number; max: string }>(
+      `(() => { const el = document.querySelector('#canvas .ov-space-tag'); return { left: parseFloat(el.style.left), max: el.style.maxWidth }; })()`
+    );
     // As wide as the 180px the canvas shows, less the room kept either side; Canvas.css ends what is cut with an ellipsis.
     expect(tag).toEqual({ left: 124, max: '172px' });
   });

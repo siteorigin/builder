@@ -178,6 +178,8 @@ describe('collapsed vertical margins on the spacing hints (#4513)', () => {
     expect(hintCollapse(withCollapse, { box: 'padding', side: 'bottom' })).toBeNull();
     expect(hintCollapse({ collapse: { bottom: winner } } as never, { box: 'margin', side: 'left' })).toBeNull();
     expect(hintCollapse({}, { box: 'margin', side: 'bottom' })).toBeNull();
+    const above = { ...winner, side: 'bottom' as const, relation: 'previous' as const };
+    expect(hintCollapse({ collapse: { top: above } }, { box: 'margin', side: 'top' })).toBe(above);
   });
 
   it('marks a collapsed margin along the border edge, with no depth', () => {
@@ -190,6 +192,8 @@ describe('collapsed vertical margins on the spacing hints (#4513)', () => {
       width: 150,
       height: 0
     });
+    // Scrolled out of what the canvas shows: nothing to mark.
+    expect(clipBand(collapseEdge(box, 'bottom'), { left: 0, top: 0, right: 600, bottom: 300 })).toBeNull();
   });
 
   it('says which margin it collapses with, by name where the editor knows the box', () => {
@@ -199,6 +203,7 @@ describe('collapsed vertical margins on the spacing hints (#4513)', () => {
       'Collapses with the 40px bottom margin of the element above'
     );
     expect(collapseText({ ...winner, relation: 'parent', px: 48 }, null)).toBe('Collapses with the 48px top margin of its parent');
+    expect(collapseText({ ...winner, px: 23.5 }, null)).toBe('Collapses with the 24px top margin of the element below');
     expect(collapseText({ ...winner, relation: 'parent', px: 48 }, 'Section')).toBe(
       'Collapses with the 48px top margin of its parent Section'
     );
@@ -208,6 +213,7 @@ describe('collapsed vertical margins on the spacing hints (#4513)', () => {
     );
     expect(collapseText({ ...winner, relation: 'ancestor' }, null)).toBe('Collapses with the 24px top margin of an element around it');
     expect(collapseText({ ...winner, relation: 'below' }, null)).toBe('Collapses with the 24px top margin of an element below');
+    expect(collapseText({ ...winner, relation: 'descendant' }, null)).toBe('Collapses with the 24px top margin of an element inside it');
     expect(collapseText({ ...winner, side: 'bottom', relation: 'self' }, 'Ignored')).toBe('Collapses with its own 24px bottom margin');
   });
 });

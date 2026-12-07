@@ -4,9 +4,13 @@
 
 import { CHILD_NODES, parentOf } from './readability.js';
 
-/** The most margins one walk takes in, and the most nodes it looks at among a box's children: past that it says nothing. */
+/**
+ * The most margins one walk takes in, the most nodes it looks at among boxes' children, and the most wrappers laid out
+ * as their own children it steps past to a box's container: past any of them it says nothing.
+ */
 const MOST_MARGINS = 24;
 const MOST_NODES = 200;
+const MOST_WRAPPERS = 16;
 /** Within this many pixels two lengths are the same: the page lays boxes out on fractions of a pixel. */
 const NEAR = 0.5;
 
@@ -29,6 +33,42 @@ const OWN_CONTEXT = new Set([
   'inline-table'
 ]);
 
+/** Elements that lay out on their own terms whatever their display says: a fieldset, a button, a details, and replaced
+ *  elements. Their children's margins never meet theirs. */
+const OWN_LAYOUT = new Set([
+  'fieldset',
+  'legend',
+  'button',
+  'details',
+  'summary',
+  'input',
+  'select',
+  'textarea',
+  'img',
+  'video',
+  'audio',
+  'iframe',
+  'object',
+  'embed',
+  'canvas',
+  'meter',
+  'progress'
+]);
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+
+// Read through the prototypes: a form's controls are also its properties by name (an input named "contains").
+const CONTAINS = Node.prototype.contains;
+const COMPARE = Node.prototype.compareDocumentPosition;
+const GET_ATTRIBUTE = Element.prototype.getAttribute;
+const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name)?.get;
+const SHADOW_ROOT = getter(Element.prototype, 'shadowRoot');
+const ASSIGNED_SLOT = getter(Element.prototype, 'assignedSlot');
+const OFFSET_HEIGHT = getter(HTMLElement.prototype, 'offsetHeight');
+const contains = (a, b) => CONTAINS.call(a, b);
+const attr = (el, name) => GET_ATTRIBUTE.call(el, name);
+/** Whether a box is laid out somewhere other than where it sits in the page's tree: in or as a shadow root's slot. */
+const reslotted = (el) => !!(SHADOW_ROOT && SHADOW_ROOT.call(el)) || !!(ASSIGNED_SLOT && ASSIGNED_SLOT.call(el));
+
 const px = (v) => {
   const x = Number.parseFloat(v);
   return Number.isFinite(x) ? x : 0;
@@ -42,35 +82,51 @@ function reader() {
   const styles = new Map();
   const flows = new Map();
   let nodes = 0;
-  const style = (el) => {
-    let s = styles.get(el);
-    if (!s) styles.set(el, (s = getComputedStyle(el)));
-    return s;
-  };
-  return {
-    style,
+  const r = {
+    style: (el) => {
+      let s = styles.get(el);
+      if (!s) styles.set(el, (s = getComputedStyle(el)));
+      return s;
+    },
     flows,
+    /** Set when the walk met something it cannot read (its budget spent, a shadow tree): it then says nothing at all. */
+    unknown: false,
     /** Count a node looked at; false once the budget is spent. */
-    spend: () => ++nodes <= MOST_NODES
+    spend: () => {
+      if (++nodes <= MOST_NODES) return true;
+      r.unknown = true;
+      return false;
+    }
   };
+  return r;
 }
 
-/** The element that lays a box out, past any laid out as their own children. */
+/** The element that lays a box out, past any laid out as their own children; null where that cannot be told. */
 function layoutParent(r, el) {
   let p = parentOf(el);
-  while (p && r.style(p).display === 'contents') p = parentOf(p);
+  for (let i = 0; p && r.style(p).display === 'contents'; i++) {
+    if (i >= MOST_WRAPPERS) {
+      r.unknown = true;
+      return null;
+    }
+    p = parentOf(p);
+  }
+  if (p && reslotted(p)) {
+    r.unknown = true;
+    return null;
+  }
   return p;
 }
 
 /** Whether a box's margins meet its children's, as far as what it is goes: no new block formatting context. */
 function sharesContext(r, el) {
-  if (el === document.documentElement) return false;
+  if (el === document.documentElement || el.namespaceURI !== HTML_NS || OWN_LAYOUT.has(el.localName)) return false;
   const s = r.style(el);
   if (OWN_CONTEXT.has(s.display) || !FLOW_CONTAINER.has(s.display)) return false;
   if (s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) return false;
   if (!/^(visible|clip)$/.test(s.overflowX) || !/^(visible|clip)$/.test(s.overflowY)) return false;
   if (s.contain && /layout|paint|content|strict/.test(s.contain)) return false;
-  if (s.containerType && s.containerType !== 'normal') return false;
+  if (s.containerType && /size/.test(s.containerType)) return false;
   if (s.contentVisibility && s.contentVisibility !== 'visible') return false;
   if (s.columnCount !== 'auto' || s.columnWidth !== 'auto' || s.columnSpan === 'all') return false;
   if (s.alignContent && s.alignContent !== 'normal') return false;
@@ -82,7 +138,11 @@ function sharesContext(r, el) {
  * a flex or grid item, a float, a box taken out of the flow, an inline box, or one set in vertical writing.
  */
 function inFlowBlock(r, el) {
-  if (!el || el.nodeType !== 1 || el === document.documentElement) return false;
+  if (!el || el.nodeType !== 1 || el === document.documentElement || el.namespaceURI !== HTML_NS) return false;
+  if (reslotted(el)) {
+    r.unknown = true;
+    return false;
+  }
   const s = r.style(el);
   if (!BLOCK_LEVEL.has(s.display) || s.float !== 'none' || !/^(static|relative|sticky)$/.test(s.position)) return false;
   if (s.writingMode !== 'horizontal-tb') return false;
@@ -92,16 +152,18 @@ function inFlowBlock(r, el) {
   return FLOW_CONTAINER.has(ps.display) && ps.writingMode === 'horizontal-tb';
 }
 
-/** Whether white space in an element's text lays out as it is written, making line boxes of its own. */
-const keepsSpace = (s) =>
-  s.whiteSpaceCollapse
-    ? !/^(collapse|preserve-breaks)$/.test(s.whiteSpaceCollapse)
-    : /^pre/.test(s.whiteSpace) || s.whiteSpace === 'break-spaces';
+/** Whether white space in an element's text is kept in any way (spaces or line breaks), so it may make a line. */
+const keepsSpace = (s) => (s.whiteSpaceCollapse ? s.whiteSpaceCollapse !== 'collapse' : !/^(normal|nowrap)$/.test(s.whiteSpace));
+/** Text that is more than white space the page collapses away (a no-break space is not). */
+const VISIBLE_TEXT = /[^ \t\n\r\f]/;
+/** Out of the flow, but placed by where the flow is: a float, or a box positioned from its place in the flow. */
+const asideOf = (s) => s.float !== 'none' || /^(absolute|fixed)$/.test(s.position);
 
 /**
  * What a box lays out inside it, in order, past any laid out as their own children: 'block' for a box in the flow,
- * 'content' for anything that makes a line (text, an inline box), leaving out what takes no part (white space that
- * collapses away, comments, hidden or floated boxes, boxes taken out of the flow). Null past the budget.
+ * 'content' for anything that makes a line (text, an inline box, a list marker, generated content), and 'aside' for a
+ * float or positioned box (placed by where the margins put the flow, so moving with them), leaving out what takes no
+ * part (white space that collapses away, comments, hidden boxes). Null past the budget, or for a shadow tree's host.
  */
 function flowOf(r, box) {
   if (r.flows.has(box)) return r.flows.get(box);
@@ -109,14 +171,23 @@ function flowOf(r, box) {
   // Generated content (a clearfix's ::before) is a box of its own at either end, standing between margins.
   const generated = (p, which) => {
     const g = getComputedStyle(p, which);
-    return g.display !== 'none' && g.content !== 'none' && g.content !== 'normal';
+    if (g.display === 'none' || g.content === 'none' || g.content === 'normal') return;
+    out.push({ kind: asideOf(g) ? 'aside' : 'content', node: null });
   };
   const walk = (p) => {
-    if (generated(p, '::before')) out.push({ kind: 'content', node: null });
+    if (reslotted(p)) {
+      r.unknown = true;
+      return false;
+    }
+    const ps = r.style(p);
+    // A list item's marker sits on a line of its own beside the first box.
+    if (p === box && /list-item/.test(ps.display) && (ps.listStyleType !== 'none' || ps.listStyleImage !== 'none'))
+      out.push({ kind: 'content', node: null });
+    generated(p, '::before');
     for (const n of CHILD_NODES.call(p)) {
       if (!r.spend()) return false;
       if (n.nodeType === 3) {
-        if (n.data.trim() || (n.data && keepsSpace(r.style(p)))) out.push({ kind: 'content', node: n });
+        if (VISIBLE_TEXT.test(n.data) || (n.data && keepsSpace(ps))) out.push({ kind: 'content', node: n });
         continue;
       }
       if (n.nodeType !== 1) continue;
@@ -125,10 +196,10 @@ function flowOf(r, box) {
         if (!walk(n)) return false;
         continue;
       }
-      if (s.display === 'none' || s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) continue;
-      out.push({ kind: BLOCK_LEVEL.has(s.display) ? 'block' : 'content', node: n });
+      if (s.display === 'none') continue;
+      out.push({ kind: asideOf(s) ? 'aside' : BLOCK_LEVEL.has(s.display) ? 'block' : 'content', node: n });
     }
-    if (generated(p, '::after')) out.push({ kind: 'content', node: null });
+    generated(p, '::after');
     return true;
   };
   const flow = walk(box) ? out : null;
@@ -143,8 +214,11 @@ function flowOf(r, box) {
 function selfCollapses(r, el, depth = 0) {
   if (depth > 3 || !sharesContext(r, el)) return false;
   const s = r.style(el);
+  if (s.clear !== 'none') return false;
   if (px(s.borderTopWidth) || px(s.borderBottomWidth) || px(s.paddingTop) || px(s.paddingBottom) || px(s.minHeight)) return false;
-  if (Element.prototype.getBoundingClientRect.call(el).height > 0) return false;
+  // The height it takes in the flow, before any transform squashes what is drawn.
+  if ((OFFSET_HEIGHT && el instanceof HTMLElement ? OFFSET_HEIGHT.call(el) : rect(el).height) > 0) return false;
+  if (!autoHeight(r, el) && px(s.height) > 0) return false;
   const flow = flowOf(r, el);
   return !!flow && flow.every((f) => f.kind === 'block' && selfCollapses(r, f.node, depth + 1));
 }
@@ -171,13 +245,16 @@ function besideOf(r, el, dir) {
   const flow = p && flowOf(r, p);
   if (!flow) return null;
   const at = flow.findIndex((f) => f.node === el);
-  if (at < 0) return null;
+  if (at < 0) {
+    r.unknown = true;
+    return null;
+  }
   const next = flow[at + dir];
   if (!next) return { edge: p };
   return next.kind === 'block' ? { sibling: next.node } : null;
 }
 
-/** The first or last box in flow inside `el`, when nothing that makes a line comes before (or after) it. */
+/** The first or last box in flow inside `el`, when nothing that makes a line, or a float, comes before (or after) it. */
 function endChild(r, el, dir) {
   const flow = flowOf(r, el);
   if (!flow || !flow.length) return null;
@@ -193,31 +270,41 @@ function meets(r, el, side) {
   const s = r.style(el);
   const out = [];
   const top = side === 'top';
-  // A box cleared past a float may stand off from what is above it: the walk says nothing past it.
-  const cleared = s.clear !== 'none';
-  if (!(top && cleared)) {
-    const by = besideOf(r, el, top ? -1 : 1);
-    if (by?.sibling && inFlowBlock(r, by.sibling) && (top || r.style(by.sibling).clear === 'none'))
-      out.push([by.sibling, top ? 'bottom' : 'top']);
-    else if (by?.edge && inFlowBlock(r, by.edge) && sharesContext(r, by.edge)) {
-      const ps = r.style(by.edge);
-      const open = top
-        ? !px(ps.borderTopWidth) && !px(ps.paddingTop) && ps.clear === 'none'
-        : !px(ps.borderBottomWidth) && !px(ps.paddingBottom) && autoHeight(r, by.edge);
-      if (open) out.push([by.edge, side]);
-    }
+  // Clearance (a box cleared past a float) can stand between margins that would otherwise meet: the walk goes through
+  // no cleared box but the selected one, and from that one never above it.
+  const open = (e) => inFlowBlock(r, e) && r.style(e).clear === 'none';
+  if (top && s.clear !== 'none') return out;
+  const by = besideOf(r, el, top ? -1 : 1);
+  if (by?.sibling && open(by.sibling)) out.push([by.sibling, top ? 'bottom' : 'top']);
+  else if (by?.edge && open(by.edge) && sharesContext(r, by.edge)) {
+    const ps = r.style(by.edge);
+    const meet = top
+      ? !px(ps.borderTopWidth) && !px(ps.paddingTop)
+      : !px(ps.borderBottomWidth) && !px(ps.paddingBottom) && autoHeight(r, by.edge);
+    if (meet) out.push([by.edge, side]);
   }
   if (sharesContext(r, el)) {
-    const open = top ? !px(s.borderTopWidth) && !px(s.paddingTop) : !px(s.borderBottomWidth) && !px(s.paddingBottom) && autoHeight(r, el);
-    const child = open && endChild(r, el, top ? 1 : -1);
-    if (child && inFlowBlock(r, child) && (!top || r.style(child).clear === 'none')) out.push([child, side]);
+    const meet = top ? !px(s.borderTopWidth) && !px(s.paddingTop) : !px(s.borderBottomWidth) && !px(s.paddingBottom) && autoHeight(r, el);
+    const child = meet && endChild(r, el, top ? 1 : -1);
+    if (child && open(child)) out.push([child, side]);
   }
   if (selfCollapses(r, el)) out.push([el, top ? 'bottom' : 'top']);
   return out;
 }
 
 const marginOf = (r, el, side) => px(side === 'top' ? r.style(el).marginTop : r.style(el).marginBottom);
-const rect = (el) => Element.prototype.getBoundingClientRect.call(el);
+function rect(el) {
+  return Element.prototype.getBoundingClientRect.call(el);
+}
+
+/** Whether a box is drawn away from where the flow puts it (an offset, stuck, or transformed), so its edges on screen
+ *  say nothing about its margins. */
+function displaced(r, el) {
+  const s = r.style(el);
+  if (s.position === 'sticky') return true;
+  if (s.position === 'relative' && ['top', 'right', 'bottom', 'left'].some((k) => s[k] !== 'auto' && px(s[k]) !== 0)) return true;
+  return [s.transform, s.translate, s.scale, s.rotate].some((v) => v && v !== 'none');
+}
 
 /**
  * Whether the page lays the boxes out as the margins collapsing says it should, at the edge `el`'s own margin is on:
@@ -226,6 +313,7 @@ const rect = (el) => Element.prototype.getBoundingClientRect.call(el);
  * margin that still pushes something away.
  */
 function laidOutCollapsed(r, el, side, direct, collapsed) {
+  if (displaced(r, el)) return false;
   const own = rect(el);
   let checked = 0;
   for (const [first, oside] of direct) {
@@ -235,13 +323,14 @@ function laidOutCollapsed(r, el, side, direct, collapsed) {
     for (let i = 0; oside !== side && other && i < 4 && selfCollapses(r, other); i++)
       other = besideOf(r, other, side === 'top' ? -1 : 1)?.sibling ?? null;
     if (!other || selfCollapses(r, other)) continue;
+    if (displaced(r, other)) return false;
     const o = rect(other);
     let ok;
     if (oside !== side) {
       // The box beside it: the space between them is the collapsed margin.
       const gap = side === 'top' ? own.top - o.bottom : o.top - own.bottom;
       ok = Math.abs(gap - collapsed) <= NEAR;
-    } else if (other.contains(el)) {
+    } else if (contains(other, el)) {
       // Its container: flush, rather than pushed in by the margin.
       ok = side === 'top' ? Math.abs(own.top - o.top) <= NEAR : Math.abs(o.bottom - own.bottom) <= NEAR;
     } else {
@@ -256,11 +345,12 @@ function laidOutCollapsed(r, el, side, direct, collapsed) {
 
 /** How the margin that wins stands to the box: its own other side, its container (or one further out), its own
  *  child (or one further in), the box just above or below it, or one further off that way. */
-function relationOf(r, el, other) {
+function relationOf(r, el, other, side) {
   if (other === el) return 'self';
-  if (other.contains(el)) return other === layoutParent(r, el) ? 'parent' : 'ancestor';
-  if (el.contains(other)) return layoutParent(r, other) === el ? 'child' : 'descendant';
-  const before = !!(el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_PRECEDING);
+  if (contains(other, el)) return other === layoutParent(r, el) ? 'parent' : 'ancestor';
+  // Its own first child's top margin, or last child's bottom one: any other inside it is further in.
+  if (contains(el, other)) return endChild(r, el, side === 'top' ? 1 : -1) === other ? 'child' : 'descendant';
+  const before = !!(COMPARE.call(el, other) & Node.DOCUMENT_POSITION_PRECEDING);
   const beside = besideOf(r, el, before ? -1 : 1)?.sibling === other;
   return before ? (beside ? 'previous' : 'above') : beside ? 'next' : 'below';
 }
@@ -284,6 +374,7 @@ function collapsedInto(r, el, side) {
     all.push([e, sd]);
     if (all.length > MOST_MARGINS) return null;
     const next = meets(r, e, sd);
+    if (r.unknown) return null;
     if (!direct) direct = next;
     for (const [n, ns] of next) {
       const sides = seen.get(n) ?? new Set();
@@ -293,30 +384,32 @@ function collapsedInto(r, el, side) {
       queue.push([n, ns]);
     }
   }
+  // The largest of the others, the nearest on a tie; it wins only when larger than this one by more than rounding.
   let winner = null;
-  let most = own;
+  let most = -Infinity;
   let least = 0;
   for (const [e, sd] of all) {
     const m = marginOf(r, e, sd);
     least = Math.min(least, m);
     if (e === el && sd === side) continue;
-    if (m > most + NEAR) {
+    if (m > most) {
       most = m;
       winner = [e, sd];
     }
   }
-  if (!winner) return null;
+  if (!winner || most <= own + NEAR) return null;
   const positive = Math.max(own, ...all.map(([e, sd]) => marginOf(r, e, sd)));
   if (!laidOutCollapsed(r, el, side, direct, positive + least)) return null;
   const [w, wside] = winner;
-  const named = w.hasAttribute('data-so-ctx') && w.hasAttribute('data-so-node');
+  const relation = relationOf(r, el, w, wside);
+  if (r.unknown) return null;
+  const ctx = attr(w, 'data-so-ctx');
+  const node = attr(w, 'data-so-node');
   return {
     px: Math.round(most * 100) / 100,
     side: wside,
-    relation: relationOf(r, el, w),
-    ...(named
-      ? { ctx: w.getAttribute('data-so-ctx'), node: w.getAttribute('data-so-node'), items: w.getAttribute('data-so-items') || '' }
-      : {})
+    relation,
+    ...(ctx && node ? { ctx, node, items: attr(w, 'data-so-items') || '' } : {})
   };
 }
 
@@ -328,6 +421,11 @@ function collapsedInto(r, el, side) {
 export function marginCollapse(el) {
   const r = reader();
   if (!inFlowBlock(r, el)) return null;
+  // Inside columns, a break can fall between margins that would otherwise meet: nothing is said there.
+  for (let a = parentOf(el), i = 0; a; a = parentOf(a), i++) {
+    const s = r.style(a);
+    if (i > 64 || s.columnCount !== 'auto' || s.columnWidth !== 'auto') return null;
+  }
   const top = collapsedInto(r, el, 'top');
   const bottom = collapsedInto(reader(), el, 'bottom');
   return top || bottom ? { top, bottom } : null;

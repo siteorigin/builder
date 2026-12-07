@@ -51,12 +51,7 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
   const read = async (html: string): Promise<{ top: Winner; bottom: Winner } | null> => {
     await page.setContent(`<!doctype html><html><head><style>body{margin:0}</style></head><body>${html}</body></html>`);
     await page.addScriptTag({ content: script });
-    return page.evaluate(() =>
-      (window as unknown as { marginCollapse: (el: Element) => unknown }).marginCollapse(document.getElementById('sel')!)
-    ) as Promise<{
-      top: Winner;
-      bottom: Winner;
-    } | null>;
+    return page.evaluate<{ top: Winner; bottom: Winner } | null>(`window.marginCollapse(document.getElementById('sel'))`);
   };
 
   it('marks a bottom margin that meets the larger top margin of the box below, naming it', async () => {
@@ -189,6 +184,127 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
       `<div id="sel" style="margin-bottom:10px">A</div><div style="margin:4px 0"></div><div style="margin-top:20px">C</div>`
     );
     expect(past?.bottom).toMatchObject({ px: 20, side: 'top', relation: 'below' });
+  });
+
+  it('names the repeated item a winner is shown for, a small margin, and a group a negative margin pulls in', async () => {
+    const named = await read(
+      `<div id="sel" style="margin-bottom:2px">A</div><p data-so-ctx="page:home" data-so-node="n2" data-so-items="i1" style="margin-top:24px">B</p>`
+    );
+    expect(named?.bottom).toEqual({ px: 24, side: 'top', relation: 'next', ctx: 'page:home', node: 'n2', items: 'i1' });
+    // 40 above, 10 here and -15 on its first child collapse into 25: still the 40px margin that wins.
+    const pulled = await read(
+      `<div style="margin-bottom:40px">A</div><div id="sel" style="margin-top:10px"><p style="margin-top:-15px">B</p></div>`
+    );
+    expect(pulled?.top).toEqual({ px: 40, side: 'bottom', relation: 'previous' });
+  });
+
+  it('names the larger of two near margins, and a child past an empty first child as one further in', async () => {
+    const near = await read(
+      `<div id="sel" style="margin-bottom:12px">A</div><div style="margin-top:40px"></div><div style="margin-top:40.4px">C</div>`
+    );
+    expect(near?.bottom).toMatchObject({ px: 40.4, relation: 'below' });
+    const inner = await read(
+      `<div style="height:20px"></div><section id="sel" style="margin-top:12px"><div></div><div style="margin-top:40px">x</div></section>`
+    );
+    expect(inner?.top).toEqual({ px: 40, side: 'top', relation: 'descendant' });
+  });
+
+  it('marks nothing where something between the margins moves with them (#4513 review)', async () => {
+    // A float between two blocks is placed where the first one's margin ends.
+    expect(
+      await read(`<main style="display:flow-root;position:relative">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div>
+        <div style="float:left;width:8px;height:8px"></div>
+        <div style="height:20px;margin-top:40px">B</div></main>`)
+    ).toBeNull();
+    // So is a box positioned from its place in the flow.
+    expect(
+      await read(`<main style="display:flow-root;position:relative">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div>
+        <div style="position:absolute;left:0;width:8px;height:8px"></div>
+        <div style="height:20px;margin-top:40px">B</div></main>`)
+    ).toBeNull();
+    // An empty last child cleared past a float keeps its margins from its parent's.
+    expect(
+      await read(`<main style="display:flow-root">
+        <section id="sel" style="margin-bottom:12px">
+          <div style="height:20px">A</div>
+          <div style="float:left;width:8px;height:100px"></div>
+          <div style="clear:both;margin:-28px 0 40px"></div>
+        </section>
+        <div style="height:20px">B</div></main>`)
+    ).toBeNull();
+    // A no-break space, kept line breaks, or a list item's marker makes a line between them.
+    expect(
+      await read(
+        `<main style="display:flow-root;font:16px/0 sans-serif"><div style="height:20px;margin-bottom:40px">A</div>&nbsp;<div id="sel" style="height:20px;margin-top:12px">B</div></main>`
+      )
+    ).toBeNull();
+    expect(
+      await read(
+        `<main style="display:flow-root;font:16px/0 sans-serif;white-space:pre-line"><div style="height:20px;margin-bottom:40px">A</div>
+
+<div id="sel" style="height:20px;margin-top:12px">B</div></main>`
+      )
+    ).toBeNull();
+    expect(
+      await read(
+        `<div style="height:20px"></div><ul style="padding:0;margin:0"><li style="list-style-position:inside;margin-top:48px"><div id="sel" style="margin-top:12px">x</div></li></ul>`
+      )
+    ).toBeNull();
+  });
+
+  it('marks nothing where the page lays boxes out on other terms than their display says', async () => {
+    // A fieldset keeps its children's margins to itself.
+    expect(
+      await read(
+        `<div style="height:20px"></div><fieldset style="padding:0;border:0;margin:48px 0 0"><div id="sel" style="margin-top:12px;height:20px"><div style="margin-top:-12px;height:10px"></div></div></fieldset>`
+      )
+    ).toBeNull();
+    // Boxes slotted into a shadow tree's flex column are its items, wherever they sit in the page's tree.
+    expect(
+      await read(`<div id="host">
+        <div style="height:20px;margin-bottom:40px">A</div>
+        <div id="sel" style="height:20px;margin-top:12px">B</div></div>
+        <script>document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<div style="display:flex;flex-direction:column"><slot></slot></div>';</script>`)
+    ).toBeNull();
+    // A box squashed to nothing by a transform still takes its room in the flow.
+    expect(
+      await read(`<main style="display:flow-root">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div>
+        <div style="height:20px;margin:4px 0 40px;transform:scaleY(0)"></div>
+        <div style="height:20px">C</div></main>`)
+    ).toBeNull();
+    // A column break can fall between them.
+    expect(
+      await read(`<main style="column-count:2;column-fill:auto;height:100px">
+        <div style="height:20px;margin-bottom:40px">A</div>
+        <div id="sel" style="height:20px;break-before:column;margin-top:12px">B</div></main>`)
+    ).toBeNull();
+  });
+
+  it('marks nothing on a box drawn away from where the flow puts it, whose edges cannot be measured', async () => {
+    const offset = (style: string) => read(`<div style="margin-bottom:40px">A</div><div id="sel" style="margin-top:10px;${style}">B</div>`);
+    expect((await offset(''))?.top).toMatchObject({ px: 40 });
+    expect(await offset('position:relative;top:-12px')).toBeNull();
+    expect(await offset('transform:translateY(5px)')).toBeNull();
+    expect((await offset('position:relative'))?.top).toMatchObject({ px: 40 });
+  });
+
+  it('says nothing past its budget rather than name a nearer winner', async () => {
+    const comments = '<!-- x -->'.repeat(201);
+    expect(
+      await read(
+        `<div style="height:20px"></div><article style="margin-top:80px"><section style="margin-top:40px"><div id="sel" style="margin-top:12px">x</div></section>${comments}</article>`
+      )
+    ).toBeNull();
+  });
+
+  it('reads a form among the boxes whose controls shadow its methods', async () => {
+    const r = await read(
+      `<form style="margin-bottom:40px" data-so-ctx="page:home" data-so-node="f"><input name="contains"><input name="hasAttribute"><input name="getAttribute"></form><div id="sel" style="margin-top:12px">B</div>`
+    );
+    expect(r?.top).toEqual({ px: 40, side: 'bottom', relation: 'previous', ctx: 'page:home', node: 'f', items: '' });
   });
 
   it('does not mark a margin the page lays out apart, whatever the rules say: a box cleared past a float', async () => {
