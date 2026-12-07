@@ -745,6 +745,18 @@ async function draftsOf(joinId: string): Promise<KeptDraft[]> {
   return Array.isArray(read) ? read : [];
 }
 
+/** Keep a draft for the join in the main process; whether it was kept. */
+const keepKept = (joinId: string, draft: KeptDraft): Promise<boolean> =>
+  Promise.resolve()
+    .then(() => api.remote.keepDraft(joinId, draft))
+    .catch(() => false);
+
+/** Let a draft kept for the join go, up to version `upTo`. */
+const dropKept = (joinId: string, id: string, upTo?: number): Promise<void> =>
+  Promise.resolve()
+    .then(() => api.remote.dropDraft(joinId, id, upTo))
+    .catch(() => undefined);
+
 /** A held edit as it is kept for the join: by its fields and the revision typing began at, without this editor's own ids. */
 function offlineDraft(h: HeldEdit): { draft: KeptDraft; data: string } {
   const kept: Partial<HeldEdit> = { ...h };
@@ -799,15 +811,15 @@ function keepOffline(entry: Shown, s: State): void {
   for (const [id, was] of entry.offline)
     if (!now.has(id)) {
       entry.offline.delete(id);
-      void entry.remote.project.dropDraft(opening, was.draft.id, was.draft.seq);
+      void dropKept(entry.joinId, was.draft.id, was.draft.seq);
     }
   for (const [id, h] of now) {
     const next = offlineDraft(h);
     const was = entry.offline.get(id);
     if (was?.data === next.data) continue;
     entry.offline.set(id, next);
-    if (was && was.draft.id !== next.draft.id) void entry.remote.project.dropDraft(opening, was.draft.id, was.draft.seq);
-    void entry.remote.project.keepDraft(opening, next.draft);
+    if (was && was.draft.id !== next.draft.id) void dropKept(entry.joinId, was.draft.id, was.draft.seq);
+    void keepKept(entry.joinId, next.draft);
   }
 }
 
@@ -828,7 +840,7 @@ function restoreOffline(entry: Shown): void {
     );
     // One the editor holds a newer edit of the same fields for is let go.
     const held = new Set(getState().heldEdits.map((h) => (h.cause === 'offline' ? offlineDraft(h).draft.id : '')));
-    for (const { d } of kept) if (!held.has(d.id)) void entry.remote.project.dropDraft(opening, d.id, d.seq);
+    for (const { d } of kept) if (!held.has(d.id)) void dropKept(entry.joinId, d.id, d.seq);
   });
 }
 
@@ -1051,17 +1063,9 @@ export function remoteApi(joinId: string): RemoteApi {
       // Text typed for the host's project is kept for the join alone, in the main process's memory, never on this
       // computer's disk (#3839), and only until the join ends (#4650).
       keptDrafts: async (key: string) => (key === opening ? draftsOf(joinId) : []),
-      keepDraft: async (key: string, draft: KeptDraft) =>
-        key === opening &&
-        !!mine() &&
-        (await Promise.resolve()
-          .then(() => api.remote.keepDraft(joinId, draft))
-          .catch(() => false)),
+      keepDraft: async (key: string, draft: KeptDraft) => key === opening && !!mine() && keepKept(joinId, draft),
       dropDraft: async (key: string, id: string, upTo?: number) => {
-        if (key === opening)
-          await Promise.resolve()
-            .then(() => api.remote.dropDraft(joinId, id, upTo))
-            .catch(() => undefined);
+        if (key === opening) await dropKept(joinId, id, upTo);
       },
       // An edit refused as out of date reads the host's project again, as the host has it now.
       reloadFromDisk: async () => {

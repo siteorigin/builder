@@ -727,6 +727,81 @@ describe('editing the host’s project', () => {
   });
 });
 
+describe('what the guest typed that the host does not have yet (#4650)', () => {
+  const edit = { operations: [{ type: 'page.update', pageId: state.site.homePageId, title: 'Welcome' }] };
+  const draft = (id: string, seq: number, text = 'Welcome') => ({ id, kind: 'live-offline-edit', seq, at: 1, data: { text } });
+
+  it('says whether an edit the connection let down left this computer', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    // Never sent while the host is away.
+    g.socket().receive({ type: 'host:availability', connected: false });
+    expect(await g.manager.apply(joinId, edit)).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' }, delivery: 'unsent' });
+    g.socket().receive({ type: 'host:availability', connected: true });
+    // On its way as the connection dropped: the host may have it.
+    const sent = g.manager.apply(joinId, edit);
+    g.socket().drop(1006);
+    expect(await sent).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' }, delivery: 'uncertain' });
+    // Never sent while this computer reconnects.
+    expect(await g.manager.apply(joinId, edit)).toMatchObject({ ok: false, delivery: 'unsent' });
+  });
+
+  it('says nothing of delivery for an answer the host or the relay gave', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    const result = g.manager.apply(joinId, edit);
+    const ask = g.socket().last('rpc:request')!;
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: ask.requestId,
+      method: 'project.apply',
+      ok: false,
+      error: { code: 'CONFLICT', message: 'No.', recoverable: false }
+    });
+    expect(await result).not.toHaveProperty('delivery');
+  });
+
+  it('keeps drafts for the join in memory, newest version first, and lets them go as asked', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    expect(g.manager.keepDraft(joinId, draft('a', 2))).toBe(true);
+    // An older version never replaces a newer one, and another join keeps nothing.
+    expect(g.manager.keepDraft(joinId, draft('a', 1, 'Older'))).toBe(false);
+    expect(g.manager.keepDraft('another-join', draft('b', 1))).toBe(false);
+    expect(g.manager.drafts('another-join')).toEqual([]);
+    // Nothing that is not a draft, or too big to keep.
+    for (const bad of [null, { ...draft('c', 1), seq: -1 }, { ...draft('', 1) }, { ...draft('d', 1), data: 'x'.repeat(600_000) }])
+      expect(g.manager.keepDraft(joinId, bad)).toBe(false);
+    expect(g.manager.drafts(joinId)).toEqual([draft('a', 2)]);
+    // Dropping a version older than the one kept leaves it.
+    g.manager.dropDraft(joinId, 'a', 1);
+    expect(g.manager.drafts(joinId)).toHaveLength(1);
+    g.manager.dropDraft(joinId, 'a', 2);
+    expect(g.manager.drafts(joinId)).toEqual([]);
+  });
+
+  it('lets every draft go once the guest is made a viewer, and once the join ends', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.manager.keepDraft(joinId, draft('a', 1));
+    g.socket().receive(admitted({ role: 'viewer' }));
+    expect(g.manager.drafts(joinId)).toEqual([]);
+    expect(g.manager.keepDraft(joinId, draft('a', 2))).toBe(false);
+    g.socket().receive(admitted({ role: 'collaborator' }));
+    expect(g.manager.keepDraft(joinId, draft('a', 3))).toBe(true);
+    g.manager.leave();
+    expect(g.manager.drafts(joinId)).toEqual([]);
+  });
+
+  it('lets every draft go when the host removes the guest', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    g.manager.keepDraft(joinId, draft('a', 1));
+    g.socket().receive({ type: 'guest:status', status: 'kicked' });
+    expect(g.manager.drafts(joinId)).toEqual([]);
+  });
+});
+
 describe('a change of the guest’s the host undid (#2192)', () => {
   it('tells the editor which, for the join it was made in, and nothing for a payload that names none', async () => {
     const g = guest();

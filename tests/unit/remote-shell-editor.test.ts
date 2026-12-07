@@ -57,6 +57,8 @@ const APPLIED = { ok: true, revision: 8, results: [{ nodeId: 'n-new' }] };
 /** The host's answer to the next edit. */
 let remoteApplyAnswer: unknown = APPLIED;
 let remoteSnapshot: LiveProjectSnapshot | null = null;
+/** What the main process keeps for the join (#4650), by draft ID. */
+const keptDrafts = new Map<string, { id: string; kind: string; seq: number; at: number; data: unknown }>();
 
 const state = createStarterState('business', 'Acme', false);
 const home = state.site.homePageId;
@@ -202,6 +204,16 @@ beforeAll(async () => {
           calls.remoteApply.push({ joinId, batch });
           return remoteApplyAnswer;
         },
+        drafts: async (joinId: string) => (joinId === 'join-1' ? [...keptDrafts.values()] : []),
+        keepDraft: async (joinId: string, draft: { id: string; kind: string; seq: number; at: number; data: unknown }) => {
+          if (joinId !== 'join-1') return false;
+          keptDrafts.set(draft.id, structuredClone(draft));
+          return true;
+        },
+        dropDraft: async (joinId: string, id: string, upTo?: number) => {
+          const was = keptDrafts.get(id);
+          if (joinId === 'join-1' && was && (upTo === undefined || was.seq <= upTo)) keptDrafts.delete(id);
+        },
         ai: async () => null,
         presence: async (joinId: string, presence: unknown) => {
           calls.presence.push({ joinId, presence });
@@ -231,6 +243,7 @@ afterEach(() => {
   calls.localNotes = 0;
   closeAnswer = { ok: true };
   remoteSnapshot = null;
+  keptDrafts.clear();
   remoteStateAnswer = { phase: 'idle', ended: null };
   remoteApplyAnswer = APPLIED;
   store.setState({
@@ -1046,6 +1059,154 @@ describe('following the session', () => {
     store.setState({ modal: { kind: 'delete-page', pageId: home } });
     session.applyRemoteState({ phase: 'idle', ended: { reason: 'ended', message: 'The host ended the live session.' } });
     expect(store.getState().modal).toBeNull();
+  });
+});
+
+describe('edits typed while the connection is down (#4650)', () => {
+  const title = (s: typeof state, value: string) => ({ ...s, pages: { ...s.pages, [home]: { ...s.pages[home], title: value } } });
+  const rename = { type: 'page.update', pageId: home, title: 'Open Saturdays' };
+  /** The editor follows the host's project as App does: each snapshot the transport hands it is the one shown. */
+  const follow = () => offs.push(store.api.on('project:changed', (s: ProjectSnapshot) => store.setState({ snapshot: s })));
+  /** Type the page's title and leave the field, as the Inspector commits it. */
+  const typeTitle = () => store.commitDraft(store.getState().snapshot, () => store.commitOps([rename], 'Rename Home'), 'Open Saturdays');
+  const offline = () =>
+    store.getState().heldEdits.filter((h: { cause?: string }) => h.cause === 'offline') as Array<{
+      id: number;
+      phase: string;
+      text: string;
+      revision: number;
+      uncertain?: boolean;
+    }>;
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 50 && !check(); i++) await flush();
+    expect(check()).toBe(true);
+  };
+
+  it('holds an edit made while the host is away, keeps it for the join, and sends it once they are back', async () => {
+    await shown();
+    follow();
+    session.applyRemoteState(admitted({ hostConnected: false }));
+    expect(store.getState().snapshot.readOnly?.reason).toMatch(/host is reconnecting/);
+    await typeTitle();
+    // Held, not sent, and not merely offered to copy.
+    expect(calls.remoteApply).toEqual([]);
+    expect(offline()).toMatchObject([{ phase: 'waiting', text: 'Open Saturdays', revision: 7 }]);
+    expect(store.getState().toasts.some((t: { action?: { copies?: unknown } }) => t.action?.copies)).toBe(false);
+    // Kept for the join by its field and the revision typing began at, and said in the pill.
+    await flush();
+    expect([...keptDrafts.keys()]).toEqual([expect.stringMatching(/^offline:.+@7$/)]);
+    expect(session.offlineUnsent(store.getState())).toBe(1);
+    expect(view.remotePill(admitted({ hostConnected: false }), Date.now(), 1).text).toBe('Offline · unsent changes');
+    // The host is back, having changed something else meanwhile: the edit is checked against the project as read now,
+    // and sent on its revision.
+    remoteSnapshot = live(9, { state: { ...state, site: { ...state.site, name: 'Acme & Co' } } as never });
+    remoteApplyAnswer = { ok: true, revision: 10, results: [{}] };
+    session.applyRemoteState(admitted());
+    await until(() => calls.remoteApply.length === 1);
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(10) });
+    await until(() => offline().length === 0);
+    expect(calls.snapshots.at(-1)).toBe('join-1');
+    expect(calls.remoteApply).toEqual([{ joinId: 'join-1', batch: { operations: [rename], expectedRevision: 9, label: 'Rename Home' } }]);
+    // Sent, so nothing of it stays on this computer.
+    await flush();
+    expect(keptDrafts.size).toBe(0);
+  });
+
+  it('never writes over a field the host changed meanwhile: the edit is kept to copy or discard', async () => {
+    await shown();
+    follow();
+    session.applyRemoteState(admitted({ reconnecting: true }));
+    await typeTitle();
+    expect(offline()).toHaveLength(1);
+    remoteSnapshot = live(9, { state: title(state, 'Welcome home') as never });
+    session.applyRemoteState(admitted());
+    await until(() => offline()[0]?.phase === 'changed');
+    expect(calls.remoteApply).toEqual([]);
+    const [held] = store.getState().heldEdits;
+    const { heldPrompt } = await import('@shared/held');
+    expect(heldPrompt(held, false)).toEqual({
+      message: expect.stringMatching(/^Not sent: the host changed this while you were offline and it now holds “Welcome home”/),
+      actions: ['copy', 'discard']
+    });
+    // Replace is never on offer for it.
+    await store.applyHeld(held.id, { replace: true });
+    expect(calls.remoteApply).toEqual([]);
+    store.discardHeld(held.id);
+    await flush();
+    expect(keptDrafts.size).toBe(0);
+  });
+
+  it('never sends again an edit that was on its way as the connection dropped', async () => {
+    store.provideEditing(applyOperations);
+    await shown();
+    follow();
+    remoteApplyAnswer = {
+      ok: false,
+      error: { code: 'UNAVAILABLE', message: 'The connection dropped.', recoverable: true },
+      delivery: 'uncertain'
+    };
+    // The host had it after all: it goes, unsent again.
+    remoteSnapshot = live(8, { state: title(state, 'Open Saturdays') as never });
+    await typeTitle();
+    expect(calls.remoteApply).toHaveLength(1);
+    await until(() => offline().length === 0);
+    expect(calls.remoteApply).toHaveLength(1);
+    // The host does not have it: kept to copy, saying it may have arrived, never sent again.
+    remoteSnapshot = live(9);
+    await typeTitle();
+    await until(() => offline()[0]?.phase === 'changed');
+    expect(offline()[0].uncertain).toBe(true);
+    expect(calls.remoteApply).toHaveLength(2);
+    const { heldPrompt } = await import('@shared/held');
+    expect(heldPrompt(store.getState().heldEdits[0], false)).toMatchObject({
+      message: expect.stringMatching(/^Not confirmed: the connection dropped as this was sent, so the host may have it/),
+      actions: ['copy', 'discard']
+    });
+  });
+
+  it('puts back what the join kept when the editor is loaded again, and sends it once it can', async () => {
+    keptDrafts.set('offline:k@7', {
+      id: 'offline:k@7',
+      kind: 'live-offline-edit',
+      seq: 3,
+      at: 1,
+      data: {
+        key: 'k',
+        operations: [rename],
+        label: 'Rename Home',
+        base: [state.pages[home].title],
+        place: 'Home',
+        text: 'Open Saturdays',
+        phase: 'applying',
+        seq: 3,
+        cause: 'offline',
+        revision: 7
+      }
+    });
+    remoteApplyAnswer = { ok: true, revision: 8, results: [{}] };
+    follow();
+    await shown({ hostConnected: false });
+    await until(() => offline().length === 1);
+    expect(offline()[0]).toMatchObject({ phase: 'waiting', text: 'Open Saturdays' });
+    remoteSnapshot = live(7);
+    session.applyRemoteState(admitted());
+    await until(() => calls.remoteApply.length === 1);
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
+    await until(() => offline().length === 0);
+    expect(calls.remoteApply).toHaveLength(1);
+    await flush();
+    expect(keptDrafts.size).toBe(0);
+  });
+
+  it('keeps an edit still waiting to copy when the session ends, and nothing for the join', async () => {
+    await shown();
+    follow();
+    session.applyRemoteState(admitted({ hostConnected: false }));
+    await typeTitle();
+    session.applyRemoteState({ phase: 'idle', ended: { reason: 'expired-session', message: 'The live session ran out of time.' } });
+    expect(store.getState().unsentTexts.map((u: { text: string }) => u.text)).toEqual(['Open Saturdays']);
+    // The main process lets the join's drafts go with it; the editor asks it to keep nothing more.
+    expect(session.offlineUnsent(store.getState())).toBe(0);
   });
 });
 
