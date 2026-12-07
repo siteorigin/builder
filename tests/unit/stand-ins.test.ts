@@ -391,7 +391,11 @@ describe('saving with stand-ins', () => {
     const ops: EditOperation[] = [{ type: 'node.duplicate', owner: p.owner, nodeId: p.a, newNodeId: 'n_copy9' }];
     let id = '';
     const log: string[] = [];
-    setStandInSink({ show: (i) => ((id = i), true), handoff: () => log.push('handoff'), clear: () => log.push('clear') });
+    setStandInSink({
+      show: (i) => ((id = i), true),
+      handoff: (i) => log.push(i === id ? 'handoff' : 'handoff of another'),
+      clear: (i) => log.push(i === id ? 'clear' : 'clear of another')
+    });
     try {
       const picked: ElementRef = { owner: p.owner, instancePath: [], nodeId: 'n_copy9' };
       let answer!: (r: { ok: true; revision: number }) => void;

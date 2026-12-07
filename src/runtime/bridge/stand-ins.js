@@ -58,6 +58,7 @@ const HAS = Element.prototype.hasAttribute;
 const SET = Element.prototype.setAttribute;
 const REMOVE = Element.prototype.removeAttribute;
 const GET = Element.prototype.getAttribute;
+const INSERT = Node.prototype.insertBefore;
 const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code'];
 
 /**
@@ -308,10 +309,15 @@ function place(b, e) {
     } catch {
       // What the page shows could not be copied after all: its place is kept instead.
     }
+    if (el)
+      try {
+        SET.call(el, STAND_IN, b.id);
+        INSERT.call(s.parent, el, s.before);
+      } catch {
+        el = null;
+      }
     const p = { ...s, el, bar: null };
     if (el) {
-      SET.call(el, STAND_IN, b.id);
-      s.parent.insertBefore(el, s.before);
       if (s.mark) SET.call(s.mark, STAND_IN_HIDDEN, '');
       if (s.into) SET.call(s.into, STAND_IN_INTO, '');
     }

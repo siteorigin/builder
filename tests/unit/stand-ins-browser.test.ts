@@ -548,7 +548,8 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
   it('copies a form whose controls are named as the form’s own properties', async () => {
     await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
       '<section data-so-ctx="page:p" data-so-node="f"><form id="sign" onsubmit="window.sent = true"><input name="attributes"><input name="id"><input name="removeAttribute"></form></section>' +
-      '<form data-so-ctx="page:p" data-so-node="g"><input name="setAttribute"><input name="removeAttribute"><input name="getAttribute"><input name="attributes"></form>');`);
+      '<form data-so-ctx="page:p" data-so-node="g"><input name="setAttribute"><input name="removeAttribute"><input name="getAttribute"><input name="hasAttribute"><input name="attributes"></form>' +
+      '<form id="holds"><input name="insertBefore"><p data-so-ctx="page:p" data-so-node="h">H</p></form>');`);
     await send('standIn', { id: `s${++n}`, entries: [{ desc: d('f2'), to: [d('f'), d('f2')], at: 1, into: null, clone: [d('f')] }] });
     expect(await shown('#page section')).toEqual(['a', 'b', 'c', 'f', 'f2*']);
     expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').getAttribute('id');`)).toMatch(/^sign--so-stand-in-\d+$/);
@@ -556,6 +557,13 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     // The addressed element itself a form: the copy takes the new one's address all the same.
     await send('standIn', { id: `s${++n}`, entries: [{ desc: d('g2'), to: [d('g'), d('g2')], at: 1, into: null, clone: [d('g')] }] });
     expect(await inFrame(`return [...doc.querySelectorAll('form[data-so-stand-in]')].map((f) => f.dataset.soNode);`)).toEqual(['g2']);
+    // One put in a form that hides how elements go into it.
+    await send('standIn', { id: `s${++n}`, entries: [{ desc: d('h2'), to: [d('h'), d('h2')], at: 1, into: null, clone: [d('h')] }] });
+    expect(
+      await inFrame(
+        `return [...doc.querySelectorAll('#holds > p')].map((p) => p.dataset.soNode + (p.hasAttribute('data-so-stand-in') ? '*' : ''));`
+      )
+    ).toEqual(['h', 'h2*']);
   });
 
   it('gives a built stand-in the styles the page will have for it, which go with it, and draws an icon as the page does', async () => {
