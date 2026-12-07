@@ -261,6 +261,90 @@
     gap: 6px;
     flex-wrap: wrap;
   }
+  /* Where the project uses the package (#4633): each spot a row, its file first, its line and what it imports after. */
+  .packages-uses {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .packages-uses h4 {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .packages-uses-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .packages-use {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: start;
+  }
+  .packages-use.go {
+    cursor: pointer;
+  }
+  .packages-use.go:focus-visible {
+    outline-offset: -2px;
+  }
+  .packages-use.go:hover {
+    background: var(--panel-2);
+  }
+  .packages-use svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
+  .packages-use-file {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .packages-use-at {
+    flex: none;
+    color: var(--text-2);
+  }
+  .packages-use-spec {
+    min-width: 0;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .packages-uses-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
   .packages-consent {
     display: flex;
     flex-direction: column;

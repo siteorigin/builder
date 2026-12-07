@@ -645,6 +645,34 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  /* A problem a quick action settles (#4633): the action sits beside it, under it when the row is narrow. */
+  .code-problem-with-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .code-problem-with-action > .code-problem {
+    flex: 1 1 260px;
+    width: auto;
+  }
+  .code-problem-action {
+    flex: none;
+    margin-inline-start: 23px;
+  }
+  .code-problems-adding {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 0;
+    padding-inline-start: 23px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .code-problems-adding.failed {
+    color: var(--red-ink);
+  }
   .code-problems-advice {
     display: flex;
     align-items: flex-start;

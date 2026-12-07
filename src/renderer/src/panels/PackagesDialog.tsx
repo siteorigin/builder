@@ -1,10 +1,12 @@
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CircleAlert, ExternalLink, Package, PackagePlus, Search, TriangleAlert, Wrench, X } from 'lucide-react';
+import { CircleAlert, ExternalLink, FileCode, Package, PackagePlus, Search, TriangleAlert, Wrench, X } from 'lucide-react';
 import type {
   PackageCaution,
   PackageChange,
   PackageRegistryDetails,
   PackageSearchHit,
+  PackageSpot,
+  PackageUsage,
   PackageWarning,
   ProjectPackage,
   ProjectPackages,
@@ -105,6 +107,95 @@ function Links({ name, homepage, repository }: { name: string; homepage: string 
 
 const downloadsText = (n: number) => `${n.toLocaleString()} last week`;
 
+/** Where the project uses a package, as Package Details asks for it: still being found, found, or why not. */
+type UsageState = { state: 'loading' } | { state: 'done'; usage: PackageUsage } | { state: 'failed'; message: string };
+
+/** What a spot is written in, as the author knows it: a code component by name, a script by its name, else the file. */
+const spotFile = (s: PackageSpot) =>
+  s.component ? s.component.name : s.script ? `package.json, the “${s.script}” script` : s.file;
+
+/** Open the code workspace at a spot: a code component in its own editor, a file of the project's own in the workspace's. */
+const openSpot = (s: PackageSpot) =>
+  setState({
+    modal: s.component
+      ? { kind: 'code-workspace', component: s.component.id, line: s.line, column: s.column }
+      : { kind: 'code-workspace', file: s.file, line: s.line, column: s.column }
+  });
+
+/**
+ * Where the project's own files use the package (#4633), found offline: each spot a link into the code workspace, or
+ * for a script, where it is. With none found, never that the package is unused: code can name a package in ways no
+ * scan can follow, and a scan that stopped short says so.
+ */
+function PackageUses({ name, opening }: { name: string; opening: string }) {
+  const [usage, setUsage] = useState<UsageState>({ state: 'loading' });
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setUsage({ state: 'loading' });
+    void api.project.packageUsage(opening, name).then(
+      (r) => live && setUsage(r.ok ? { state: 'done', usage: r.usage } : { state: 'failed', message: r.message }),
+      (e: Error) => live && setUsage({ state: 'failed', message: e.message || String(e) })
+    );
+    return () => {
+      live = false;
+    };
+  }, [opening, name, asks]);
+  return (
+    <section className="packages-uses" aria-labelledby="packages-uses-head">
+      <h4 id="packages-uses-head">Used in</h4>
+      {usage.state === 'loading' ? (
+        <p className="packages-uses-note">
+          <Spinner decorative /> Finding where the project uses it…
+        </p>
+      ) : usage.state === 'failed' ? (
+        <p className="packages-uses-note" role="alert">
+          {usage.message} <TryAgain onClick={() => setAsks((n) => n + 1)} />
+        </p>
+      ) : usage.usage.spots.length ? (
+        <>
+          <ul className="packages-uses-list" aria-label={`Where the project uses ${name}`}>
+            {usage.usage.spots.map((s, i) => (
+              <li key={i} data-spot={`${s.file}:${s.line}:${s.column}`}>
+                {s.kind === 'script' ? (
+                  <span className="packages-use">
+                    <FileCode aria-hidden="true" />
+                    <span className="packages-use-file">{spotFile(s)}</span>
+                    <span className="packages-use-at muted">line {s.line}</span>
+                    <code className="packages-use-spec">{s.spec}</code>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="packages-use go"
+                    aria-label={`Open ${spotFile(s)} at line ${s.line}, where it uses ${s.spec}`}
+                    onClick={() => openSpot(s)}
+                  >
+                    <FileCode aria-hidden="true" />
+                    <span className="packages-use-file">{spotFile(s)}</span>
+                    <span className="packages-use-at muted">line {s.line}</span>
+                    <code className="packages-use-spec">{s.spec}</code>
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {!usage.usage.complete && (
+            <p className="packages-uses-note">The project has more code than is read here, so it may be used in other places too.</p>
+          )}
+        </>
+      ) : (
+        <p className="packages-uses-note">
+          No direct use found.{' '}
+          {usage.usage.complete
+            ? 'Code can still load a package by a name it works out as it runs.'
+            : 'The project has more code than is read here, so a use may be in a file that wasn’t read.'}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /** A package the project has, as its own files say it, and what the registry says of the version set up when allowed. */
 function InstalledDetails({
   p,
@@ -192,6 +283,7 @@ function InstalledDetails({
         </p>
       )}
       <Links name={p.name} homepage={p.homepage ?? details?.homepage ?? null} repository={p.repository ?? details?.repository ?? null} />
+      <PackageUses name={p.name} opening={opening} />
       {actions && <div className="packages-actions">{actions}</div>}
     </section>
   );

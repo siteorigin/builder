@@ -202,3 +202,12 @@ export interface PreviewLogLine {
   message: string;
   time: number;
 }
+
+/**
+ * The npm package a code check's problem says the project lacks (`"chart.js/auto" is part of "chart.js", which is not
+ * a package this project has`), or null for any other problem: the one a Developer-mode quick action adds (#4633).
+ */
+export function missingPackageOf(message: string): string | null {
+  const m = /(?:^|: )"([^"]+)" is (?:part of "([^"]+)", which is )?not a package this project has\./.exec(message);
+  return m ? (m[2] ?? m[1]) : null;
+}

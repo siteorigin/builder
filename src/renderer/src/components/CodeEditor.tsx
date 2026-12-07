@@ -22,7 +22,7 @@ import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
 import type { Extension, Text as DocText } from '@codemirror/state';
-import type { CodeLanguage } from '@shared/code-workspace';
+import { missingPackageOf, type CodeLanguage } from '@shared/code-workspace';
 import { MAX_CODE_INTEL_TEXT } from '@shared/code-intel';
 import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
@@ -247,6 +247,8 @@ export interface CodeEditorHandle {
   focus: () => void;
   /** True while the live check has not yet reported on the text as it stands, so its last count is stale. */
   checking: () => boolean;
+  /** Check the text again now, though it hasn't changed: what it is checked against has (a package added). */
+  recheck: () => void;
 }
 
 /** A finding a check reports: line from 1, column from 0. */
@@ -336,6 +338,7 @@ export function CodeEditor({
   onChecking,
   onProps,
   problemsShown,
+  onAddPackage,
   manifest,
   handle,
   language = 'svelte',
@@ -363,6 +366,11 @@ export function CodeEditor({
   onProps?: (taken: CodePropsTaken | null, source: string) => void;
   /** A list of the problems is on screen below the editor, so the strip keeps to the count. */
   problemsShown?: boolean;
+  /**
+   * Adds a package the code imports and the project lacks (#4633): given, each such problem's mark offers to add it,
+   * in Developer mode.
+   */
+  onAddPackage?: (name: string) => void;
   /** The manifest the code is checked against, as edited: a change checks the code again. */
   manifest?: SourceManifest;
   handle?: MutableRefObject<CodeEditorHandle | null>;
@@ -418,8 +426,8 @@ export function CodeEditor({
   const pending = useRef(live);
   const lastJump = useRef(-1);
   const found = useRef<Problem[]>([]);
-  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps });
-  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps };
+  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage });
+  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage };
   const hintId = useId();
   const [pos, setPos] = useState({ line: 1, column: 1, lines: value.split('\n').length });
   const [selecting, setSelecting] = useState(false);
@@ -449,7 +457,12 @@ export function CodeEditor({
     v.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
     v.focus();
   };
-  if (handle) handle.current = { goTo, focus: () => view.current?.focus(), checking: () => pending.current };
+  const recheck = () => {
+    if (!view.current) return;
+    view.current.dispatch({ annotations: manifestChanged.of(true) });
+    forceLinting(view.current);
+  };
+  if (handle) handle.current = { goTo, focus: () => view.current?.focus(), checking: () => pending.current, recheck };
   found.current = lint.items;
   /** F8 and Shift+F8 walk the findings exactly as the strip's jump does. */
   const step = (forward: boolean) => {
@@ -533,7 +546,10 @@ export function CodeEditor({
           to: d.to,
           severity: d.severity,
           message: d.message,
-          renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message)
+          renderMessage: diagnosticMessage(d.severity, doc.lineAt(d.from).number, d.message),
+          ...(callbacks.current.onAddPackage && missingPackageOf(d.message)
+            ? { actions: [{ name: `Add “${missingPackageOf(d.message)}”`, apply: () => callbacks.current.onAddPackage?.(missingPackageOf(d.message) as string) }] }
+            : {})
         }));
         const items = found
           .map((d): Problem => ({ line: d.line, column: d.column, message: d.message, severity: d.severity }))
