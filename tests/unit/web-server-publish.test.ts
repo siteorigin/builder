@@ -422,7 +422,8 @@ describe('publishing to the author’s own web server', () => {
     expect(app).toMatchObject({
       ok: false,
       code: 'invalid',
-      message: 'example.com is a placeholder address that is nobody’s website. Enter the address visitors reach the app at, such as https://www.yourbusiness.com.'
+      message:
+        'example.com is a placeholder address that is nobody’s website. Enter the address visitors reach the app at, such as https://www.yourbusiness.com.'
     });
     expect(host.signIns).toHaveLength(0);
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: null });
@@ -448,14 +449,6 @@ describe('publishing to the author’s own web server', () => {
       );
       expect(host.signIns).toHaveLength(signedIn);
     }
-  });
-    const signedIn = host.signIns.length;
-    const r = await publish(c);
-    expect(r).toMatchObject({ ok: false, code: 'invalid' });
-    if (r.ok) throw new Error('published');
-    expect(r.message).toContain('example.com is a placeholder address that is nobody’s website');
-    expect(r.message).toContain('Website address');
-    expect(host.signIns).toHaveLength(signedIn);
   });
 
   it('accepts a server identity only for the server it was shown for, and asks again on another one', async () => {

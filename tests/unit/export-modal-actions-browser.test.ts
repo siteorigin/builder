@@ -5478,10 +5478,20 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByTestId('publish-ask-url').count()).toBe(0);
       expect(await note.getByRole('button').allInnerTexts()).toEqual(['Change Website address']);
       // Publish stopped here: focus goes to the one thing that gets past it.
-      await expect.poll(() => note.getByRole('button').evaluate('(el) => el === document.activeElement')).toBe(true);
+      await expect
+        .poll(() =>
+          note
+            .getByRole('button')
+            .evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+        )
+        .toBe(true);
       await note.getByRole('button', { name: 'Change Website address' }).click();
       const address = page.getByTestId('publish-host').getByLabel('Website address');
-      await expect.poll(() => address.evaluate('(el) => el === document.activeElement')).toBe(true);
+      await expect
+        .poll(() =>
+          address.evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement)
+        )
+        .toBe(true);
       expect(await address.inputValue()).toBe(stand);
       expect(await page.getByTestId('publish-host').getByRole('alert').innerText()).toContain(said);
       expect(await note.count()).toBe(0);

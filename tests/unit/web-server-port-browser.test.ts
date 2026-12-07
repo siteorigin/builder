@@ -231,7 +231,8 @@ describe.skipIf(!browserInstalled)('the web server form refuses a stand-in Websi
   const calls = () =>
     page.evaluate(() => ((globalThis as unknown as { __calls?: string[] }).__calls ?? []).filter((c) => c.includes('hosting')));
   const address = () => page.getByLabel('Website address', { exact: true });
-  const focused = () => address().evaluate('(el) => el === document.activeElement');
+  const focused = () =>
+    address().evaluate((el) => el === (globalThis as unknown as { document: { activeElement: unknown } }).document.activeElement);
   const problem = () => page.locator('[id$="-url-problem"]');
 
   it('says why under Website address, focuses it, and asks the server nothing', async () => {
