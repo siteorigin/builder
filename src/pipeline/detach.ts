@@ -500,6 +500,8 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
     delete n.when;
     delete n.unless;
     delete n.styles;
+    // Its styles here are the design's flattened, not what the design's element started with (#4172).
+    delete n.startStyles;
     delete n.anchor;
     switch (n.kind) {
       case 'element': {

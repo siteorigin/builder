@@ -65,6 +65,7 @@ import {
 } from '@shared/styles';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
+import { ruleToken, withStartStyles } from '@shared/start-styles';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { isWebMcpForm, WEBMCP_TYPED_NAME_MAX, webMcpToolName, WEBMCP_DESCRIPTION_MAX, toolOverrides } from '@shared/webmcp';
 import { findEntry } from '@shared/collections';
@@ -148,6 +149,11 @@ export function primitiveNode(
   kind: NonNullable<Op<'node.insert'>['primitive']>,
   start: PrimitiveStart = {}
 ): GraphNode[] {
+  // What it starts with is no change of the author's (#4172): kept beside its styles, which a reset goes back to.
+  return primitiveRecipe(state, kind, start).map(withStartStyles);
+}
+
+function primitiveRecipe(state: ProjectState, kind: NonNullable<Op<'node.insert'>['primitive']>, start: PrimitiveStart): GraphNode[] {
   const id = newId('n');
   const space = (t: string) => ({ token: t });
   const { text } = start;
@@ -438,11 +444,30 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
     if (op.owner.kind !== 'component') fillBusinessDetails(state, op.owner, inst, op.props);
     nodes = [inst];
   }
+  if (op.startStyles !== undefined && (!op.primitive || op.primitive === 'slot' || op.primitive === 'repeat'))
+    fail('Only a basic element starts with styles of its own.');
   // The editor names the node it inserts when the same batch goes on to fill it (an image and its picture).
   if (op.newNodeId) nodes[0].id = op.newNodeId;
   for (const n of nodes) tree.nodes[n.id] = n;
   const index = op.index === undefined ? list.length : Math.min(op.index, list.length);
   list.splice(index, 0, nodes[0].id);
+  if (op.startStyles) {
+    // A column layout's own styles, checked as the Inspector's are, are part of how it starts (#4172).
+    for (const [key, props] of Object.entries(op.startStyles)) {
+      const at = parseStyleScopeKey(key) ?? fail(`"${key}" is not a size or a size and state.`);
+      for (const [property, value] of Object.entries(props))
+        nodeSetStyle(state, {
+          type: 'node.setStyle',
+          owner: op.owner,
+          nodeId: nodes[0].id,
+          scope: at.scope,
+          state: at.state,
+          property,
+          value
+        });
+    }
+    withStartStyles(nodes[0]);
+  }
   landed([nodes[0].id]);
   if (op.owner.kind === 'component' && !settled) followRoot(state.components[op.owner.id]);
   return { nodeId: nodes[0].id };
@@ -1181,6 +1206,18 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
       if (n.itemOverrides && !Object.keys(n.itemOverrides).length) delete n.itemOverrides;
     }
     for (const t of styleTokens(n)) if (!tokens.has(t)) gone(`uses the site style "${t}"`);
+    // A rule it started with that names a site style this project lacks could not come back: it goes, so that rule
+    // counts as a change here (#4172).
+    if (n.kind !== 'instance' && n.startStyles) {
+      for (const [key, sc] of Object.entries(n.startStyles)) {
+        for (const [prop, v] of Object.entries(sc ?? {})) {
+          const token = ruleToken(prop, v);
+          if (token !== undefined && !tokens.has(token)) delete sc![prop];
+        }
+        if (!Object.keys(sc ?? {}).length) delete n.startStyles[key as StyleScopeKey];
+      }
+      if (!Object.keys(n.startStyles).length) delete n.startStyles;
+    }
   }
   // Several copied together go in their order, from the place asked for (or each at the end).
   const nodeIds = tree.rootIds.map(
@@ -1571,25 +1608,50 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
       if (node.overrides[p] && !Object.keys(node.overrides[p]).length) delete node.overrides[p];
     }
     if (!Object.keys(node.overrides).length) delete node.overrides;
-  } else if (node.styles) {
-    if (filtered) clearStyles(node.styles, op);
-    if (!filtered || !Object.keys(node.styles).length) delete node.styles;
+  } else if (node.styles || node.startStyles) {
+    if (node.styles) clearStyles(node.styles, op);
+    // Back to how it started (#4172): the rules it was inserted with, or arrived with, come back where the reset reaches.
+    // One naming a site style the site no longer has can't come back: it goes from how the element started too, so
+    // nothing is left counting as a change.
+    const start = node.startStyles;
+    let known: Set<string> | undefined;
+    const restorable = ([prop, v]: [string, unknown]) => {
+      const token = ruleToken(prop, v);
+      if (token === undefined) return true;
+      known ??= new Set(effectiveTokens(state).map((t) => t.id));
+      return known.has(token);
+    };
+    if (start && typeof start === 'object') {
+      for (const [key, rules] of Object.entries(start) as Array<[StyleScopeKey, ResponsiveStyles[StyleScopeKey]]>) {
+        if (!rules || typeof rules !== 'object' || !resetNames(op, key)) continue;
+        const kept = Object.entries(rules).filter(restorable);
+        if (kept.length < Object.keys(rules).length) {
+          if (kept.length) start[key] = Object.fromEntries(kept);
+          else delete start[key];
+        }
+        if (kept.length) (node.styles ??= {})[key] = structuredClone(Object.fromEntries(kept));
+      }
+      if (!Object.keys(start).length) delete node.startStyles;
+    }
+    if (node.styles && !Object.keys(node.styles).length) delete node.styles;
   }
   return {};
 }
 
 /**
- * Remove the rules a reset names from one set of styles: those of its size (resting and every state) and of its state
- * (at every size), or the one rule of both. A key naming neither a size nor a state goes only with every rule.
+ * Whether a reset names the rules under `key`: those of its size (resting and every state) and of its state (at every
+ * size), or the one rule of both. A key naming neither a size nor a state goes only with every rule.
  */
+function resetNames(filter: { scope?: StyleScope; state?: StyleState }, key: string): boolean {
+  const at = parseStyleScopeKey(key);
+  return at
+    ? (filter.scope === undefined || at.scope === filter.scope) && (filter.state === undefined || at.state === filter.state)
+    : filter.scope === undefined && filter.state === undefined;
+}
+
+/** Remove the rules a reset names from one set of styles (see resetNames). */
 function clearStyles(styles: ResponsiveStyles, filter: { scope?: StyleScope; state?: StyleState }) {
-  for (const key of Object.keys(styles) as StyleScopeKey[]) {
-    const at = parseStyleScopeKey(key);
-    const named = at
-      ? (filter.scope === undefined || at.scope === filter.scope) && (filter.state === undefined || at.state === filter.state)
-      : filter.scope === undefined && filter.state === undefined;
-    if (named) delete styles[key];
-  }
+  for (const key of Object.keys(styles) as StyleScopeKey[]) if (resetNames(filter, key)) delete styles[key];
 }
 
 export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResult {

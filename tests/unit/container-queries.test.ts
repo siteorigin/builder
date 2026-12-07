@@ -947,6 +947,13 @@ describe('detaching, copying and dropping', () => {
     const ops = insertOps({ owner: owner(s), parentId: 'n_main' }, { primitive: 'grid', columns: 3 }, 'element');
     expect(ops.filter((op) => op.type === 'node.insert' && op.primitive === 'stack')).toHaveLength(3);
     expect(ops.some((op) => op.type === 'node.setStyle' && op.property === 'containerType')).toBe(false);
+    // Nor do the styles they start with (#4172).
+    expect(ops.some((op) => op.type === 'node.insert' && JSON.stringify(op.startStyles ?? {}).includes('containerType'))).toBe(false);
+    // Nor do the elements once made, the engine's own starting styles included.
+    const made = applyOperations(s, ops).state.pages[s.site.homePageId].nodes;
+    const fresh = Object.values(made).filter((n) => !Object.hasOwn(s.pages[s.site.homePageId].nodes, n.id));
+    expect(fresh).toHaveLength(4);
+    for (const n of fresh) expect(JSON.stringify([n.styles, n.startStyles])).not.toContain('containerType');
   });
 
   it('will not drag a spacing value that a container width’s own value would beat', () => {

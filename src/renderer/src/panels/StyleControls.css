@@ -522,6 +522,11 @@
     font-weight: 500;
     background-color: color-mix(in srgb, var(--accent) 10%, var(--raised));
   }
+  /* A value the element started with (#4172): in effect, so read plainly, but no change, so not tinted. */
+  .style-select.is-start,
+  .style-input.is-start {
+    color: var(--text);
+  }
   .style-field:has(> .is-set) > .style-lead:not(.color-chip) {
     color: var(--text-2);
   }

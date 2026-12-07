@@ -6,6 +6,7 @@ import { styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../../components/RichTextField';
 import type { EditOperation } from '@shared/ops';
+import { countStyleChanges } from '@shared/start-styles';
 import { wordsCapable } from '@engine/schema';
 import { contentLabel, refTo, forLabel, styleLabel } from '../../lib/edit-label';
 import { useStore, type PendingEdit, applyWith, setState, applyOps, commitOps } from '../../store';
@@ -34,19 +35,7 @@ import { unlinkedAt } from '../../lib/unlinked';
 import { EntryFieldsSection, EntryBoundNote } from '../EntryFields';
 import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
-import {
-  changes,
-  countStyles,
-  focusImage,
-  inGroupAt,
-  presetsAt,
-  resetWords,
-  shownImage,
-  styleAt,
-  styleKey,
-  styleResets,
-  useDevUrl
-} from './styling';
+import { changes, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
@@ -326,10 +315,11 @@ export function PrimitiveInspector({
           title="Style"
           id="prim-style"
           level={LEVEL}
-          scope={countStyles(node.styles) ? changes(countStyles(node.styles)) : undefined}
+          scope={countStyleChanges(node.styles, node.startStyles) ? changes(countStyleChanges(node.styles, node.startStyles)) : undefined}
         >
           <StyleControls
             styles={node.styles}
+            start={node.startStyles}
             inherited={undefined}
             allowed={styleSetFor(node)}
             gridChild={isGridChild(state, selection, scope)}

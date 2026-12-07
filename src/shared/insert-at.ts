@@ -372,7 +372,11 @@ export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, node
   // A Grid that starts with its cells is named here, so the same change can fill it.
   const id = nodeId ?? (layout ? newId('n') : undefined);
   const named = id ? { newNodeId: id } : {};
-  const what = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as InsertSpec;
+  const what = {
+    ...(Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as InsertSpec),
+    // The layout's own styles are part of how the Grid starts, not changes made to it (#4172).
+    ...(layout && Object.keys(layout.styles).length ? { startStyles: layout.styles } : {})
+  };
   const fill = layout ? layoutOps(at.owner, id!, layout) : [];
   if (role === 'element' && at.owner.kind === 'page' && !at.parentId) {
     const sectionId = newId('n');
@@ -446,38 +450,25 @@ function starterLayout(columns: number | undefined, starter: LayoutStarter | und
   };
 }
 
-type SetStyle = Extract<EditOperation, { type: 'node.setStyle' }>;
-
-/** The style a node gets, one property at a time, as Inspector would set it. */
-function styleOps(owner: OwnerRef, nodeId: string, styles: StarterStyles | undefined): EditOperation[] {
-  return Object.entries(styles ?? {}).flatMap(([scope, props]) =>
-    Object.entries(props ?? {}).map(([property, value]): EditOperation => ({
-      type: 'node.setStyle',
-      owner,
-      nodeId,
-      scope: scope as SetStyle['scope'],
-      property,
-      value
-    }))
-  );
-}
-
 /**
- * The rest of a column layout, once its Grid is in: its name and styles, then each cell an empty Stack named for its
- * place, so Layers and Insert's line say which cell is which and a click on the cell's frame on the canvas selects it
- * for Insert to fill.
+ * The rest of a column layout, once its Grid is in (with the layout's styles): its name, then each cell an empty Stack
+ * named for its place, starting with its own styles, so Layers and Insert's line say which cell is which and a click on
+ * the cell's frame on the canvas selects it for Insert to fill.
  */
 function layoutOps(owner: OwnerRef, gridId: string, layout: Layout): EditOperation[] {
-  const ops: EditOperation[] = [
-    { type: 'node.rename', owner, nodeId: gridId, name: layout.name },
-    ...styleOps(owner, gridId, layout.styles)
-  ];
+  const ops: EditOperation[] = [{ type: 'node.rename', owner, nodeId: gridId, name: layout.name }];
   for (const cell of layout.cells) {
     const id = newId('n');
     ops.push(
-      { type: 'node.insert', newNodeId: id, owner, parentId: gridId, primitive: 'stack' },
-      { type: 'node.rename', owner, nodeId: id, name: cell.name },
-      ...styleOps(owner, id, cell.styles)
+      {
+        type: 'node.insert',
+        newNodeId: id,
+        owner,
+        parentId: gridId,
+        primitive: 'stack',
+        ...(cell.styles && Object.keys(cell.styles).length ? { startStyles: cell.styles } : {})
+      },
+      { type: 'node.rename', owner, nodeId: id, name: cell.name }
     );
   }
   return ops;

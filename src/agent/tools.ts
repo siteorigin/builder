@@ -28,6 +28,7 @@ import {
   namedIn
 } from './editor-nav';
 import type { ApplyResult, EditOperation, ToolError } from '@shared/ops';
+import { withoutStartStyles } from '@shared/start-styles';
 import {
   CODE_PROPERTIES_HELP,
   EditOperationSchema,
@@ -1378,7 +1379,7 @@ function offeredOperations(
       t === 'page.create'
         ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
-          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, samplePrices: true })
+          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, startStyles: true, samplePrices: true })
           : t === 'instance.setProp'
             ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
             : t === 'node.duplicate'
@@ -4402,7 +4403,9 @@ async function runTool(
           owner: a.owner,
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node:
-            n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
+            n.kind === 'instance'
+              ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) }
+              : { ...withoutStartStyles(n) },
           // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
           ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length
             ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) }
@@ -4630,6 +4633,9 @@ async function runTool(
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
         return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+      // Styles set with node.setStyle are the model's own changes, never part of how an element starts (#4172).
+      if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+        return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
       // Sample prices are named through upsert_page_with_sections alone (#3961).
       if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
         return toolError(
@@ -5695,6 +5701,8 @@ async function runEditLayout(
   // As apply_operations holds them: the app allocates node IDs, a copy goes right after its original, and a swap keeps every piece of content.
   if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
     return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+  if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+    return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
   if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
     return toolError('INVALID_ARGUMENT', 'Operations do not take samplePrices.');
   if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined))

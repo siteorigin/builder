@@ -17,6 +17,7 @@ import type {
 import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
+import { withStartTree } from '@shared/start-styles';
 import { entryLayoutFor, catalogueComponent, getTheme } from '@catalogue/index';
 import { placeTree } from './theme-content';
 import { declaredTokens } from './tokens';
@@ -619,8 +620,9 @@ function collapseWhenEmpty(tree: NodeTree) {
 
 /** The layout a collection of these settings starts with: a record's for records, the theme's article for articles with text. */
 export function defaultLayout(state: ProjectState, settings: Pick<CollectionDoc, 'kind' | 'fields' | 'hasBody' | 'taxonomies'>): NodeTree {
-  if (collectionKind(settings) === 'structured') return recordTemplate(state, settings);
-  return collectionHasBody(settings) ? themeArticleTemplate(state) : structuredClone(EMPTY);
+  // What a new collection's layout starts as, finished, is no change of the author's (#4172).
+  if (collectionKind(settings) === 'structured') return withStartTree(recordTemplate(state, settings));
+  return withStartTree(collectionHasBody(settings) ? themeArticleTemplate(state) : structuredClone(EMPTY));
 }
 
 /**

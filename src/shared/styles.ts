@@ -1163,7 +1163,7 @@ export function isColorText(value: string): boolean {
   return HEX_COLOR_RE.test(value) || COLOR_FN_RE.test(value) || /^(transparent|currentcolor)$/i.test(value) || isNamedColor(value);
 }
 const SAFE_RE = /^[^;{}<>\\]*$/;
-const TEXT_TOKEN_RE = /^text\.[a-z0-9-]+$/;
+export const TEXT_TOKEN_RE = /^text\.[a-z0-9-]+$/;
 /** CSS comments can swallow the rest of a stylesheet, and these functions load remote content: none is a style value. */
 const INJECTION_RE = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(|@import/i;
 
