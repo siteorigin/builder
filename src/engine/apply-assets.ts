@@ -2,6 +2,7 @@
 import type { AssetRecord, ProjectState, AltReview } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
+import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
 import { isVideoMime, videoFormat } from '@shared/video-files';
@@ -75,12 +76,13 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
   if (op.description !== undefined) a.description = op.description;
   if (op.altSuggestion !== undefined) {
     // Different words are the author's unless the update says AI wrote them; the same words resent check nothing.
-    if (op.altSuggestion.trim() !== (a.altSuggestion ?? '').trim()) delete a.altSuggestionUnchecked;
+    if (op.altSuggestion.trim() !== libraryAlt(a)) delete a.altSuggestionUnchecked;
     a.altSuggestion = op.altSuggestion;
   }
-  // true marks AI's words; false is the author's check of the words as they are; no words leave nothing to check.
+  // true marks AI's words; false is the author's check of the words as they are; a mark on no words means nothing.
   if (op.altSuggestionUnchecked === true) a.altSuggestionUnchecked = true;
-  else if (op.altSuggestionUnchecked === false || !a.altSuggestion?.trim()) delete a.altSuggestionUnchecked;
+  else if (Object.hasOwn(a, 'altSuggestionUnchecked') && (op.altSuggestionUnchecked === false || !altUnchecked(a)))
+    delete a.altSuggestionUnchecked;
   if (op.fontSource !== undefined) {
     if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
     a.fontSource = clone(op.fontSource);

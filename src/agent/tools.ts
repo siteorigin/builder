@@ -4701,6 +4701,10 @@ async function runTool(
           'INVALID_ARGUMENT',
           'asset.update does not take altSuggestionUnchecked: only the author checks AI-written alt text, in Assets. Write new alt text if asked, or tell the user which images still need theirs checked.'
         );
+      // Nor does the assistant's own rewrite of words still to check: they stay AI's, and marked, until the author checks.
+      for (const o of ops)
+        if (o.type === 'asset.update' && o.altSuggestion?.trim() && altUnchecked(state.assets.assets[o.assetId]))
+          o.altSuggestionUnchecked = true;
       // A swap keeps every piece of content or is refused, naming what has no place: content goes only by an edit that says so.
       if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))
         return toolError(

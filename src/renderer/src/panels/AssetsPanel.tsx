@@ -1021,6 +1021,9 @@ function useWebCopyPlan(a: AssetRecord | null, opening: string, originalMissing:
   return answer?.key === key ? answer.plan : undefined;
 }
 
+/** Words as a field holds them, compared: line breaks as a textarea gives them, without the spaces around them. */
+const lineText = (t: string) => t.replace(/\r\n?/g, '\n').trim();
+
 /** `narrow`: the sidebar is drawn under 240px wide, so the header drops the image count. */
 export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const snap = useStore((s) => s.snapshot);
@@ -1286,6 +1289,22 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     watch.observe(bar);
     return () => watch.disconnect();
   }, [counted, !!snap, sel?.id, replacing]);
+  // AI's alt text still to check (#4263): whether the open image's is, and whether any image's is.
+  const toCheck = !!sel && altUnchecked(sel);
+  const anyToCheck = assets.some(altUnchecked);
+  // Confirm had the focus when its note went (checked, or new words saved with Tab onto it): the words keep it.
+  const confirmFocused = useRef(false);
+  const hadNote = useRef(toCheck);
+  useLayoutEffect(() => {
+    if (hadNote.current && !toCheck && confirmFocused.current && document.activeElement === document.body)
+      document.getElementById('asset-alt-suggestion')?.focus();
+    hadNote.current = toCheck;
+    if (!toCheck) confirmFocused.current = false;
+  }, [toCheck]);
+  // With none left to check, the filter is All again, so one added later never hides the rest unasked.
+  useEffect(() => {
+    if (filter === 'unchecked' && !anyToCheck) setFilter('all');
+  }, [filter, anyToCheck]);
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -1972,7 +1991,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <>
             No images {series.key ? `in ${series.label} ` : ''}with alt text to check match “{query.trim()}”.
           </>
-        ) : series.key && mode === 'unchecked' ? (
+        ) : series.key && mode === 'unchecked' && !needle ? (
           <>No images in {series.label} have alt text to check.</>
         ) : needle && mode === 'unused' && found.length ? (
           <>
@@ -2864,9 +2883,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     data-testid="asset-alt-confirm"
                     aria-describedby="asset-alt-unchecked-note"
                     disabled={!!snap.readOnly}
+                    onFocus={() => (confirmFocused.current = true)}
+                    // Focus taken by another control; one lost as the note goes is handed to the words above.
+                    onBlur={(e) => e.relatedTarget && (confirmFocused.current = false)}
                     onClick={() => {
-                      // The note goes once it lands: the alt text it was about keeps the focus.
-                      document.getElementById('asset-alt-suggestion')?.focus();
+                      // Only the words as saved are confirmed: a change still in the field (saved as it was left, held
+                      // while the AI works, or refused) is no check of them, and new words clear the mark themselves.
+                      const field = document.getElementById('asset-alt-suggestion');
+                      if (field instanceof HTMLTextAreaElement && lineText(field.value) !== lineText(sel.altSuggestion ?? '')) return;
                       void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestionUnchecked: false }], 'Confirm alt suggestion');
                     }}
                   >

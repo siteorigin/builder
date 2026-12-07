@@ -146,7 +146,8 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
       revision
     ] as unknown[]);
   const applied = () => page.evaluate<EditOperation[][]>('window.applied');
-  const tiles = () => page.locator('[data-asset]').evaluateAll((els) => els.map((e) => e.getAttribute('data-asset')));
+  const tiles = () => page.evaluate<string[]>(`[...document.querySelectorAll('[data-asset]')].map((e) => e.dataset.asset)`);
+  const focused = () => page.evaluate<string | undefined>('document.activeElement?.id');
   const confirm: EditOperation = { type: 'asset.update', assetId: 'a_door', altSuggestionUnchecked: false };
 
   it('says the words are AI’s and unchecked beside them, and Confirm sends the check alone, keeping the focus on them', async () => {
@@ -164,10 +165,10 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     expect(await field.getAttribute('aria-describedby')).toContain('asset-alt-unchecked-note');
     await note.getByRole('button', { name: 'Confirm' }).click();
     await expect.poll(applied).toEqual([[confirm]]);
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('asset-alt-suggestion');
-    // Checked, as main sends it back: the note goes, the words stay.
+    // Checked, as main sends it back: the note goes, the words stay and take the focus Confirm had.
     await receive(applyOperations(state, [confirm]).state, 2);
     await expect.poll(() => note.count()).toBe(0);
+    expect(await focused()).toBe('asset-alt-suggestion');
     expect(await field.inputValue()).toBe(GUESS);
     expect(await field.getAttribute('aria-describedby')).not.toContain('asset-alt-unchecked-note');
     // Words the author wrote, or none, carry no note.
@@ -178,6 +179,25 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
       expect(await note.count()).toBe(0);
       await page.locator('.asset-back').click();
     }
+  });
+
+  it('confirms only the words as saved: new words still in the field are saved instead, and clear the mark themselves', async () => {
+    const state = studio();
+    await mount(state);
+    await page.evaluate('so.show("a_door")');
+    const field = page.getByLabel('Suggested alt text');
+    await field.fill('Hannah Wells, our founder, at the door');
+    // Tab saves the words and lands on Confirm; Confirm then is no check of words the author has just replaced.
+    await field.press('Tab');
+    expect(await focused()).not.toBe('asset-alt-suggestion');
+    await page.getByTestId('asset-alt-unchecked').getByRole('button', { name: 'Confirm' }).click();
+    const edit: EditOperation = { type: 'asset.update', assetId: 'a_door', altSuggestion: 'Hannah Wells, our founder, at the door' };
+    await expect.poll(async () => (await applied()).flat()).toContainEqual(edit);
+    expect((await applied()).flat()).not.toContainEqual(confirm);
+    // The new words land, unmarked: the note goes, and the focus it held returns to them.
+    await receive(applyOperations(state, [edit]).state, 2);
+    await expect.poll(() => page.getByTestId('asset-alt-unchecked').count()).toBe(0);
+    expect(await focused()).toBe('asset-alt-suggestion');
   });
 
   it('shows just the images whose alt text is AI’s to check, and every image once none is left', async () => {
@@ -198,5 +218,10 @@ describe.skipIf(!browserInstalled)('AI-written alt text to check, in Assets (#42
     await page.getByRole('button', { name: 'All images' }).click();
     await expect.poll(() => filter.getByRole('radio').allTextContents()).toEqual(['All 3', 'Unused 3']);
     await expect.poll(tiles).toEqual(expect.arrayContaining(['a_door', 'a_sign', 'a_shelf']));
+    // Undone, there is one to check again, but the grid still shows every image until the filter is chosen again.
+    await receive(state, 3);
+    await expect.poll(() => filter.getByRole('radio').allTextContents()).toEqual(['All 3', 'Unused 3', 'Unchecked 1']);
+    expect(await filter.getByRole('radio', { checked: true }).textContent()).toBe('All 3');
+    expect((await tiles()).sort()).toEqual(['a_door', 'a_shelf', 'a_sign']);
   });
 });

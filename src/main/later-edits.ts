@@ -67,8 +67,14 @@ function digestOf<T extends object>(doc: T, project: (doc: T) => unknown): strin
  */
 const componentPart = ({ source, ...own }: ComponentDefinition) => [own, source];
 
-/** A library file as its part: without the copies made of it after it was added, which follow its file and content. */
-const assetPart = ({ variants: _variants, copiesPending: _pending, ...own }: AssetRecord) => (void [_variants, _pending], own);
+/**
+ * A library file as its part: without the copies made of it after it was added, which follow its file and content, or
+ * whether AI's alt text for it has been checked (#4263), which the website never shows.
+ */
+const assetPart = ({ variants: _variants, copiesPending: _pending, altSuggestionUnchecked: _unchecked, ...own }: AssetRecord) => (
+  void [_variants, _pending, _unchecked],
+  own
+);
 
 const prints = new WeakMap<ProjectState, WebsitePrint>();
 

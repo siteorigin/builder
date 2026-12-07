@@ -14,6 +14,7 @@ import { ASSET_ALT_UNCHECKED, altUnchecked, libraryAlt } from '@shared/asset-alt
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ImageNode, OwnerRef, ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
+import { websitePrint } from '../../src/main/later-edits';
 
 const GUESS = 'Hannah Wells at the studio door';
 
@@ -83,10 +84,25 @@ describe('the mark on AI-written suggested alt text', () => {
     );
     const font: AssetRecord = { ...image('a_font', { altSuggestion: 'Inter', altSuggestionUnchecked: true }), kind: 'font' };
     expect(() => applyOperations(library(), [{ type: 'asset.add', asset: font }])).toThrow(/no suggested alt text to check/);
+    const fonts = library();
+    fonts.assets.assets.a_font = { ...image('a_font'), kind: 'font' };
+    expect(() =>
+      applyOperations(fonts, [{ type: 'asset.update', assetId: 'a_font', altSuggestion: 'Inter', altSuggestionUnchecked: true }])
+    ).toThrow(/needs its words/);
     // Added already marked (a describer writing as the picture comes in), it stays marked.
     const added = apply(library(), { type: 'asset.add', asset: image('a_new', { altSuggestion: GUESS, altSuggestionUnchecked: true }) });
     expect(added.assets.assets.a_new.altSuggestionUnchecked).toBe(true);
     expect(door(apply(s, confirm))).toEqual(door(s));
+  });
+
+  it('is let go by any edit of a record that holds it without words to check, however its file was written', () => {
+    const s = library();
+    // Written by hand, not by any operation: a font with a mark and words that are no words.
+    s.assets.assets.a_font = { ...image('a_font'), kind: 'font', altSuggestion: 42 as unknown as string, altSuggestionUnchecked: true };
+    const renamed = apply(s, { type: 'asset.update', assetId: 'a_font', name: 'Inter Bold' });
+    expect(renamed.assets.assets.a_font.name).toBe('Inter Bold');
+    expect(renamed.assets.assets.a_font).not.toHaveProperty('altSuggestionUnchecked');
+    expect(notes(s)).toEqual([]);
   });
 
   it('goes with the words when another picture is given the image’s file', () => {
@@ -117,6 +133,17 @@ describe('the mark on AI-written suggested alt text', () => {
     expect(notes(apply(s, confirm))).toEqual([]);
     expect(notes(apply(s, write('The shop’s front door')))).toEqual([]);
     expect(notes(library())).toEqual([]);
+    const both = apply(s, { type: 'asset.update', assetId: 'a_other', altSuggestion: 'A misread sign', altSuggestionUnchecked: true });
+    expect(notes(both).map((d) => d.owner)).toEqual([
+      { kind: 'asset', id: 'a_door' },
+      { kind: 'asset', id: 'a_other' }
+    ]);
+  });
+
+  it('is no change to the website: checking the words leaves what was published as it was', () => {
+    const s = apply(library(), write(GUESS, true));
+    expect(websitePrint(apply(s, confirm))).toEqual(websitePrint(s));
+    expect(websitePrint(apply(s, write('The shop’s front door')))).not.toEqual(websitePrint(s));
   });
 
   it('leaves a placement’s own alt text as the author’s, unmarked', () => {
@@ -164,9 +191,37 @@ describe('the assistant and AI-written alt text', () => {
       expect(applied.yes).toBe(false);
     }
     const found = await executeTool('search_assets', JSON.stringify({}), host(state, { yes: false }), 'c2');
-    const assets = (found.content as { assets: Array<{ assetId: string; altSuggestionUnchecked?: true }> }).assets;
+    const assets = (found.content as unknown as { assets: Array<{ assetId: string; altSuggestionUnchecked?: true }> }).assets;
     expect(assets.find((a) => a.assetId === 'a_door')?.altSuggestionUnchecked).toBe(true);
     expect(assets.find((a) => a.assetId === 'a_other')).not.toHaveProperty('altSuggestionUnchecked');
+  });
+
+  it('keeps words it rewrites marked while they are still to check, and leaves words the author checked unmarked', async () => {
+    let state = apply(library(), write(GUESS, true));
+    const sent: EditOperation[][] = [];
+    const host = {
+      state: () => state,
+      revision: () => 0,
+      diagnostics: () => [],
+      apply: async (ops: EditOperation[]) => {
+        sent.push(structuredClone(ops));
+        state = applyOperations(state, ops).state;
+        return { ok: true, revision: 1, results: [] };
+      }
+    } as unknown as ToolHost;
+    const rewrite = (assetId: string, words: string) =>
+      executeTool(
+        'apply_operations',
+        JSON.stringify({ expectedRevision: 0, operations: [{ type: 'asset.update', assetId, altSuggestion: words }] }),
+        host,
+        'c3'
+      );
+    expect((await rewrite('a_door', 'Hannah Wells, our founder')).ok).toBe(true);
+    expect(sent.at(-1)).toEqual([{ ...write('Hannah Wells, our founder'), altSuggestionUnchecked: true }]);
+    expect(door(state)).toMatchObject({ altSuggestion: 'Hannah Wells, our founder', altSuggestionUnchecked: true });
+    expect((await rewrite('a_other', 'A painted sign')).ok).toBe(true);
+    expect(sent.at(-1)).toEqual([{ type: 'asset.update', assetId: 'a_other', altSuggestion: 'A painted sign' }]);
+    expect(state.assets.assets.a_other).not.toHaveProperty('altSuggestionUnchecked');
   });
 });
 

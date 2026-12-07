@@ -245,6 +245,8 @@
     padding: 0 6px;
     gap: 4px;
     white-space: nowrap;
+    /* Four at the narrowest sidebar: a label too long for its button is cut there, never drawn over the next one. */
+    overflow: hidden;
   }
   .asset-count {
     color: var(--text-2);
