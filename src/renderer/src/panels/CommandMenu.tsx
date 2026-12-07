@@ -784,7 +784,7 @@ export function CommandMenu() {
         : [
             {
               id: 'add-task',
-              shortcut: 'addTask',
+              shortcut: 'addTask' as const,
               label: 'Add a project task…',
               keywords: 'to-do todo new task checklist follow-up reminder',
               action: 'Type a new task in Notes & tasks',
@@ -902,7 +902,7 @@ export function CommandMenu() {
               ? [
                   {
                     id: 'publish-changes',
-                    shortcut: 'publishChanges',
+                    shortcut: 'publishChanges' as const,
                     label: 'Publish changes',
                     keywords: 'publish deploy host upload live update',
                     action: 'Publish to the host',

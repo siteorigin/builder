@@ -39,6 +39,8 @@ const BRIDGE = `
       inspectResult() {},
       componentPreviewResult() {},
       project: ns({ feed: async () => null }),
+      // Settings load only where a test gives them (window.__settings); otherwise they never answer.
+      app: ns({ getSettings: () => (window.__settings ? Promise.resolve(window.__settings) : never()) }),
       projects: ns({ recents: async () => [], warm: async () => {} })
     },
     { get: (t, k) => (k in t ? t[k] : typeof k === 'symbol' || k === 'then' ? undefined : ns({})) }
@@ -103,7 +105,24 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     await browser?.close();
   }, 60_000);
 
-  async function open(): Promise<{ page: Page; close: () => Promise<void> }> {
+  /** App settings, for a test that opens the Settings dialog, which shows once they have loaded. */
+  const SETTINGS = {
+    appearance: 'system',
+    developerMode: false,
+    externalEditor: { kind: 'system' },
+    gitSnapshots: false,
+    liveRelayUrl: null,
+    shortcuts: { askAi: 'Mod+J' },
+    ai: {
+      provider: 'openai',
+      models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' },
+      local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} },
+      sendOnEnter: true,
+      setupAcknowledged: true
+    }
+  };
+
+  async function open(settings = false): Promise<{ page: Page; close: () => Promise<void> }> {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     const errors: string[] = [];
@@ -113,7 +132,7 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>html,body,#root{height:100%;margin:0}</style><style>${css}</style><body><div id="root"></div><script>${settings ? `window.__settings = ${JSON.stringify(SETTINGS)};` : ''}${BRIDGE}</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -146,7 +165,7 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
   });
 
   it('opens Settings at the keyboard shortcuts reference on Meta+/ (macOS preload), as Help names it (#4154)', async () => {
-    const { page, close } = await open();
+    const { page, close } = await open(true);
     try {
       await page.keyboard.press('Control+/');
       await page.waitForTimeout(300);
