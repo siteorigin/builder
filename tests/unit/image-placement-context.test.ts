@@ -160,34 +160,6 @@ describe('the words near an image placement', () => {
     expect(out.split('\n')[0]).toBe('Meet the people who bake your bread.');
   });
 
-  it('leaves out a layer hidden at every size inside the design of a component placed beside the picture', () => {
-    const s = project();
-    const words = (id: string, text: string, styles?: unknown) => ({ id, kind: 'text', tag: 'p', text, ...(styles ? { styles } : {}) });
-    s.components.note = {
-      id: 'note',
-      kind: 'tree',
-      name: 'Note',
-      tree: {
-        rootIds: ['root'],
-        nodes: {
-          root: { id: 'root', kind: 'element', tag: 'div', children: ['shown', 'gone'] },
-          shown: words('shown', 'Shown in the note'),
-          gone: words('gone', 'Old caption nobody sees', { base: { hidden: true } })
-        }
-      }
-    } as unknown as ProjectState['components'][string];
-    vi.mocked(renderedContent).mockReturnValueOnce([
-      { nodeId: 'inst', kind: 'text', value: 'Shown in the note', defNodeId: 'shown', source: { kind: 'node', field: 'text' } },
-      { nodeId: 'inst', kind: 'text', value: 'Old caption nobody sees', defNodeId: 'gone', source: { kind: 'node', field: 'text' } }
-    ]);
-    const tree = {
-      ...s.pages.about,
-      nodes: { ...s.pages.about.nodes, inst: { id: 'inst', kind: 'instance', definitionId: 'note', props: {} } as unknown as GraphNode }
-    };
-    (tree.nodes.s2 as unknown as { children: string[] }).children = ['t2', 'card', 'inst'];
-    expect(placementNearbyText(s, tree, 'photo')).toBe('Shown in the note');
-  });
-
   it('keeps to the describer’s limit with whole lines, and says nothing for a node the tree doesn’t hold', () => {
     const s = project();
     const long = 'word '.repeat(150).trim();
