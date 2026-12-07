@@ -27,6 +27,7 @@ import {
   ADDRESS_PARTS,
   BUSINESS_TYPES,
   ENTITY_KIND_LABELS,
+  ENTITY_KIND_UNSET_LABEL,
   ENTITY_KINDS,
   IDENTITY_LIMITS,
   checkCoordinates,
@@ -275,7 +276,7 @@ function IdentityFields({
           value={kind}
           onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}
         >
-          <option value="">Organization (default)</option>
+          <option value="">{ENTITY_KIND_UNSET_LABEL}</option>
           {ENTITY_KINDS.map((k) => (
             <option key={k} value={k}>
               {ENTITY_KIND_LABELS[k]}

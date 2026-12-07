@@ -17,7 +17,7 @@ import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { asksConsent } from '@shared/integrations';
-import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
+import { ENTITY_KIND_LABELS, ENTITY_KIND_UNSET_LABEL, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
 import { translationReview } from '@shared/translation-review';
@@ -337,7 +337,7 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
       return details(
         'Publisher',
         'Published by',
-        isEntityKind(identity.kind) ? ENTITY_KIND_LABELS[identity.kind] : 'Organization (default)'
+        isEntityKind(identity.kind) ? ENTITY_KIND_LABELS[identity.kind] : ENTITY_KIND_UNSET_LABEL
       );
     case 'language':
       return details('Language and direction', 'Language', site.language);

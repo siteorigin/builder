@@ -12,7 +12,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { archiveGroupings, groupingName } from '@shared/archives';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
-import { IDENTITY_LIMITS } from '@shared/site-identity';
+import { ENTITY_KIND_UNSET_LABEL, IDENTITY_LIMITS } from '@shared/site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, type VerificationServiceId } from '@shared/site-verification';
 import { FATHOM_ID_MAX } from '@shared/integrations';
@@ -49,7 +49,7 @@ export type PageSeoArgs = z.infer<typeof PAGE_SEO_ARGS>;
 /** Who publishes the site. Text clears with "" and a list with [], as the operation takes them, so only geo is nullable. */
 const IDENTITY_ARG = z
   .object({
-    kind: z.enum(['Organization', 'LocalBusiness', 'Person', '']).optional().describe('"" unsets it.'),
+    kind: z.enum(['Organization', 'LocalBusiness', 'Person', '']).optional().describe(`"" unsets it (“${ENTITY_KIND_UNSET_LABEL}”).`),
     name: text(IDENTITY_LIMITS.name),
     url: text(IDENTITY_LIMITS.url),
     logo: image(),

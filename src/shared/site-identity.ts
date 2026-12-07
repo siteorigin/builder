@@ -14,6 +14,8 @@ export const ENTITY_KIND_LABELS: Record<EntityKind, string> = {
   LocalBusiness: 'Local business',
   Person: 'Person'
 };
+/** How an unset kind reads. Search engines are still told it is an organization (see sitePublisher). */
+export const ENTITY_KIND_UNSET_LABEL = 'Not chosen';
 export const isEntityKind = (v: unknown): v is EntityKind => typeof v === 'string' && (ENTITY_KINDS as readonly string[]).includes(v);
 
 /**

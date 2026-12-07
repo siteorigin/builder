@@ -30,7 +30,7 @@ import { QUERY_OPERATORS } from './collection-query';
 import { CANONICAL_URL_MAX } from './seo';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, SITE_VISIBILITY_MODES, type SiteVisibilityMode } from './site-visibility';
 import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
-import { IDENTITY_LIMITS } from './site-identity';
+import { ENTITY_KIND_UNSET_LABEL, IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
 import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
@@ -2157,7 +2157,7 @@ export const OPERATION_SCHEMAS = {
           .enum(['Organization', 'LocalBusiness', 'Person'])
           .nullable()
           .optional()
-          .describe('Who publishes the site. Unset: described as an organization named after the site.'),
+          .describe(`Who publishes the site. Unset (“${ENTITY_KIND_UNSET_LABEL}”): described as an organization named after the site.`),
         name: z.string().max(IDENTITY_LIMITS.name).nullable().optional().describe('Legal or brand name, when it is not the site name.'),
         url: z
           .string()
