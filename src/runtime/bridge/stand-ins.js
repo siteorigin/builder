@@ -54,6 +54,9 @@ const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y
 const CLOSEST = Element.prototype.closest;
 const MATCHES = Element.prototype.matches;
 const HAS = Element.prototype.hasAttribute;
+// A copy's elements are a page's: a form's controls named `setAttribute` or `removeAttribute` stand in for them on it.
+const SET = Element.prototype.setAttribute;
+const REMOVE = Element.prototype.removeAttribute;
 const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code'];
 
 /**
@@ -138,10 +141,10 @@ function arrived(e, p) {
 }
 
 function stamp(el, d, items) {
-  el.setAttribute('data-so-ctx', d.ctx);
-  el.setAttribute('data-so-node', d.node);
-  if (items) el.setAttribute('data-so-items', items);
-  else el.removeAttribute('data-so-items');
+  SET.call(el, 'data-so-ctx', d.ctx);
+  SET.call(el, 'data-so-node', d.node);
+  if (items) SET.call(el, 'data-so-items', items);
+  else REMOVE.call(el, 'data-so-items');
 }
 
 /** The picture an image placeholder shows (Image.svelte), and an icon as Icon.svelte draws it from its drawing. */
@@ -230,9 +233,9 @@ function copyOf(b, candidates, items) {
 function strip(copy, own) {
   for (const n of [copy, ...copy.querySelectorAll('*')]) {
     if (n === own) continue;
-    for (const a of ADDRESS) n.removeAttribute(a);
-    n.removeAttribute('data-so-slot-ctx');
-    n.removeAttribute('data-so-slot-node');
+    for (const a of ADDRESS) REMOVE.call(n, a);
+    REMOVE.call(n, 'data-so-slot-ctx');
+    REMOVE.call(n, 'data-so-slot-node');
   }
 }
 
@@ -288,14 +291,19 @@ function place(b, e) {
   for (const s of spotsFor(b, spec)) {
     if (!s.parent || (s.before && s.before.parentNode !== s.parent)) continue;
     if (e.placed.some((q) => q.parent === s.parent && q.items === s.items) || showsAt(e, s.parent, s.items)) continue;
-    const el =
-      (spec.shell && shellFor(b, spec, s.items)) ||
-      (spec.el && build(spec.el, s.items)) ||
-      (spec.clone && copyFor(b, spec, s.items)) ||
-      null;
+    let el = null;
+    try {
+      el =
+        (spec.shell && shellFor(b, spec, s.items)) ||
+        (spec.el && build(spec.el, s.items)) ||
+        (spec.clone && copyFor(b, spec, s.items)) ||
+        null;
+    } catch {
+      // What the page shows could not be copied after all: its place is kept instead.
+    }
     const p = { ...s, el, bar: null };
     if (el) {
-      el.setAttribute(STAND_IN, b.id);
+      SET.call(el, STAND_IN, b.id);
       s.parent.insertBefore(el, s.before);
       if (s.mark) s.mark.setAttribute(STAND_IN_HIDDEN, '');
       if (s.into) s.into.setAttribute(STAND_IN_INTO, '');

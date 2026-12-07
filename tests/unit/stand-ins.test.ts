@@ -398,7 +398,7 @@ describe('saving with stand-ins', () => {
       const saving = saveWithStandIns(
         p.state,
         ops,
-        () => new Promise((r) => (answer = r)),
+        () => new Promise<{ ok: true; revision: number }>((r) => (answer = r)),
         (shown) => selectEarly(picked, shown[0].desc),
         () => log.push('gone')
       );
