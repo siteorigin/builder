@@ -418,7 +418,7 @@ export function ImageEditor({
                 disabled={importing || locked}
               >
                 <ImagePlus />
-                {importing ? 'Adding…' : asset || gone ? 'Change…' : 'Choose image…'}
+                {importing ? 'Adding…' : asset || gone ? 'Change…' : (fallback && picture?.choose) || 'Choose image…'}
               </button>
             )}
             {(asset || gone) && !copyOnly && (

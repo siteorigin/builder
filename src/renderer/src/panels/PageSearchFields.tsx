@@ -96,6 +96,7 @@ export function PageSearchFields({
             value={page.seo.title ?? ''}
             placeholder={defaultTitle}
             quietCount
+            metered
             onDirty={on.title}
             onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')}
           />
@@ -106,6 +107,7 @@ export function PageSearchFields({
             id={`${ids}-description`}
             multiline
             quietCount
+            metered
             limit={TEXT_LIMITS.pageDescription}
             keep={`page:${page.id}:description`}
             keepWhile={pageAlive(page.id)}
@@ -153,7 +155,7 @@ export function PageSearchFields({
                 aria-label={sharing.imageSource === 'none' ? undefined : 'Change the site’s sharing image'}
                 onClick={() => openSiteSharing('socialImage')}
               >
-                {sharing.imageSource === 'none' ? 'Set a site image' : sharing.imageSource === 'site' ? 'Change' : 'Change site image'}
+                {sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'}
               </button>
             )}
           </div>
