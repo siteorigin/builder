@@ -1075,7 +1075,10 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await resize(page, 1280, 800);
       await expect.poll(() => expanded(page)).toBe(false);
       expect(await child.isVisible(), 'the submenu folds away with the menu').toBe(false);
-      expect(await page.evaluate("document.activeElement === document.querySelector('.so-header__sub-toggle')"), 'focus on its button').toBe(true);
+      expect(
+        await page.evaluate("document.activeElement === document.querySelector('.so-header__sub-toggle')"),
+        'focus on its button'
+      ).toBe(true);
     });
   }, 60_000);
 
