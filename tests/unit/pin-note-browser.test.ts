@@ -263,6 +263,8 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
   const closeNotes = async () => {
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await expect.poll(() => so('notesOpen')).toBe(false);
+    // Focus goes back to its button a frame later, which would take it from whatever the test focuses next.
+    await expect.poll(() => page.evaluate("document.activeElement?.classList.contains('notes-btn')")).toBe(true);
   };
 
   it('pins to the page while the element stays selected, then offers the element again (#4034)', async () => {
