@@ -27,8 +27,9 @@ export interface ScrollMemory {
   reloading: string | null;
   /** The frame session of the last page that said it was ready, working or not: a page from another is a new frame. */
   session: string | null;
-  /** The error page that last arrived, and its address: a page it moves on to in place is another page. */
-  broken: { doc: string; path: string } | null;
+  /** The error page that last arrived, its address, and whether it was opened in place (whose every step in place
+   *  says whether it shows the error page still): a page it moves on to in place is another page. */
+  broken: { doc: string; path: string; inPlace: boolean } | null;
   /** A new frame's page on its way to the address a visitor's link opened (a post previewed): the page it moves on to
    *  in place is the one loaded again. */
   passing: string | null;
@@ -93,9 +94,9 @@ export function arrived(
 }
 
 /** A page that is not working arrived (an error page): nothing it reports is kept, and the place stays. */
-export function arrivedBroken(memory: ScrollMemory, doc: string | null, path: string): void {
+export function arrivedBroken(memory: ScrollMemory, doc: string | null, path: string, inPlace = false): void {
   if (doc) memory.session = sessionOf(doc);
-  memory.broken = doc ? { doc, path } : null;
+  memory.broken = doc ? { doc, path, inPlace } : null;
   memory.passing = null;
   // The canvas's reload of the frame came to this: the next page in it is the canvas's again only if it reloads it again.
   memory.reloading = null;
@@ -130,9 +131,9 @@ export function navigatedIn(
   at: { workspace: string; path: string; selection: string | null; now: number; error?: boolean }
 ): number | null {
   if (!doc) return null;
-  // The site's error page, opened in place: no place the author had, as one loaded in full is not.
-  if (at.error && (memory.passing === doc || memory.current === doc)) {
-    arrivedBroken(memory, doc, at.path);
+  // The site's error page, opened in place (another one too): no place the author had, as one loaded in full is not.
+  if (at.error && (memory.passing === doc || memory.current === doc || memory.broken?.doc === doc)) {
+    arrivedBroken(memory, doc, at.path, true);
     return null;
   }
   if (memory.passing === doc) {
@@ -149,8 +150,10 @@ export function navigatedIn(
     memory.restored = { doc, selection: at.selection };
     return kept.y;
   }
+  // A step from an error page opened in place that shows no error page shows a page that works, wherever it is; from
+  // one loaded in full, only a step to another address does (a #section of it is the error page still).
   const broken = memory.broken;
-  if (memory.current !== null || broken?.doc !== doc || samePath(at.path, broken.path)) return null;
+  if (memory.current !== null || broken?.doc !== doc || (!broken.inPlace && samePath(at.path, broken.path))) return null;
   memory.current = doc;
   memory.broken = null;
   return null;

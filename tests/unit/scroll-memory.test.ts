@@ -149,6 +149,22 @@ describe('the place the canvas’s page keeps (#4511)', () => {
     expect(m.kept?.y).toBe(700);
   });
 
+  it('follows each step in place from an error page opened in place by whether it shows the error page', () => {
+    const m = newScrollMemory();
+    arrived(m, at('s:a', '/post/', { navType: 'navigate' }));
+    scrolled(m, 's:a', 700, '/post/');
+    const step = (path: string, error = false) => navigatedIn(m, 's:a', { workspace: W, path, selection: null, now: 0, error });
+    // Another page fails, then the post fails too: neither is kept.
+    step('/other/', true);
+    step('/post/', true);
+    scrolled(m, 's:a', 100, '/post/');
+    expect(m.kept?.y).toBe(700);
+    // Back to the post, at the same address, working: kept from now.
+    step('/post/');
+    scrolled(m, 's:a', 300, '/post/');
+    expect(m.kept?.y).toBe(300);
+  });
+
   it('starts the page a passing frame moves on to at its top when it is another page', () => {
     const m = newScrollMemory();
     arrived(m, at('s:a', '/post/', { navType: 'navigate' }));
