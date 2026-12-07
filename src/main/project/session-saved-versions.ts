@@ -1910,7 +1910,7 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
       revision: session.revision,
       error: {
         code: 'CONFLICT',
-        message: `Cannot ${direction} ${what} yet: ${unloaded} changed outside the app. Try again in a moment.`,
+        message: `Cannot ${direction} ${what} yet: ${session.docName(unloaded)} changed outside the app. Try again in a moment.`,
         recoverable: true
       }
     };
@@ -2431,7 +2431,7 @@ export function revertAiEntry(
         revision: session.revision,
         error: {
           code: 'CONFLICT',
-          message: `Cannot undo “${entry.label}” yet: ${unloaded} changed outside the app. Try again in a moment.`,
+          message: `Cannot undo “${entry.label}” yet: ${session.docName(unloaded)} changed outside the app. Try again in a moment.`,
           recoverable: true
         }
       };
@@ -2485,7 +2485,7 @@ export async function stepVersions(session: SavedVersionsHost, entry: HistoryEnt
 /** A document by what it holds, as the review names it. */
 export function docName(session: SavedVersionsHost, path: string): string {
   const page = path.match(PAGE_DOC)?.[1];
-  if (page) return session.state.pages[page]?.title ?? 'a page';
+  if (page) return session.state.pages[page]?.title || 'a page';
   if (path === `${DOC_DIR}/site.json`) return 'the site settings, header or footer';
   if (path === `${DOC_DIR}/tokens.json` || path === `${DOC_DIR}/theme-lock.json`) return 'the site styles';
   if (path === `${DOC_DIR}/assets.json`) return 'the library';

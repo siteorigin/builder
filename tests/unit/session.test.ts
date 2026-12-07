@@ -310,7 +310,7 @@ describe('project session', () => {
     expect(r.ok).toBe(false);
     // The move kept /contact/ working for Contact in site.json (#169), so the outside edit changed a document the
     // undo restores, and it is refused before anything else is checked.
-    expect(r.error?.message).toMatch(/Cannot undo "Move Contact" because siteorigin\/site\.json has changed since/);
+    expect(r.error?.message).toMatch(/Cannot undo "Move Contact" because the site settings, header or footer has changed since/);
     expect(again.state.pages[contactId].route).toBe('/sales/');
     expect(again.state.site.redirects).toEqual([{ from: '/contact/', pageId: aboutId }]);
     await again.close();
