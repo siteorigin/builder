@@ -37,7 +37,7 @@ import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
 import { followed, followReport, samePath, type FrameNav } from '../../lib/frame-nav';
-import { arrived, documentOf, noteScroll, restoreEnded, type ScrollMemory } from '../../lib/scroll-memory';
+import { arrived, arrivedBroken, documentOf, noteScroll, restoreEnded, type ScrollMemory } from '../../lib/scroll-memory';
 import { inlineLinkProblem } from '../../lib/link-problems';
 import type { RevealTarget } from '../../lib/reveal';
 import { arrivalShown, takeArrival } from '../../lib/arrival';
@@ -172,6 +172,8 @@ export interface BridgeContext {
   setRetrying: Dispatch<SetStateAction<boolean>>;
   setSelTexts: Dispatch<SetStateAction<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>>;
   setTagHidden: (hidden: boolean) => void;
+  /** Whether the selection was asked to be shown (a Show) on its way to the page arriving now. */
+  showAsked: () => boolean;
   // The canvas's own steps the handler takes, bound for this render.
   arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
   backToShownPage: (path: string) => void;
@@ -294,6 +296,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setRetrying,
       setSelTexts,
       setTagHidden,
+      showAsked,
       arrivalScroll,
       backToShownPage,
       beginTextEdit,
@@ -394,7 +397,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         // The page is done scrolling back to where the author had it (#4511): where it is now is the author's again.
         case 'scrollRestored':
           restoreEnded(scrollMemory.current, documentOf(session, m.navigationId));
-          keepScroll(m.navigationId, p.y);
+          if (p.broken !== true) keepScroll(m.navigationId, p.y);
           break;
         // Whether the element the next opening selects again shows on the page's first screen (#1766).
         case 'placeAtTop': {
@@ -407,7 +410,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'ready': {
           const path = String(p.path);
           const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
-          if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
+          const errorPage = typeof p.title === 'string' && /^Error (404|500)$/.test(p.title);
+          // An error page is no place the author had (#4511): what it reports is not kept, and the place stays for the
+          // page once it works.
+          if (errorPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId));
+          if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
             frameAt.current = null;
             // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
@@ -484,12 +491,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const doc = documentOf(session, m.navigationId);
           const workspace = s.snapshot?.workspaceKey;
           const restoreTo =
-            !studio && doc && workspace
+            !studio && !errorPage && doc && workspace
               ? arrived(scrollMemory.current, {
                   doc,
                   workspace,
                   path,
-                  traversed: p.navType === 'back_forward',
+                  navType: p.navType,
+                  shown: showAsked(),
                   selection: s.selection ? refKey(s.selection) : null,
                   now: Date.now()
                 })
@@ -682,7 +690,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           columnGridMeasured(p);
           break;
         case 'rects': {
-          keepScroll(m.navigationId, (p.viewport as { scrollY?: unknown } | undefined)?.scrollY);
+          {
+            const at = p.viewport as { scrollY?: unknown; broken?: unknown } | undefined;
+            if (at?.broken !== true) keepScroll(m.navigationId, at?.scrollY);
+          }
           if (perfOn) {
             perfCount('canvas.rectReports');
             // The page's own time measuring is not part of what it reports.

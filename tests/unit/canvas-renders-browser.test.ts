@@ -396,16 +396,27 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // Nor is it scrolled to the selection: the author had the page where they wanted it.
     await page.waitForTimeout(400);
     expect(await scrolls()).toEqual([]);
-    await send('scrollRestored', { y: 900 });
+
+    // Where the page got to once it is done is where the author has it.
+    await send('scrollRestored', { y: 500 });
 
     // The preview server started again: a new frame from it, in a new session, goes back there too.
     await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
     await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
     await open(PREVIEW_AGAIN);
-    await expect.poll(restores).toEqual([{ y: 900 }]);
+    await expect.poll(restores).toEqual([{ y: 500 }]);
     await page.waitForTimeout(400);
     expect(await scrolls()).toEqual([]);
-    await send('scrollRestored', { y: 900 });
+    await send('scrollRestored', { y: 500 });
+
+    // The page breaks: its error page's top is no place of the author's, and the page that works again goes back there.
+    await reload();
+    await send('ready', { path: home.route, title: 'Error 500', navType: 'reload' });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
 
     // A page that came by Back or Forward is where the browser put it: scrolled to nothing, the selection shown as before.
     await reload();
@@ -413,11 +424,12 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await expect.poll(async () => (await scrolls()).length).toBeGreaterThan(0);
     expect(await restores()).toEqual([]);
 
-    // The author opens another page: it starts at its top, and so does the first, opened again after it.
+    // The author opens another page: the place is forgotten as it is asked for, so the page loaded again (the one asked
+    // for not arrived yet) starts at its top.
     await rects({ viewport: { width: 900, height: 700, scrollY: 600 } });
     await page.evaluate((id) => (globalThis as unknown as { so: { page(id: string): void } }).so.page(id), other.id);
     await reload();
-    await send('ready', { path: other.route, title: 'Other', navType: 'navigate' });
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
     await page.waitForTimeout(400);
     expect(await restores()).toEqual([]);
   });

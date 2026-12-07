@@ -291,6 +291,8 @@ export function installCommands() {
       // the site restores (its page and scroll position) as the browser's Back does. Only while previewing, and only
       // to an entry that is still there; a step that does not happen reports where the page still is.
       case 'traverse': {
+        // Back or Forward from the editor's bar: the site puts the page where that entry had it (#4511).
+        endRestore();
         const nav = window.navigation;
         const key = String(m.payload.key || '');
         const current = nav && nav.currentEntry;

@@ -324,12 +324,13 @@ let restore = null;
  * Scrolls a page loaded again back to `y`, where the author had it before (#4511): Try again, the recovery from a load
  * that failed, the preview server started again. Tried again as images arrive and the layout settles, since a page too
  * short for `y` yet goes as far as it can. The author scrolling, clicking or pressing a key that moves the page (also
- * before this was asked), anything the editor asks to show, or the page moving on ends it where the page is. The
- * editor hears when it is over (`scrollRestored`), with where the page is then.
+ * before this was asked, or since `since`, a Date.now() time), anything the editor asks to show, a revealed item
+ * scrolled to, or the page moving on ends it where the page is. The editor hears when it is over (`scrollRestored`),
+ * with where the page is then.
  */
-export function restoreScroll(y) {
+export function restoreScroll(y, since = performance.timeOrigin) {
   endRestore();
-  if (!Number.isFinite(y) || y < 0 || tookOverSince(performance.timeOrigin)) return void send('scrollRestored', { y: scrollY });
+  if (!Number.isFinite(y) || y < 0 || tookOverSince(since)) return void restored();
   stopShowing();
   stopKeeping();
   restore = { y, navigationId: bridge.navigationId, until: performance.now() + RESTORE_MS, timer: 0 };
@@ -338,10 +339,10 @@ export function restoreScroll(y) {
 function stepRestore() {
   const r = restore;
   if (!r) return;
-  if (bridge.navigationId !== r.navigationId || bridge.pendingScroll || bridge.shownHold || bridge.revealScroll) return endRestore();
+  if (bridge.navigationId !== r.navigationId || bridge.pendingScroll || bridge.shownHold || performance.now() >= r.until)
+    return endRestore();
   // 'instant', not 'auto': a site's own smooth scrolling would otherwise animate it.
   if (Math.abs(scrollY - r.y) > 0.5) window.scrollTo({ top: r.y, behavior: 'instant' });
-  if (performance.now() >= r.until) return endRestore();
   r.timer = setTimeout(stepRestore, RESTORE_STEP_MS);
 }
 /** Ends a scroll back still on its way, where the page is now, and tells the editor. */
@@ -350,7 +351,33 @@ export function endRestore() {
   if (!r) return;
   restore = null;
   clearTimeout(r.timer);
-  send('scrollRestored', { y: scrollY });
+  restored();
+}
+/** Tells the editor where the page is once a scroll back is over, and keeps it as the page's working place. */
+function restored() {
+  noteHealthyScroll();
+  send('scrollRestored', { y: scrollY, ...(bridge.renderBroken ? { broken: true } : {}) });
+}
+/** Where the page was scrolled while no code placement on it showed its note, for the navigation it was on. */
+let healthy = null;
+/** When the page began showing a placement's note (Date.now()), or 0 while it shows none. */
+let brokenAt = 0;
+/** The document scrolled: kept as the page's working place, unless a note shows or a scroll back is on its way. */
+export function noteHealthyScroll() {
+  if (!bridge.renderBroken && !restore) healthy = { y: scrollY, navigationId: bridge.navigationId };
+}
+/**
+ * Whether a code placement on the page shows its note (#1526), as the page has just been looked at. The page a note
+ * shortened, scrolled up as it did, goes back to where it was once the note is gone (the change that fixed it shown),
+ * unless the author has scrolled, clicked or pressed a key that moves the page since it showed (#4511).
+ */
+export function noteRenderBroken(broken) {
+  if (broken === bridge.renderBroken) return;
+  bridge.renderBroken = broken;
+  if (broken) return void (brokenAt = Date.now());
+  const since = brokenAt;
+  brokenAt = 0;
+  if (healthy && healthy.navigationId === bridge.navigationId && Math.abs(scrollY - healthy.y) > 0.5) restoreScroll(healthy.y, since);
 }
 /**
  * Brings what an Undo or Redo changed into view (#4060): the first of the elements `descs` names that shows decides.
@@ -434,8 +461,14 @@ export function installScrollTo() {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (SCROLL_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) tookOver();
+      if (!SCROLL_KEYS.has(e.key)) return;
+      if (!e.ctrlKey && !e.altKey && !e.metaKey) tookOver();
+      // With a modifier the key may be the editor's shortcut, or the page's own move (Ctrl+End): a scroll back gives way
+      // either way, and the page stays where it is.
+      else endRestore();
     },
     { capture: true, passive: true }
   );
+  // Back or Forward within the page, or a jump to a #section: the site puts the page where that entry had it.
+  for (const type of ['popstate', 'hashchange']) window.addEventListener(type, endRestore);
 }

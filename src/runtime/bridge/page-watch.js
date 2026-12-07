@@ -15,9 +15,12 @@ import { closeLinkEditor } from './link-editor.js';
 import { markForced } from './forced-states.js';
 import { queueRenderErrors, RENDER_ERROR_ATTR, renderErrorsSent } from './reporting.js';
 import { reconcileMove } from './move-preview.js';
+import { endRestore, noteHealthyScroll, noteRenderBroken } from './scroll-to.js';
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installPageWatch() {
+  const noted = () => !!document.querySelector(`[${RENDER_ERROR_ATTR}]`);
+  bridge.renderBroken = noted();
   // Captured, so a box scrolling inside the page (a carousel's list) moves the outlines of what is in it too, while
   // there are any to move.
   window.addEventListener(
@@ -32,6 +35,7 @@ export function installPageWatch() {
         (bridge.ghost || performance.now() - bridge.handScrollAt < HAND_SCROLL_MS)
       )
         noteGhostScroll();
+      if (e.target === document) noteHealthyScroll();
       if (
         e.target === document ||
         bridge.selected ||
@@ -47,6 +51,8 @@ export function installPageWatch() {
     // The item is checked at another width: brought back into view if the new layout moved it out. A change of
     // height alone (the editor window resized) leaves the page where the author put it.
     const widthChanged = innerWidth !== bridge.lastWidth;
+    // The author set another width: a scroll back to where the page was at the last one gives way (#4511).
+    if (widthChanged) endRestore();
     if (bridge.reveal && widthChanged) {
       bridge.revealScroll = 'resize';
       bridge.revealDirty = true;
@@ -106,7 +112,10 @@ export function installPageWatch() {
     // The element held in a state was re-rendered (an update arrived): the new one is marked before it is painted.
     if (bridge.forced) markForced();
     // A code placement that threw shows its note: the editor hears of it (#1526).
-    if (renderErrorsSent.size || document.querySelector(`[${RENDER_ERROR_ATTR}]`)) queueRenderErrors();
+    // Looked at as the page changes, before the scroll a note that shortened it brings: that is not the author's (#4511).
+    const broken = noted();
+    noteRenderBroken(broken);
+    if (renderErrorsSent.size || broken) queueRenderErrors();
     // A text marker changing in place is watched too: the row being typed in may now show another list item.
   }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [TEXT_ATTR] });
 }

@@ -97,47 +97,48 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     expect(await done()).toBe(1800);
   });
 
+  /**
+   * The restore under way on a page too short for it yet (at 400 of 1800), `takeOver` done, then the page grown at once,
+   * while a restore still going would follow it: the page stays where `takeOver` left it.
+   */
+  const givesWay = async (takeOver: () => Promise<unknown>, at = 400) => {
+    await grow(1000);
+    await post('restoreScroll', { y: 1800 });
+    await expect.poll(scrollY).toBe(400);
+    await takeOver();
+    await grow(3000);
+    await page.waitForTimeout(RESTORE_MS);
+    expect(await scrollY()).toBe(at);
+    expect(await replies('scrollRestored')).toHaveLength(1);
+  };
+  const key = (init: Record<string, unknown>) =>
+    frame.evaluate(`dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ bubbles: true, ...init })}))`);
+
   it('stays where the author scrolls it, as the page goes on growing', async () => {
-    await grow(1000);
-    await post('restoreScroll', { y: 1800 });
-    await expect.poll(scrollY).toBe(400);
-    await page.mouse.move(450, 300);
-    await page.mouse.wheel(0, -200);
-    // Over as the wheel turns, whether or not it has moved the page yet: the page's reports of its scroll say the rest.
-    expect([200, 400]).toContain(await done());
-    await expect.poll(scrollY).toBe(200);
-    await grow(3000);
-    await page.waitForTimeout(RESTORE_MS);
-    expect(await scrollY()).toBe(200);
+    await givesWay(async () => {
+      await page.mouse.move(450, 300);
+      await page.mouse.wheel(0, -200);
+      await expect.poll(scrollY).toBe(200);
+    }, 200);
   });
 
-  it('stays where it is when the author clicks or presses a key that moves the page', async () => {
-    await grow(1000);
-    await post('restoreScroll', { y: 1800 });
-    await expect.poll(scrollY).toBe(400);
-    await page.mouse.click(450, 300);
-    expect(await done()).toBe(400);
-    await grow(3000);
-    await page.waitForTimeout(RESTORE_MS);
-    expect(await scrollY()).toBe(400);
+  it('stays where it is when the author clicks in the page', async () => {
+    await givesWay(() => page.mouse.click(450, 300));
   });
 
-  it('stays where it is after a navigation key', async () => {
-    await grow(1000);
-    await post('restoreScroll', { y: 1800 });
-    await expect.poll(scrollY).toBe(400);
-    await frame.evaluate(`dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }))`);
-    expect(await done()).toBe(400);
-    await grow(3000);
-    await page.waitForTimeout(RESTORE_MS);
-    expect(await scrollY()).toBe(400);
+  it('stays where it is after a key that moves the page', async () => {
+    await givesWay(() => key({ key: 'PageUp' }));
   });
 
-  it('takes a shortcut with a modifier for the editor’s, and goes on', async () => {
+  it('gives way to a key that moves the page with a modifier held too (Ctrl+End)', async () => {
+    await givesWay(() => key({ key: 'End', ctrlKey: true }));
+  });
+
+  it('goes on through a key that moves nothing', async () => {
     await grow(1000);
     await post('restoreScroll', { y: 1800 });
     await expect.poll(scrollY).toBe(400);
-    await frame.evaluate(`dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', metaKey: true, bubbles: true }))`);
+    await key({ key: 'a' });
     await grow(3000);
     await expect.poll(scrollY).toBe(1800);
   });
@@ -151,16 +152,88 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
     expect(await scrollY()).toBe(300);
   });
 
-  it('gives way to what the editor asks to show', async () => {
-    await grow(1000);
-    await post('restoreScroll', { y: 1800 });
-    await expect.poll(scrollY).toBe(400);
-    await post('scrollBy', { y: -100 });
-    expect(await done()).toBe(400);
-    await expect.poll(scrollY).toBe(300);
-    await grow(3000);
-    await page.waitForTimeout(RESTORE_MS);
-    expect(await scrollY()).toBe(300);
+  it('gives way to a scroll the editor asks for', async () => {
+    await givesWay(async () => {
+      await post('scrollBy', { y: -100 });
+      await expect.poll(scrollY).toBe(300);
+    }, 300);
+  });
+
+  it('gives way to an element the editor asks to show', async () => {
+    await givesWay(async () => {
+      await post('scrollTo', { desc: { ctx: 'page:p', node: 'hero', items: '' } });
+      await expect.poll(scrollY).toBe(0);
+    }, 0);
+  });
+
+  it('gives way to a jump to a #section, and to another width', async () => {
+    await givesWay(() => frame.evaluate(`location.hash = 'hero'`), 0);
+    await page.evaluate(`window.replies = []; frames[0].location.reload();`);
+    await expect.poll(async () => (await replies('ready')).length, { timeout: 10_000 }).toBe(1);
+    frame = page.frames()[1];
+    await frame.evaluate(`scrollTo({ top: 0, behavior: 'instant' })`);
+    try {
+      await givesWay(async () => {
+        await page.evaluate(`document.querySelector('iframe').style.width = '700px'`);
+        await frame.waitForFunction('innerWidth === 700');
+      });
+    } finally {
+      // The tests after this one are at the frame's own width and address.
+      await page.evaluate(`document.querySelector('iframe').style.width = '900px'`);
+      await frame.evaluate(`history.replaceState(null, '', '/frame')`);
+    }
+  });
+
+  it('takes a page a code placement’s note shortened back to where it was once the note is gone', async () => {
+    await frame.evaluate(`scrollTo({ top: 1500, behavior: 'instant' })`);
+    await expect.poll(scrollY).toBe(1500);
+    // A component throws: its note takes its place, and the page, shorter, scrolls up as it does.
+    await frame.evaluate(`{
+      const note = document.createElement('div');
+      note.id = 'note';
+      note.setAttribute('data-so-render-error', 'Boom');
+      document.getElementById('tall').prepend(note);
+      window.grow(800);
+    }`);
+    // As far down as the shorter page goes: its 800px, and the note's own height, less the frame's 600px.
+    await expect.poll(scrollY).toBeLessThan(300);
+    await page.waitForTimeout(100);
+    // Fixed: the component renders again, and the page is as tall as it was.
+    await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+    await expect.poll(scrollY).toBe(1500);
+    expect(await done()).toBe(1500);
+  });
+
+  it('leaves a page the author scrolled while a note showed where the author has it', async () => {
+    await frame.evaluate(`scrollTo({ top: 1500, behavior: 'instant' })`);
+    await frame.evaluate(`{
+      const note = document.createElement('div');
+      note.id = 'note';
+      note.setAttribute('data-so-render-error', 'Boom');
+      document.getElementById('tall').prepend(note);
+      window.grow(800);
+    }`);
+    await expect.poll(scrollY).toBeLessThan(300);
+    await page.mouse.move(450, 300);
+    await page.mouse.wheel(0, -300);
+    await expect.poll(scrollY).toBe(0);
+    await frame.evaluate(`document.getElementById('note').remove(); window.grow(3000);`);
+    await page.waitForTimeout(300);
+    expect(await scrollY()).toBe(0);
+    expect(await replies('scrollRestored')).toEqual([]);
+  });
+
+  it('reports a page showing a note as broken, so the editor keeps no place of it', async () => {
+    await frame.evaluate(`{
+      const note = document.createElement('div');
+      note.setAttribute('data-so-render-error', 'Boom');
+      document.getElementById('tall').prepend(note);
+    }`);
+    await post('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null });
+    await frame.evaluate(`scrollTo({ top: 300, behavior: 'instant' })`);
+    await expect
+      .poll(async () => (await replies('rects')).at(-1)?.payload.viewport)
+      .toEqual({ width: 900, height: 600, scrollY: 300, broken: true });
   });
 
   it('ends once its wait is over, where the page got to', async () => {

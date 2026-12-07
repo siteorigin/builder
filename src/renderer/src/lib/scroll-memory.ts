@@ -22,13 +22,27 @@ export interface ScrollMemory {
   /** The document that arrived scrolled back, and the selection it arrived with (its key): that selection is not also
    *  scrolled to as it arrives. One made since is. */
   restored: { doc: string; selection: string | null } | null;
+  /** The frame session the canvas loaded its page into again itself (the recovery from a load that failed). */
+  reloading: string | null;
+  /** The frame session of the last page that said it was ready, working or not: a page from another is a new frame. */
+  session: string | null;
 }
 
 /** The longest the editor waits on a page's scroll back before it keeps what the page reports again. The page's own
  *  wait (RESTORE_MS in the bridge's scroll-to.js) is shorter. */
 export const RESTORE_HOLD_MS = 4000;
 
-export const newScrollMemory = (): ScrollMemory => ({ kept: null, current: null, restoring: null, restored: null });
+export const newScrollMemory = (): ScrollMemory => ({
+  kept: null,
+  current: null,
+  restoring: null,
+  restored: null,
+  reloading: null,
+  session: null
+});
+
+/** The session of a document `documentOf` named. */
+const sessionOf = (doc: string) => doc.slice(0, doc.lastIndexOf(':'));
 
 /** The document a message came from, as `session:documentId`; null for a message with no navigation. */
 export function documentOf(session: string, navigationId: unknown): string | null {
@@ -37,18 +51,24 @@ export function documentOf(session: string, navigationId: unknown): string | nul
 }
 
 /**
- * A page said it is ready (a new document, or the same one saying so again). Returns how far down to scroll it back,
- * or null to leave it where it is: only a new document on the address the kept place is on, in the same workspace, that
- * did not arrive by Back or Forward (the browser and the site put those back themselves) is scrolled back. One on
- * another address forgets the kept place.
+ * A page said it is ready (a new document, or the same one saying so again), as `navType` (the browser's navigation
+ * type) says it came. Returns how far down to scroll it back, or null to leave it where it is. Only a new document on
+ * the address the kept place is on, in the same workspace, that the canvas loaded again itself (a frame of a new
+ * session, or the recovery's reload of this one) or that was reloaded, is scrolled back: not one a visitor's link
+ * opened, nor one that came by Back or Forward (the browser and the site put those back themselves), nor one the author
+ * asked for (`shown`, a Show on its way, goes to the selection). One on another address forgets the kept place.
  */
 export function arrived(
   memory: ScrollMemory,
-  at: { doc: string; workspace: string; path: string; traversed: boolean; selection: string | null; now: number }
+  at: { doc: string; workspace: string; path: string; navType: unknown; shown: boolean; selection: string | null; now: number }
 ): number | null {
   const again = memory.current === at.doc;
   memory.current = at.doc;
   if (again) return null;
+  const session = sessionOf(at.doc);
+  const reloaded = at.navType === 'reload' || memory.reloading === session || memory.session !== session;
+  memory.session = session;
+  memory.reloading = null;
   memory.restoring = null;
   memory.restored = null;
   const kept = memory.kept;
@@ -56,10 +76,23 @@ export function arrived(
     memory.kept = null;
     return null;
   }
-  if (at.traversed) return null;
+  if (!reloaded || at.navType === 'back_forward' || at.shown) return null;
   memory.restoring = { doc: at.doc, until: at.now + RESTORE_HOLD_MS };
   memory.restored = { doc: at.doc, selection: at.selection };
   return kept.y;
+}
+
+/** A page that is not working arrived (an error page): nothing it reports is kept, and the place stays. */
+export function arrivedBroken(memory: ScrollMemory, doc: string | null): void {
+  if (doc) memory.session = sessionOf(doc);
+  memory.current = null;
+  memory.restoring = null;
+  memory.restored = null;
+}
+
+/** The canvas loads its frame of `session` again itself: the page that arrives is the same one, loaded again. */
+export function reloadingFrame(memory: ScrollMemory, session: string): void {
+  memory.reloading = session;
 }
 
 /** Whether a scroll back asked of `doc` is still on its way. */
@@ -89,6 +122,16 @@ export function leaving(memory: ScrollMemory, path: string): void {
   if (memory.kept && !samePath(path, memory.kept.path)) memory.kept = null;
 }
 
-/** Whether the selection `selection` (its key) arrived with `doc`, scrolled back: its arrival scrolls nowhere else. */
-export const arrivedRestored = (memory: ScrollMemory, doc: string | null, selection: string | null) =>
-  !!doc && memory.restored?.doc === doc && memory.restored.selection === selection;
+/**
+ * Whether the selection `selection` (its key) arrived with `doc`, scrolled back: its arrival scrolls nowhere else. Once
+ * another is selected, that is over: selecting this one again later scrolls to it as usual.
+ */
+export function arrivedRestored(memory: ScrollMemory, doc: string | null, selection: string | null): boolean {
+  const restored = memory.restored;
+  if (!restored) return false;
+  if (restored.selection !== selection) {
+    memory.restored = null;
+    return false;
+  }
+  return !!doc && restored.doc === doc;
+}

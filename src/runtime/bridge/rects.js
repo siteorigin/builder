@@ -198,7 +198,8 @@ export function sendRects() {
     ...(stylePart ? { stylePart } : {}),
     empty: emptyArea(),
     headers,
-    viewport: { width: innerWidth, height: innerHeight, scrollY },
+    // Whether a placement's note shows: the editor keeps no place of a page it has shortened (#4511).
+    viewport: { width: innerWidth, height: innerHeight, scrollY, ...(bridge.renderBroken ? { broken: true } : {}) },
     ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {})
   };
   const seen = JSON.stringify([bridge.navigationId, bridge.revision, report]);

@@ -97,7 +97,7 @@ import {
   type ImageTarget
 } from '../lib/image-drop';
 import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
-import { arrivedRestored, documentOf, leaving, newScrollMemory } from '../lib/scroll-memory';
+import { arrivedRestored, documentOf, leaving, newScrollMemory, reloadingFrame } from '../lib/scroll-memory';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
@@ -737,6 +737,11 @@ export function Canvas() {
     showOnArrival.current = null;
     return show ? { desc, show } : { desc };
   };
+  /** Whether the selection was asked to be shown on its way to the page arriving now (arrivalScroll shows it). */
+  const showAsked = () => {
+    const sel = getState().selection;
+    return !!sel && showOnArrival.current === refKey(sel);
+  };
   /**
    * Whether the page still shows an older version of the project than the editor has: a save's update has not reached
    * it yet (lib/page-gate). What is picked or measured on it would be the old page, so picks and canvas
@@ -1213,6 +1218,8 @@ export function Canvas() {
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
         frameLoadFailed.current = false;
+        // The same page, loaded again: it comes back where the author had it (#4511).
+        reloadingFrame(scrollMemory.current, openingSession);
         frame.src = live.url + route;
         // A newly added route can still hit SvelteKit's transient hydration error on the first reload. Keep checking
         // until its frame reports the route, within this bounded recovery window.
@@ -1842,6 +1849,7 @@ export function Canvas() {
     setRetrying,
     setSelTexts,
     setTagHidden,
+    showAsked,
     arrivalScroll,
     backToShownPage,
     beginTextEdit,

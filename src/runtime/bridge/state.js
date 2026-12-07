@@ -113,6 +113,9 @@ export const bridge = {
    * width.
    */
   handScrollAt: -Infinity,
+  /** Whether a code placement on the page shows its note that it threw (#1526): where the page is scrolled meanwhile is
+   *  not where the author had it (#4511). See noteRenderBroken. */
+  renderBroken: false,
 
   // rects.js
   /**
