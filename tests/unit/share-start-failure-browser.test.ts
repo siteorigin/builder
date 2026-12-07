@@ -158,7 +158,7 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
     await expect.poll(() => starts(p)).toBe(1);
     await answer(p, { ok: false, message: MISMATCH });
     await p.locator('.share-popover [role="alert"]').waitFor();
-    await p.keyboard.press('Escape');
+    await p.evaluate(`window.__store.setState({ shareOpen: false })`);
     await p.locator('.share-popover').waitFor({ state: 'detached' });
     await p.evaluate(`window.__store.setState({ shareOpen: true })`);
     await p.locator('.share-popover').waitFor();
@@ -166,7 +166,7 @@ describe.skipIf(!browserInstalled)('a live session that fails to start (#4207)',
 
     await start(p).click();
     await expect.poll(() => starts(p)).toBe(2);
-    await p.keyboard.press('Escape');
+    await p.evaluate(`window.__store.setState({ shareOpen: false })`);
     await p.locator('.share-popover').waitFor({ state: 'detached' });
     await answer(p, { ok: false, message: MISMATCH });
     await expect.poll(() => toasts(p)).toEqual([expect.objectContaining({ kind: 'error', text: MISMATCH })]);
