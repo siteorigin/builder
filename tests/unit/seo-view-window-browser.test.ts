@@ -388,13 +388,17 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
     for (const filter of [
       { query: 'post ', scope: 'all' },
+      { query: '', scope: 'collection:posts' },
+      // The kind alone.
+      { query: '', scope: 'all' },
       { query: '', scope: 'collection:posts' }
     ]) {
       await scroll(LIST, 'half');
       await expect.poll(() => middleShown(LIST)).toBe(true);
       await set({ seoFilter: { ...filter, workspaceKey: 'w' } });
       await expect.poll(at).toBe(0);
-      await expect.poll(() => inView(LIST, (filter.query ? KEYS.find((k) => k.endsWith(id(POSTS))) : 'archive:posts')!)).toBe(true);
+      const first = filter.query ? KEYS.find((k) => k.endsWith(id(POSTS)))! : filter.scope === 'all' ? KEYS[0] : 'archive:posts';
+      await expect.poll(() => inView(LIST, first)).toBe(true);
     }
     // An edit that leaves the filter alone leaves the list where it is.
     await scroll(LIST, 'half');
@@ -403,6 +407,28 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     await set({ seoFilter: { query: '', scope: 'collection:posts', workspaceKey: 'w' } });
     await frames();
     expect(await at()).toBe(was);
+  });
+
+  it('applies a filter changed while the sidebar was hidden once it shows, keeping the chosen row in view', async () => {
+    await mount();
+    const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
+    const hide = (v: boolean) => page.evaluate((v) => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(v), v);
+    const filter = (query: string) => ({ query, scope: 'all', workspaceKey: 'w' });
+    await scroll(LIST, 'half');
+    await expect.poll(() => middleShown(LIST)).toBe(true);
+    // Hidden, then another panel chosen: the hidden list is drawn once with the new filter, where it cannot scroll.
+    await hide(true);
+    await set({ leftTab: 'layers', seoFilter: filter('post ') });
+    await set({ leftTab: 'seo' });
+    await hide(false);
+    await expect.poll(at).toBe(0);
+    await set({ seoSubject: { kind: 'entry', collectionId: 'posts', entryId: id(40) } });
+    await expect.poll(() => inView(LIST, entry(40))).toBe(true);
+    await hide(true);
+    await set({ seoFilter: filter('post') });
+    await hide(false);
+    await frames();
+    expect(await inView(LIST, entry(40))).toBe(true);
   });
 
   // A screen reader's cursor moves no focus: it scrolls what it is on into view. The next row is then in the page.
