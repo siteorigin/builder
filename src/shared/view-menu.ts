@@ -4,6 +4,8 @@
  */
 
 export type ViewMenuAction =
+  // The Command menu (#4195), opened and closed as Cmd/Ctrl+K does.
+  | 'command-menu'
   | 'sidebar'
   | 'right-panel'
   | 'ai'
@@ -21,6 +23,16 @@ export type ViewMenuAction =
 /** The View menu's canvas zoom actions (#4198). */
 export const CANVAS_ZOOM_ACTIONS = ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const satisfies readonly ViewMenuAction[];
 
+/**
+ * What the editor's page says is open over its screen, for the menu (#4119): no dialog, the Command menu alone (#4195),
+ * which View > Command Menu still closes, or another dialog, which keeps every menu command until it closes.
+ */
+export type MenuDialogState = 'none' | 'command-menu' | 'other';
+
+export function isMenuDialogState(value: unknown): value is MenuDialogState {
+  return value === 'none' || value === 'command-menu' || value === 'other';
+}
+
 export interface EditorViewMenuState {
   /** Whether the left sidebar is open. */
   sidebar: boolean;
@@ -33,6 +45,9 @@ export interface EditorViewMenuState {
   /** Cmd/Ctrl+Shift+F would not open Find and replace now, so Edit → Find and Replace… is unavailable too (#4141): a
    *  menu or the screenshot selector holds the keyboard, or text is being typed on the page. Dialogs are told apart. */
   findBlocked?: boolean;
+  /** Cmd/Ctrl+K would not open the Command menu now, so View → Command Menu is unavailable too (#4195): a menu or the
+   *  screenshot selector holds the keyboard, or the project is being left. Dialogs are told apart. */
+  commandMenuBlocked?: boolean;
 }
 
 export interface EditorViewMenuSnapshot extends EditorViewMenuState {
@@ -55,7 +70,8 @@ export function isEditorViewMenuSnapshot(value: unknown): value is EditorViewMen
     typeof v.ai === 'boolean' &&
     Object.hasOwn(v, 'mode') &&
     (v.mode === 'edit' || v.mode === 'preview' || v.mode === 'other') &&
-    (v.findBlocked === undefined || typeof v.findBlocked === 'boolean')
+    (v.findBlocked === undefined || typeof v.findBlocked === 'boolean') &&
+    (v.commandMenuBlocked === undefined || typeof v.commandMenuBlocked === 'boolean')
   );
 }
 
@@ -68,6 +84,7 @@ export function sameEditorViewMenuSnapshot(a: EditorViewMenuSnapshot | null, b: 
     a.rightPanel === b.rightPanel &&
     a.ai === b.ai &&
     a.mode === b.mode &&
-    !a.findBlocked === !b.findBlocked
+    !a.findBlocked === !b.findBlocked &&
+    !a.commandMenuBlocked === !b.commandMenuBlocked
   );
 }

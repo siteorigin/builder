@@ -74,7 +74,7 @@ import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { canvasKeyRoute, forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
+import { canvasKeyRoute, commandMenuKeyCopy, forwardsKey, historyExpectation, isCommandMenuKey, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import {
   appMenuTemplate,
@@ -92,8 +92,10 @@ import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import {
   CANVAS_ZOOM_ACTIONS,
   isEditorViewMenuSnapshot,
+  isMenuDialogState,
   type EditorViewMenuSnapshot,
   type EditorViewMenuState,
+  type MenuDialogState,
   type ViewMenuAction
 } from '@shared/view-menu';
 import { createMenuPopups } from './app-menu-popup';
@@ -3000,24 +3002,24 @@ function registerIpc() {
       return;
     }
     if (!isEditorViewMenuSnapshot(raw)) return;
-    const { target, sidebar, rightPanel, ai, mode, findBlocked } = raw;
-    cachedViewState = { win, state: { target, sidebar, rightPanel, ai, mode, findBlocked } };
+    const { target, sidebar, rightPanel, ai, mode, findBlocked, commandMenuBlocked } = raw;
+    cachedViewState = { win, state: { target, sidebar, rightPanel, ai, mode, findBlocked, commandMenuBlocked } };
     updateViewMenu();
   });
   // Whether a dialog is open over the screen (#4119): Welcome or the editor drops every menu command meanwhile, so the
   // menu shows them unavailable.
-  ipcMain.on('menu:dialog-state', (event, open: unknown) => {
+  ipcMain.on('menu:dialog-state', (event, state: unknown) => {
     if (
       !win ||
       event.sender !== win.webContents ||
       !event.senderFrame ||
       event.senderFrame !== win.webContents.mainFrame ||
       !isEditorUrl(event.senderFrame.url) ||
-      typeof open !== 'boolean'
+      !isMenuDialogState(state)
     )
       return;
-    if (open === (dialogWindow === win)) return;
-    dialogWindow = open ? win : null;
+    if (state === windowDialogState()) return;
+    dialogWindow = state === 'none' ? null : { win, state };
     updateProjectMenu();
   });
   // A dictation's audio, sent rather than asked, many times a second: dropped unless the editor's own page sent it.
@@ -3189,6 +3191,8 @@ async function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
+    // Cmd/Ctrl+K is the editor's to hear (#4195): View > Command Menu run for it soon after is that press, not a choice.
+    if (isCommandMenuKey(chord, process.platform === 'darwin')) commandMenuKeyAt = performance.now();
     // The canvas's zoom and Edit and Preview keys (#4198): from a frame on the page, the editor's alone.
     const canvasRoute = canvasKeyRoute(chord, process.platform === 'darwin', !!editorContents.focusedFrame?.parent);
     if (canvasRoute) {
@@ -3639,11 +3643,17 @@ let aiFeaturesOn = true;
 let askAiShortcut = DEFAULT_SHORTCUTS.askAi;
 /** The mounted editor window's latest View menu state, keyed to the window and opening it came from (#2889). */
 let cachedViewState: { win: BrowserWindow; state: EditorViewMenuSnapshot } | null = null;
-/** The editor window whose page last said a dialog is open over its screen (#4119), until it says none is or the page
- *  goes: the menu offers none of the commands that screen would drop meanwhile. */
-let dialogWindow: BrowserWindow | null = null;
-/** Whether a dialog is open over the editor window's screen, Welcome's or the editor's (#4119). */
-const dialogOpen = () => !!win && !win.isDestroyed() && dialogWindow === win;
+/** The editor window whose page last said a dialog is open over its screen (#4119), and which, until it says none is or
+ *  the page goes: the menu offers none of the commands that screen would drop meanwhile. */
+let dialogWindow: { win: BrowserWindow; state: Exclude<MenuDialogState, 'none'> } | null = null;
+/** What is open over the editor window's screen, Welcome's or the editor's (#4119, #4195). */
+const windowDialogState = (): MenuDialogState => (win && !win.isDestroyed() && dialogWindow?.win === win ? dialogWindow.state : 'none');
+/** When Cmd/Ctrl+K was last pressed in the editor window (performance.now()), which View > Command Menu leaves alone. */
+let commandMenuKeyAt = -Infinity;
+/** Whether a dialog is open over the editor window's screen, the Command menu included (#4119). */
+const dialogOpen = () => windowDialogState() !== 'none';
+/** Whether the dialog open over the editor window's screen is the Command menu alone, which View > Command Menu closes. */
+const commandMenuOpen = () => windowDialogState() === 'command-menu';
 /** The project opening captured when the Windows/Linux application popup menu opened; undefined when no popup is open. */
 let activePopupTarget: string | null | undefined = undefined;
 
@@ -3663,8 +3673,8 @@ function currentViewMenuState(): { view: EditorViewMenuState | null; target: str
   if (!cachedViewState || cachedViewState.win !== win || cachedViewState.state.target !== active.target) {
     return { view: null, target: null, guestRole: active.guestRole };
   }
-  const { sidebar, rightPanel, ai, mode, findBlocked } = cachedViewState.state;
-  return { view: { sidebar, rightPanel, ai, mode, findBlocked }, target: active.target, guestRole: active.guestRole };
+  const { sidebar, rightPanel, ai, mode, findBlocked, commandMenuBlocked } = cachedViewState.state;
+  return { view: { sidebar, rightPanel, ai, mode, findBlocked, commandMenuBlocked }, target: active.target, guestRole: active.guestRole };
 }
 
 /** Sync the View menu's panel and mode items to the mounted editor's state and active project or guest role. */
@@ -3674,7 +3684,7 @@ function updateViewMenu() {
   const { view, guestRole } = currentViewMenuState();
   // A live session's guest has no preview of their own to open: Open in Browser answers only the editor's window (#3775).
   for (const [id, { enabled, checked }] of Object.entries(
-    viewMenuItems(view, { aiFeatures: aiFeaturesOn, guestRole, dialogOpen: dialogOpen() })
+    viewMenuItems(view, { aiFeatures: aiFeaturesOn, guestRole, dialogOpen: dialogOpen(), commandMenuOpen: commandMenuOpen() })
   )) {
     const item = appMenu.getMenuItemById(id);
     if (!item) continue;
@@ -3686,7 +3696,7 @@ function updateViewMenu() {
 /** The page in `w` has gone (it crashed, was replaced or its window closed): what it said about its View menu state and
  *  its dialogs goes with it. */
 function clearViewState(w: BrowserWindow) {
-  const hadDialog = dialogWindow === w;
+  const hadDialog = dialogWindow?.win === w;
   if (hadDialog) dialogWindow = null;
   const hadView = cachedViewState?.win === w;
   if (hadView) cachedViewState = null;
@@ -3894,6 +3904,7 @@ function buildMenu() {
     // so rejected, no-op or accelerator-sourced callbacks never leave a stale check mark.
     updateViewMenu();
     if (menuKeyCopy(event, process.platform === 'darwin')) return;
+    if (action === 'command-menu' && commandMenuKeyCopy(event, process.platform === 'darwin', performance.now() - commandMenuKeyAt)) return;
     if (!headless && (!win || focused !== win)) return;
     const current = currentViewMenuState();
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
@@ -3907,6 +3918,7 @@ function buildMenu() {
     if (canvasAction && current.view.mode === 'other') return;
     if (action === 'open-in-browser' && current.guestRole) return;
     if (action === 'find-replace' && current.view.findBlocked) return;
+    if (action === 'command-menu' && current.view.commandMenuBlocked) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
   const { view: currentView, guestRole } = currentViewMenuState();
@@ -3920,6 +3932,7 @@ function buildMenu() {
     view: currentView,
     updates: updates?.state() ?? null,
     dialogOpen: dialogOpen(),
+    commandMenuOpen: commandMenuOpen(),
     recents: menuRecents,
     currentDir: openProjectDir()
   };

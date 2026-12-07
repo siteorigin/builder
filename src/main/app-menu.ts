@@ -66,6 +66,8 @@ export interface AppMenuOptions {
   /** A dialog is open over Welcome or the editor, which acts on no menu command until it closes (#4119): the commands
    *  it would drop are shown unavailable, as are the View menu's panels and modes. */
   dialogOpen?: boolean;
+  /** The dialog open is the Command menu alone (#4195): View > Command Menu stays available, and closes it. */
+  commandMenuOpen?: boolean;
   /** The projects File → Open Recent lists, in Welcome's order (recentMenuEntries), or none. */
   recents?: readonly RecentMenuEntry[];
   /** The folder of the project open now, whose entry is shown but not offered: it is open already. */
@@ -119,6 +121,7 @@ export function menuCommandsOffered({
 /** The menu items that the mounted editor acts on: View's (#2889) and Edit's Find and Replace… (#4141). */
 export type ViewMenuItemId =
   | 'edit-find-replace'
+  | 'view-command-menu'
   | 'view-sidebar'
   | 'view-right-panel'
   | 'view-ai'
@@ -137,7 +140,12 @@ export type ViewMenuItemId =
  */
 export function viewMenuItems(
   view: EditorViewMenuState | null,
-  { aiFeatures = true, guestRole = null, dialogOpen = false }: Pick<AppMenuOptions, 'aiFeatures' | 'guestRole' | 'dialogOpen'> = {}
+  {
+    aiFeatures = true,
+    guestRole = null,
+    dialogOpen = false,
+    commandMenuOpen = false
+  }: Pick<AppMenuOptions, 'aiFeatures' | 'guestRole' | 'dialogOpen' | 'commandMenuOpen'> = {}
 ): Record<ViewMenuItemId, { enabled: boolean; checked: boolean }> {
   const active = view !== null;
   const modeAvailable = active && view.mode !== 'other';
@@ -146,6 +154,9 @@ export function viewMenuItems(
   return {
     // Wherever Cmd/Ctrl+Shift+F would open it, a live session's guest included (#4141).
     'edit-find-replace': item(active && !view.findBlocked, false),
+    // Wherever Cmd/Ctrl+K opens it (#4195): any editor showing a project, a guest's too, over no dialog; and while it is
+    // the one dialog open, which choosing it closes. Not while a menu, the screenshot selector or leaving holds the key.
+    'view-command-menu': { enabled: active && !view.commandMenuBlocked && (!dialogOpen || commandMenuOpen), checked: false },
     'view-sidebar': item(active, !!view?.sidebar),
     'view-right-panel': item(active, !!view?.rightPanel),
     'view-ai': item(aiAvailable, !!view?.ai),
@@ -238,6 +249,7 @@ export function appMenuTemplate(
     view,
     updates = null,
     dialogOpen = false,
+    commandMenuOpen = false,
     recents = [],
     currentDir = null
   }: AppMenuOptions,
@@ -259,7 +271,7 @@ export function appMenuTemplate(
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
   const editorView =
     view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
-  const viewItems = viewMenuItems(editorView, { aiFeatures, guestRole, dialogOpen });
+  const viewItems = viewMenuItems(editorView, { aiFeatures, guestRole, dialogOpen, commandMenuOpen });
   // With AI features off (#3385), View has no AI Assistant at all.
   const aiShown = aiFeatures;
   const aiAccelerator = shortcutAccelerator(askAiShortcut ?? DEFAULT_SHORTCUTS.askAi);
@@ -326,6 +338,19 @@ export function appMenuTemplate(
   const viewMenu: MenuItemConstructorOptions = {
     label: 'View',
     submenu: [
+      // The Command menu (#4195), as Cmd/Ctrl+K opens and closes it. Its key is shown and never taken: the editor hears it
+      // itself, and rich text on the canvas and in the post writer keeps it for Link. Windows and Linux never register
+      // it; macOS still runs the item for the key when the page leaves it alone, and that press is the page's
+      // (actions.view drops it), so only choosing the item opens the menu.
+      {
+        id: 'view-command-menu',
+        label: 'Command Menu',
+        enabled: viewItems['view-command-menu'].enabled,
+        accelerator: 'CmdOrCtrl+K',
+        registerAccelerator: false,
+        click: actions.view('command-menu')
+      },
+      { type: 'separator' },
       {
         id: 'view-sidebar',
         label: 'Sidebar',

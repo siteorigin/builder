@@ -14,6 +14,7 @@ import { runCanvasCommand } from './canvas-commands';
 import { aiChatOffered, aiChatUnavailable } from './remote-session';
 import { aiShown, shownDockView } from './right-rail';
 import { canOpenInBrowser, openPreviewInBrowser } from './open-in-browser';
+import { perfMark } from './perf';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
@@ -32,6 +33,15 @@ function findReplaceBlocked(s: Pick<State, 'leaving' | 'regionCapture' | 'mode'>
     'f',
     true
   );
+}
+
+/**
+ * Whether something other than a dialog holds Cmd/Ctrl+K back from the Command menu (#4195): the project is being left,
+ * or a menu or the screenshot selector has the keyboard. The page keeps the key only for Link while text is being typed
+ * there, so the menu item still opens it then, as the key does from anywhere else.
+ */
+function commandMenuBlocked(s: Pick<State, 'leaving' | 'regionCapture'>): boolean {
+  return s.leaving || !!s.regionCapture || openMenus.count > 0;
 }
 
 /** Call `fn` when what the snapshot reads outside the store may have changed: menus, text on the page and focus. */
@@ -96,8 +106,16 @@ export function editorViewMenuSnapshot(
     rightPanel: shownDockView(s) !== null && !focusing,
     ai: aiShown(s) && !focusing,
     mode: covered ? 'other' : s.mode,
-    ...(findReplaceBlocked(s) && { findBlocked: true })
+    ...(findReplaceBlocked(s) && { findBlocked: true }),
+    ...(commandMenuBlocked(s) && { commandMenuBlocked: true })
   };
+}
+
+/** Open the Command menu, or close it when it shows, as Cmd/Ctrl+K and View > Command Menu do (#4195). */
+export function toggleCommandMenu() {
+  const shown = getState().modal?.kind === 'cmdk';
+  if (!shown) perfMark('cmdk.requested');
+  setState({ modal: shown ? null : { kind: 'cmdk' } });
 }
 
 let aiFocusSeq = 0;
@@ -191,6 +209,12 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
   switch (action) {
     case 'find-replace':
       return !findReplaceBlocked(s) && openFindReplace();
+    // As Cmd/Ctrl+K: it opens the Command menu, and closes it when it shows. Never over another dialog, one asked for
+    // and not drawn yet included, which could hold an unsaved draft, nor where the key would not reach it.
+    case 'command-menu':
+      if (commandMenuBlocked(s) || (s.modal && s.modal.kind !== 'cmdk')) return false;
+      toggleCommandMenu();
+      return true;
     case 'sidebar':
       toggleSidebar();
       return true;

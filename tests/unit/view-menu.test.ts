@@ -479,6 +479,67 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(blocked()).toBe(false);
   });
 
+  it('opens the Command menu and closes it as Cmd/Ctrl+K does, never over another dialog (#4195)', () => {
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'cmdk' });
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(true);
+    expect(store.getState().modal).toBeNull();
+    // A dialog asked for and not drawn yet stays: the item never takes its place.
+    store.setState({ modal: { kind: 'settings' } });
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(false);
+    expect(store.getState().modal).toEqual({ kind: 'settings' });
+    // In Preview and over a covered canvas, as the key does.
+    store.setState({ modal: null, mode: 'preview' });
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'cmdk' });
+    store.setState({ modal: null, mode: 'edit', leftTab: 'seo' });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())?.mode).toBe('other');
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'cmdk' });
+    store.setState({ leftTab: 'pages' });
+    // A live session's guest, whose editor's opening is the session's.
+    const remote = 'remote:join-1';
+    store.setState({ modal: null, snapshot: { ...store.getState().snapshot, workspaceKey: remote } });
+    expect(viewMenu.runViewMenuAction('command-menu', remote)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'cmdk' });
+    store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: target } });
+    // Never for another opening, nor while leaving.
+    store.setState({ modal: null });
+    expect(viewMenu.runViewMenuAction('command-menu', 'other-opening')).toBe(false);
+    store.setState({ leaving: true });
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(false);
+    expect(store.getState().modal).toBeNull();
+  });
+
+  it('says the Command menu is blocked, and refuses it, where Cmd/Ctrl+K would not open it (#4195)', () => {
+    const blocked = () => viewMenu.editorViewMenuSnapshot(store.getState())!.commandMenuBlocked === true;
+    const refused = (why: string) => {
+      expect(blocked(), why).toBe(true);
+      expect(viewMenu.runViewMenuAction('command-menu', target), why).toBe(false);
+      expect(store.getState().modal, why).toBe(null);
+    };
+    stubDocument();
+    expect(blocked()).toBe(false);
+    // The screenshot selector keeps the keyboard, the key included: the item never opens the menu under it.
+    store.setState({ regionCapture: { conversationId: 'c1', workspaceKey: target } });
+    refused('the screenshot selector');
+    expect(store.getState().regionCapture).not.toBeNull();
+    store.setState({ regionCapture: null });
+    openMenus.count++;
+    refused('a menu is open');
+    openMenus.count--;
+    // Text being typed on the page keeps the key for Link, and the item still opens the menu, as from anywhere else.
+    inlineEdit.active = true;
+    expect(blocked()).toBe(false);
+    inlineEdit.active = false;
+    store.setState({ leaving: true });
+    refused('leaving the project');
+    store.setState({ leaving: false });
+    expect(blocked()).toBe(false);
+    expect(viewMenu.runViewMenuAction('command-menu', target)).toBe(true);
+    expect(store.getState().modal).toEqual({ kind: 'cmdk' });
+  });
+
   it('ignores commands for a stale target, while leaving, on Welcome, or without a snapshot', () => {
     expect(viewMenu.runViewMenuAction('sidebar', 'other-opening')).toBe(false);
     expect(store.getState().leftTab).toBe('pages');

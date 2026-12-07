@@ -119,7 +119,7 @@ import type {
   DictationStatus,
   DictationTier
 } from './dictation';
-import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
+import type { EditorViewMenuSnapshot, MenuDialogState, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewSchemeChoice } from './preview-control';
@@ -4818,9 +4818,10 @@ export interface BuilderApi {
   menuReceived(id: number): void;
   /** Tell the main process the mounted editor's current panel and mode state for the View menu, or null when no editor is shown (#2889). */
   menuViewState(state: EditorViewMenuSnapshot | null): void;
-  /** Tell the main process whether a dialog is open over the screen, Welcome's or the editor's, which acts on no menu
-   *  command meanwhile: the menu then shows those commands unavailable (#4119). */
-  menuDialogState(open: boolean): void;
+  /** Tell the main process what is open over the screen, Welcome's or the editor's: a dialog acts on no menu command
+   *  meanwhile, so the menu shows those commands unavailable (#4119), and the Command menu alone still takes View >
+   *  Command Menu, which closes it (#4195). */
+  menuDialogState(state: MenuDialogState): void;
   /**
    * Open the application menu under a point of the page, in CSS pixels (the menu button's bottom-left corner), on the
    * platforms that show the menu button rather than a menu bar (#1355). Resolves once the menu has closed.

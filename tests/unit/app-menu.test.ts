@@ -160,6 +160,49 @@ describe('the application menu (#810)', () => {
       }
   });
 
+  it('opens the Command menu from the top of View on every platform, showing Cmd/Ctrl+K without taking the key (#4195)', () => {
+    const open = { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const };
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const items = menu(p, 'View', false, a, { view: open })!;
+      // First in View, apart from the panels.
+      expect(items[0]?.id, p).toBe('view-command-menu');
+      expect(items[1]?.type, p).toBe('separator');
+      const item = items[0];
+      expect(item).toMatchObject({ label: 'Command Menu', accelerator: 'CmdOrCtrl+K', enabled: true });
+      // The editor hears the key itself, and rich text on the canvas and in the post writer keeps it for Link.
+      expect(item.registerAccelerator, p).toBe(false);
+      expect(item.type, p).toBeUndefined();
+      click(item);
+      expect(a.viewClick.mock.calls).toEqual([['command-menu']]);
+      expect(a.command).not.toHaveBeenCalled();
+      const commandMenu = (extra: Partial<AppMenuOptions>) => menu(p, 'View', false, a, extra)?.find((i) => i.id === 'view-command-menu');
+      // Any editor showing a project has it, a covered canvas and every guest's included, with AI features off too.
+      expect(commandMenu({ view: { ...open, mode: 'other' } })?.enabled, p).toBe(true);
+      for (const guestRole of ['viewer', 'copy-editor', 'collaborator'] as const)
+        expect(commandMenu({ view: open, guestRole, remoteActive: true, projectOpen: false })?.enabled, `${p} ${guestRole}`).toBe(true);
+      expect(commandMenu({ view: open, aiFeatures: false })?.enabled, p).toBe(true);
+      // Shown but unavailable on Welcome, with no editor showing the project, and under another dialog (#4119).
+      expect(appMenuTemplate(p, { projectOpen: false, developer: false }, a).find((m) => m.label === 'View')!.submenu, p).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: 'view-command-menu', enabled: false })])
+      );
+      expect(commandMenu({ view: null })?.enabled, p).toBe(false);
+      // Nor where the key would not reach it: a menu or the screenshot selector holds the keyboard, or leaving.
+      expect(commandMenu({ view: { ...open, commandMenuBlocked: true } })?.enabled, p).toBe(false);
+      expect(commandMenu({ view: { ...open, findBlocked: true } })?.enabled, p).toBe(true);
+      expect(commandMenu({ view: open, dialogOpen: true })?.enabled, p).toBe(false);
+      // The Command menu open alone: choosing the item closes it, as the key does. Nothing else in View is offered.
+      const over = menu(p, 'View', false, a, { view: open, dialogOpen: true, commandMenuOpen: true })!;
+      expect(over.find((i) => i.id === 'view-command-menu')?.enabled, p).toBe(true);
+      for (const i of over) if (i.id && i.id !== 'view-command-menu') expect(i.enabled, `${p} ${i.id}`).toBe(false);
+      // Nor is anything in File.
+      const file = menu(p, 'File', false, a, { dialogOpen: true, commandMenuOpen: true })!;
+      for (const i of file) if (i.id) expect(i.enabled, `${p} ${i.id}`).toBe(false);
+      // With no editor showing a project, the Command menu's being open changes nothing.
+      expect(commandMenu({ view: null, dialogOpen: true, commandMenuOpen: true })?.enabled, p).toBe(false);
+    }
+  });
+
   it('offers Check for Updates… beside About only in a launch that updates itself, showing each stage (#3870)', () => {
     for (const p of PLATFORMS) {
       const where = p === 'darwin' ? 'SiteOrigin Builder' : 'Help';
@@ -659,6 +702,7 @@ describe('the menu while a dialog is open (#4119)', () => {
     'keyboard-shortcuts'
   ];
   const VIEW_ITEMS = [
+    'view-command-menu',
     'view-sidebar',
     'view-right-panel',
     'view-ai',
@@ -751,10 +795,14 @@ describe('the menu while a dialog is open (#4119)', () => {
       for (const view of views)
         for (const guestRole of [null, 'viewer', 'collaborator'] as const)
           for (const aiFeatures of [true, false])
-            for (const dialogOpen of [true, false]) {
-              const states = viewMenuItems(view, { aiFeatures, guestRole, dialogOpen });
-              const items = all(p, { view, guestRole, aiFeatures, dialogOpen });
-              const where = `${p} ${JSON.stringify({ view, guestRole, aiFeatures, dialogOpen })}`;
+            for (const [dialogOpen, commandMenuOpen] of [
+              [true, false],
+              [true, true],
+              [false, false]
+            ]) {
+              const states = viewMenuItems(view, { aiFeatures, guestRole, dialogOpen, commandMenuOpen });
+              const items = all(p, { view, guestRole, aiFeatures, dialogOpen, commandMenuOpen });
+              const where = `${p} ${JSON.stringify({ view, guestRole, aiFeatures, dialogOpen, commandMenuOpen })}`;
               for (const [id, { enabled, checked }] of Object.entries(states)) {
                 const item = byId(items, id);
                 if (!item) {
@@ -764,7 +812,8 @@ describe('the menu while a dialog is open (#4119)', () => {
                 }
                 expect(item.enabled, `${where} ${id}`).toBe(enabled);
                 if (item.type === 'checkbox') expect(item.checked, `${where} ${id}`).toBe(checked);
-                if (dialogOpen) expect(enabled, `${where} ${id}`).toBe(false);
+                // Under a dialog nothing is offered but Command Menu over the Command menu alone, which closes it (#4195).
+                if (dialogOpen) expect(enabled, `${where} ${id}`).toBe(id === 'view-command-menu' && commandMenuOpen && view !== null);
               }
             }
   });
