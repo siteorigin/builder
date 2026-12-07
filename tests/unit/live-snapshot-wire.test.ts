@@ -163,6 +163,8 @@ describe('a snapshot’s wire', () => {
     const candidate = new WireCandidate(big);
     const answered = candidate.chunks(8);
     const base = candidate.chunks(null);
+    expect(answered).toHaveLength(3);
+    expect(base).toHaveLength(3);
     expect(candidate.chunks(8)).toBe(answered);
     expect(candidate.chunks(null)).toBe(base);
   });
@@ -178,6 +180,7 @@ describe('a snapshot’s wire', () => {
     expect(full.chunks(null)).not.toBeNull();
     expect(full.chunks(99_999)).not.toBeNull();
     const over = new WireCandidate(sized(limit + 1));
+    expect(over.json()).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     expect(over.chunks(null)).toBeNull();
     expect(over.chunks(99_999)).toBeNull();
   });
