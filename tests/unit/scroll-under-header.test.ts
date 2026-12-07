@@ -180,6 +180,26 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     expect(await scrollY()).toBe(0);
   });
 
+  it('counts the room the site’s own scroll margin leaves, and keeps the site’s scroll padding as it was', async () => {
+    await use('published');
+    // Foundation's jump-link room under its header, larger here than the bridge's, and a padding of the site's own.
+    await inFrame(
+      `const s = doc.createElement('style'); s.id = 'site-scroll'; s.textContent = 'html{scroll-padding-top:30px}#clients{scroll-margin-top:calc(var(--so-header-offset) + 2.5rem)}'; doc.head.append(s);`
+    );
+    try {
+      await send('track', { selected: sel('clients'), hovered: null });
+      await send('scrollTo', { desc: sel('clients'), show: true });
+      await scrolled();
+      expect(Math.round((await box('clients')).top)).toBe(HEADER + 40);
+      const at = await scrollY();
+      await page.waitForTimeout(600);
+      expect(await scrollY()).toBe(at);
+      expect(await inFrame<string>(`return win.getComputedStyle(doc.documentElement).scrollPaddingTop;`)).toBe('30px');
+    } finally {
+      await inFrame(`doc.getElementById('site-scroll').remove();`);
+    }
+  });
+
   it('shows an item opened in the inspector below the header', async () => {
     await use('published');
     await send('reveal', { target: { ctx: 'page:p|clients', list: 'cards', items: 'c1', nodes: ['card'], within: { card: 0 } } });
@@ -201,6 +221,24 @@ describe.skipIf(!browserInstalled)('showing an element clear of the header that 
     await send('scrollTo', { desc: sel('clients'), show: true });
     await scrolled();
     await clearOfHeader('clients');
+  });
+
+  it('scrolls a slide into view inside its carousel too', async () => {
+    await use('published');
+    await inFrame(
+      `const s = doc.createElement('div'); s.id = 'track'; s.style.cssText = 'display:flex;overflow-x:auto;width:400px;height:200px';
+       s.innerHTML = '<div style="flex:0 0 400px">One</div><div id="slide" data-so-ctx="page:p" data-so-node="slide" style="flex:0 0 400px">Two</div>';
+       doc.getElementById('faq').append(s);`
+    );
+    try {
+      await send('track', { selected: sel('slide'), hovered: null });
+      await send('scrollTo', { desc: sel('slide'), show: true });
+      await scrolled();
+      expect(await inFrame<number>(`return doc.getElementById('track').scrollLeft;`)).toBe(400);
+      expect((await box('slide')).top).toBeGreaterThanOrEqual(HEADER + ADD_CLEAR);
+    } finally {
+      await inFrame(`doc.getElementById('track').remove();`);
+    }
   });
 
   it('shows a tall section at the frame’s top on a page without such a header, as before', async () => {

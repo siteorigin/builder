@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizePath, type Plugin } from 'vite';
+import type { VitestPluginContext } from 'vitest/node';
 
 const BUNDLE = /\?bundle$/;
 /** The repository: the bundle names its modules from here, whoever builds it. */
@@ -39,10 +40,15 @@ export async function bundleBrowserScript(entry: string): Promise<{ code: string
 }
 
 /** Serves `<file>?bundle` as the bundled script's text, and watches every file in it. */
-export function browserBundlePlugin(): Plugin {
+export function browserBundlePlugin(): Plugin & { configureVitest(context: VitestPluginContext): void } {
   return {
     name: 'siteorigin-browser-bundle',
     enforce: 'pre',
+    // Vitest keeps what it made of a module between runs (`fsModuleCache`), keyed on that module's own file, which for a
+    // bundle is only its entry: a bundle is made afresh each run, or a change to a module it imports would go unseen.
+    configureVitest(context) {
+      context.defineCacheKeyGenerator(({ id }) => (BUNDLE.test(id) ? false : undefined));
+    },
     async load(id) {
       if (!BUNDLE.test(id)) return null;
       const { code, inputs } = await bundleBrowserScript(id.replace(BUNDLE, ''));
