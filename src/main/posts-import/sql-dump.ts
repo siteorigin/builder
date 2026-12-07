@@ -14,6 +14,8 @@ import { Readable, pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 
 export class DumpError extends Error {}
+/** A dump that ends partway: inside a statement or a comment, or (gzipped) partway through its compressed data (#4106). */
+export class DumpCutShort extends DumpError {}
 
 /** A site's tables in a dump: their prefix, and their database when the dump names one (USE, or `db`.`wp_posts`). */
 export interface DumpSite {
@@ -474,7 +476,7 @@ export class DumpReader {
   }
 
   private endStream() {
-    if (this.comment === 2) this.fail('it ends inside a comment that is never closed', this.commentLine);
+    if (this.comment === 2) this.fail('it ends inside a comment that is never closed', this.commentLine, true);
     if (this.comment === 1) {
       this.comment = 0;
       this.endComment(false);
@@ -483,7 +485,7 @@ export class DumpReader {
     if (this.mode === Mode.Delimiter) this.endDelimiter();
     if (this.mode !== Mode.Top) {
       if (this.mode === Mode.Head && this.kind === Kind.Insert && !this.stmtTable) this.stmtTable = this.insertHead()?.table.name ?? '';
-      this.fail(`it ends before ${this.statementName()} is finished`);
+      this.fail(`it ends before ${this.statementName()} is finished`, undefined, true);
     }
     this.reads++;
     if (!this.completed) this.allCompleted = false;
@@ -518,8 +520,9 @@ export class DumpReader {
     return `the statement on line ${this.stmtLine}`;
   }
 
-  private fail(why: string, line?: number): never {
-    throw new DumpError(line === undefined ? `${why}.` : `${why} (line ${line}).`);
+  private fail(why: string, line?: number, cut = false): never {
+    const message = line === undefined ? `${why}.` : `${why} (line ${line}).`;
+    throw cut ? new DumpCutShort(message) : new DumpError(message);
   }
 
   private held() {
@@ -2320,7 +2323,7 @@ async function* decompressed(source: AsyncIterable<Uint8Array>, signal?: AbortSi
     } catch (e) {
       const code = (e as { code?: unknown }).code;
       if (e !== sourceError && e !== signal?.reason && typeof code === 'string' && code.startsWith('Z_'))
-        throw new DumpError(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
+        throw new DumpCutShort(`its compressed data is cut off or damaged, after ${out.toLocaleString('en-US')} bytes of the dump.`);
       throw e;
     } finally {
       gunzip.destroy();

@@ -39,7 +39,8 @@ const ENTRY = [
   '  pending: () => getState().wordpressImport,',
   '  asking: () => getState().modal?.password ?? null,',
   "  mountEditor: () => createRoot(document.getElementById('editor-root')).render(h(EditorStandIn)),",
-  "  openSnapshot: (workspaceKey) => openSnapshot({ workspaceKey, revision: 1, runtime: { state: 'idle' }, localState: {}, state: { manifest: {}, site: { name: 'Riverside Bakery', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] })",
+  '  removedRecent: () => getState().removedRecent,',
+  "  openSnapshot: (workspaceKey) => openSnapshot({ workspaceKey, dir: '/sites/riverside', revision: 1, runtime: { state: 'idle' }, localState: {}, state: { manifest: {}, site: { name: 'Riverside Bakery', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] })",
   '};'
 ].join('\n');
 
@@ -79,7 +80,8 @@ const BRIDGE = `
         websiteTools: async () => 'local',
         open: (dir, opts) => ask('open', [dir ?? null, opts ?? null]),
         chooseWordPress: () => ask('chooseWordPress', []),
-        chooseWebsiteFolder: () => ask('chooseWebsiteFolder', [])
+        chooseWebsiteFolder: () => ask('chooseWebsiteFolder', []),
+        discardWordPressStart: (opening) => ask('discardWordPressStart', [opening])
       })
     },
     { get: (t, k) => (k in t ? t[k] : typeof k === 'symbol' || k === 'then' ? undefined : ns({})) }
@@ -455,6 +457,47 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
       .toBe(1);
     expect(await so('pending')).toBeNull();
     expect(await so('modal')).toBeNull();
+  });
+
+  /** The project made for a site that couldn't be read, its review failed, with Delete project offered in the toast. */
+  async function failedStart() {
+    await so('mountEditor');
+    await so('set', { wordpressImport: { path: EXPORT.path, opening: '/sites/riverside#2' } });
+    await so('openSnapshot', '/sites/riverside#2');
+    await expect.poll(() => calls('reviewContentImport')).toHaveLength(1);
+    await answer('reviewContentImport', { ok: false, message: '“cut.daf” is a Duplicator backup that is damaged, so it can’t be read.' });
+    const offer = page.getByRole('button', { name: 'Delete project' });
+    await expect.poll(() => offer.count()).toBe(1);
+    await offer.click();
+    const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await expect.poll(() => dialog.getByText('Delete this project?').count()).toBe(1);
+    await expect.poll(() => dialog.getByText('Riverside Bakery').count()).toBeGreaterThan(0);
+    return dialog;
+  }
+
+  it('offers to delete the project made for a site that couldn’t be read, and deletes nothing when it is kept (#4106)', async () => {
+    const dialog = await failedStart();
+    await dialog.getByRole('button', { name: 'Keep project' }).click();
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await calls('discardWordPressStart')).toHaveLength(0);
+    expect(await so('removedRecent')).toBeNull();
+  });
+
+  it('deletes nothing when the question is dismissed (#4106)', async () => {
+    const dialog = await failedStart();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog.count()).toBe(0);
+    expect(await calls('discardWordPressStart')).toHaveLength(0);
+  });
+
+  it('deletes the project made for a site that couldn’t be read by its opening, once the author confirms it (#4106)', async () => {
+    const dialog = await failedStart();
+    await dialog.getByRole('button', { name: 'Delete project' }).click();
+    await expect.poll(() => calls('discardWordPressStart')).toEqual([['discardWordPressStart', '/sites/riverside#2']]);
+    await answer('discardWordPressStart', { ok: true });
+    // Welcome reads Recent projects again without it.
+    await expect.poll(() => so('removedRecent')).toEqual({ dir: '/sites/riverside' });
+    await expect.poll(() => page.getByText('The project was moved to the Trash.').count()).toBe(1);
   });
 
   it('hands a backup protected by a password to Import, which asks for it, or lets it go and reads it again once the editor is free (#3709)', async () => {

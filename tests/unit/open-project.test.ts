@@ -35,6 +35,7 @@ import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
+import { siteFiles, wpress } from './fixtures/wpress';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -646,6 +647,43 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     expect(NEITHER_ZIP).toMatch(/new project from a WordPress export/);
     expect(await c.open(zip)).toEqual({ ok: false, message: NOT_A_PROJECT_ZIP });
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('refuses a backup, dump or ZIP file cut short, chosen or dropped on Welcome, before a project is made for it (#4106)', async () => {
+    const dir = tmp('so-wp-cut-');
+    const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
+    const zipped = join(tmp('so-wp-zip-'), 'export.zip');
+    const holder = tmp('so-wp-export-');
+    writeFileSync(join(holder, 'export.xml'), WXR);
+    await zipDirectory(holder, zipped);
+    const zip = readFileSync(zipped);
+    const AGAIN = 'Download or copy it again, then try again.';
+    const files: Record<string, [Buffer | string, RegExp]> = {
+      'cut.wpress': [
+        backup.subarray(0, backup.length - 100),
+        /^“cut\.wpress” is an All-in-One WP Migration backup that is damaged or incomplete\./
+      ],
+      // Named as a ZIP file, a backup is still told by what it holds.
+      'backup.zip': [backup.subarray(0, 5000), /^“backup\.zip” is an All-in-One WP Migration backup that is damaged or incomplete\./],
+      'cut.sql': [
+        "-- MySQL dump 10.13  Distrib 8.0.36\n\nINSERT INTO `wp_posts` VALUES (1,'Welcome to Riverside",
+        /^“cut\.sql” is a database dump that is damaged or incomplete: it ends before .*INSERT into `wp_posts` on line 3 is finished\./
+      ],
+      'cut.zip': [zip.subarray(0, zip.length - 30), /^“cut\.zip” is a ZIP file that is damaged or incomplete\./]
+    };
+    const c = new Controller(() => ({}) as never);
+    for (const [name, [bytes, said]] of Object.entries(files)) {
+      const file = join(dir, name);
+      writeFileSync(file, bytes);
+      const dropped = await c.open(file, { dropped: true });
+      expect(dropped, name).toEqual({ ok: false, message: expect.stringMatching(said) });
+      expect(dropped.message!.endsWith(` ${AGAIN}`), name).toBe(true);
+      answer([file]);
+      const chosen = await c.chooseWordPress();
+      expect(chosen, name).toEqual({ ok: false, message: expect.stringMatching(said) });
+      expect((chosen as { message: string }).message, name).toContain(` ${AGAIN} To start from a WordPress site`);
+    }
+    expect(dialog.showOpenDialog).toHaveBeenCalledTimes(Object.keys(files).length);
   });
 
   it('answers any other file dropped on Welcome as before', async () => {

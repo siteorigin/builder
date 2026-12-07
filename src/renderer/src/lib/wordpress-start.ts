@@ -6,8 +6,9 @@
  * project made from a plain website's folder (#4562) opens on that folder's review the same way.
  */
 import { useEffect } from 'react';
+import { projectDisplayName } from '@shared/project-name';
 import type { ContentImportResult, ContentImportTarget } from '@shared/api';
-import { api, errorText, getState, setState, toast, useStore, type State } from '../store';
+import { api, confirmDialog, errorText, getState, setState, toast, useStore, type State } from '../store';
 import { openDialogs, useDialogOpen } from '../components/ui';
 import { withPostRead } from './post-read';
 import { openImport, openSiteChoice } from '../panels/ImportDialog';
@@ -31,6 +32,45 @@ const current = (start: Start) => {
 
 /** `start` waiting again to be read, once the editor is free. */
 const again = (start: Start): Start => ({ path: start.path, opening: start.opening, ...(start.kind ? { kind: start.kind } : {}) });
+
+/**
+ * A WordPress site that couldn't be read once its project was made (#4106): said, with Delete project for the project
+ * made for it, offered while that project is the one open. Nothing is deleted before the author says so again.
+ */
+function failed(opening: string, message: string, what: string): void {
+  toast(`The project was made, but its ${what} couldn’t be read. ${message}`, 'error', {
+    label: 'Delete project',
+    opening,
+    run: () => void discard(opening)
+  });
+}
+
+/** Delete the project of `opening`, once the author confirms it: closed, and its folder moved to the Trash. */
+async function discard(opening: string): Promise<void> {
+  const snap = getState().snapshot;
+  if (snap?.workspaceKey !== opening) return;
+  const { dir } = snap;
+  const ok = await confirmDialog({
+    title: 'Delete this project?',
+    body: 'Its folder moves to the Trash, with any changes made in it since it was made, and it leaves Recent projects.',
+    confirmLabel: 'Delete project',
+    cancelLabel: 'Keep project',
+    tone: 'caution',
+    subject: projectDisplayName(snap.state)
+  });
+  if (!ok) return;
+  let r: { ok: boolean; message?: string };
+  try {
+    r = await api.projects.discardWordPressStart(opening);
+  } catch (e) {
+    r = { ok: false, message: `The project couldn’t be deleted: ${errorText(e)}` };
+  }
+  // Welcome, shown as it closed, reads Recent projects again without it.
+  if (r.ok) {
+    setState({ removedRecent: { dir } });
+    toast('The project was moved to the Trash.', 'success');
+  } else if (r.message) toast(r.message, 'error');
+}
 
 /**
  * Read the WordPress site of `start` for its opening and show its review. One that comes while something else is on
@@ -73,11 +113,7 @@ async function read(start: Start): Promise<void> {
   if (!r.ok) {
     // Taken over by another read (Import, asked for meanwhile) rather than refused: read again once the editor is free.
     if (mine && !r.message && !cancelled && !getState().snapshot?.readOnly) return void setState({ wordpressImport: again(start) });
-    if (mine && r.message)
-      toast(
-        `The project was made, but its ${start.kind === 'static-site' ? 'website folder' : 'WordPress site'} couldn’t be read. ${r.message}`,
-        'error'
-      );
+    if (mine && r.message) failed(start.opening, r.message, start.kind === 'static-site' ? 'website folder' : 'WordPress site');
     return;
   }
   // Only a WordPress site's review, or a WordPress network's sites to choose from (#3710): the file may have been swapped

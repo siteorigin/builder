@@ -21,8 +21,9 @@ import { damagedBackup, duplicatorFiles, duplicatorProblem } from './posts-impor
 import { dupArchiveHeader, isDupArchive } from './dup-archive';
 import { fileStamp } from './posts-import/files';
 import { openRegularFile } from './regular-file';
-import { isWpressHead, WPRESS_HEADER } from './wpress';
+import { isWpressHead, isWpressTail, WPRESS_HEADER } from './wpress';
 import { archiveStamp } from './posts-import/files';
+import { DumpCutShort, readDump } from './posts-import/sql-dump';
 
 export type ImportKind =
   /**
@@ -42,9 +43,10 @@ export type ImportKind =
   | { kind: 'records'; format: RecordFormat }
   /**
    * Something Import takes none of. `looks`: a sentence saying what it looks like (“notes.pdf” looks like a PDF.);
-   * `instead`: what to do with it instead, when something else takes it.
+   * `instead`: what to do with it instead, when something else takes it. `damaged`: a ZIP file, backup or dump that is
+   * damaged or cut short, told before anything is made for it (#4106).
    */
-  | { kind: 'other'; looks: string; instead?: string };
+  | { kind: 'other'; looks: string; instead?: string; damaged?: true };
 
 /** How much of a file is read to tell what it is. A WordPress export says so in its first lines. */
 export const SNIFF_BYTES = 256 * 1024;
@@ -79,17 +81,27 @@ export async function readHead(path: string, max: number): Promise<Buffer> {
 }
 
 /**
- * What the regular file at `path` is as an All-in-One WP Migration backup (#3703), told by its first header alone: its
- * archiveStamp, from the very file whose header was read, or null when it isn't one.
+ * What the regular file at `path` is as an All-in-One WP Migration backup (#3703), told by its first header and its last
+ * block alone: its archiveStamp, from the very file whose header was read, and whether it ends as a whole backup does
+ * (#4106); null when it isn't one. Nothing a member holds is read.
  */
-async function wpressStamp(path: string): Promise<string | null> {
+async function wpressStamp(path: string): Promise<{ stamp: string; whole: boolean } | null> {
   const { handle, stat } = await openRegularFile(path);
+  const readAt = async (buf: Buffer, position: number) => {
+    let read = 0;
+    for (let n = -1; n !== 0 && read < buf.length; read += n)
+      n = (await handle.read(buf, read, buf.length - read, position + read)).bytesRead;
+    return buf.subarray(0, read);
+  };
   try {
     if (stat.size < WPRESS_HEADER) return null;
-    const buf = Buffer.alloc(WPRESS_HEADER);
-    let read = 0;
-    for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
-    return isWpressHead(buf.subarray(0, read)) ? archiveStamp(await handle.stat({ bigint: true })) : null;
+    if (!isWpressHead(await readAt(Buffer.alloc(WPRESS_HEADER), 0))) return null;
+    const before = await handle.stat({ bigint: true });
+    const size = Number(before.size);
+    const tail = size >= 2 * WPRESS_HEADER && isWpressTail(await readAt(Buffer.alloc(WPRESS_HEADER), size - WPRESS_HEADER), size);
+    // Stamped as it was once both were read: one still being written (its size moved meanwhile) isn't whole yet.
+    const now = await handle.stat({ bigint: true });
+    return { stamp: archiveStamp(now), whole: tail && now.size === before.size };
   } finally {
     await handle.close();
   }
@@ -121,10 +133,58 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   // An All-in-One WP Migration backup (.wpress), by its first header alone: nothing of what it holds is read before its
   // reader has said whether it can be imported (#3703).
   const wpress = await wpressStamp(path);
-  if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress } };
+  // One cut short is refused here, as a ZIP file that can't be listed is, before a project is made for it (#4106).
+  if (wpress && !wpress.whole)
+    return {
+      kind: 'other',
+      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete.`,
+      instead: 'Download or copy it again, then try again.',
+      damaged: true
+    };
+  if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress.stamp } };
   const bytes = await readHead(path, SNIFF_BYTES);
   if (!bytes.length) return { kind: 'other', looks: `${name} is empty.` };
-  return (await binaryKind(path, bytes)) ?? textKind(path, bytes);
+  const kind = (await binaryKind(path, bytes)) ?? textKind(path, bytes);
+  // A dump small enough to read whole here that ends partway is refused before a project is made for it (#4106): read
+  // as its import reads it, so a dump that import takes is never refused. A larger one's read says what is wrong with it.
+  if (kind.kind === 'wordpress' && kind.dump) {
+    const cut = await dumpCutShort(path);
+    if (cut)
+      return {
+        kind: 'other',
+        looks: `${name} is a database dump that is damaged or incomplete: ${cut}`,
+        instead: 'Download or copy it again, then try again.',
+        damaged: true
+      };
+  }
+  return kind;
+}
+
+/** The most of a dump read whole as it is looked at: larger ones are read whole only by their import, with its progress. */
+const DUMP_CHECKED = 32 * 1024 * 1024;
+/** The longest a dump is read for as it is looked at: one that takes longer (unpacking to a great deal) is left to its import. */
+const DUMP_CHECK_MS = 3000;
+
+/**
+ * Why the dump at `path` (gzipped or not) is cut short, when it is no larger than DUMP_CHECKED and its reader finds it
+ * ends partway (inside a statement or a comment, or partway through its compressed data); null otherwise, whatever
+ * else the reader finds, which its import says. Nothing of it is kept: no table is asked for, so no row is decoded.
+ */
+async function dumpCutShort(path: string): Promise<string | null> {
+  const { handle, stat } = await openRegularFile(path);
+  try {
+    if (stat.size > DUMP_CHECKED) return null;
+    await readDump(handle.createReadStream({ start: 0, autoClose: false }), {
+      tables: {},
+      onRow: () => undefined,
+      signal: AbortSignal.timeout(DUMP_CHECK_MS)
+    });
+    return null;
+  } catch (e) {
+    return e instanceof DumpCutShort ? e.message : null;
+  } finally {
+    await handle.close();
+  }
 }
 
 /** The most names at a folder's top looked through to tell a website from a site generator's source. */
@@ -250,7 +310,13 @@ async function zipKind(path: string): Promise<ImportKind> {
   } catch (e) {
     // The system's own reasons (gone, not allowed) are said as for any file; a ZIP file that can't be listed is one.
     if (!(e instanceof ZipError)) throw e;
-    if (/damaged or incomplete/.test(e.message)) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.` };
+    if (/damaged or incomplete/.test(e.message))
+      return {
+        kind: 'other',
+        looks: `${name} is a ZIP file that is damaged or incomplete.`,
+        instead: 'Download or copy it again, then try again.',
+        damaged: true
+      };
     // Too many files, or split into parts: the reader's own words, of this file.
     return { kind: 'other', looks: e.message.replace(/^That ZIP file/, name), instead: ZIP_TAKES };
   }
@@ -323,7 +389,7 @@ async function dafKind(path: string): Promise<ImportKind> {
     await handle.close();
   }
   const header = await dupArchiveHeader(head);
-  if (header === 'damaged') return { kind: 'other', ...damagedBackup(name) };
+  if (header === 'damaged') return { kind: 'other', ...damagedBackup(name), damaged: true };
   return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
 }
 

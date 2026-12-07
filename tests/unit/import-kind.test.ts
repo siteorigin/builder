@@ -248,7 +248,9 @@ describe('identifyImport (#3695)', () => {
     });
     expect(await identifyImport(write('broken.zip', Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(40)])))).toEqual({
       kind: 'other',
-      looks: '“broken.zip” is a ZIP file that is damaged or incomplete.'
+      looks: '“broken.zip” is a ZIP file that is damaged or incomplete.',
+      instead: 'Download or copy it again, then try again.',
+      damaged: true
     });
     // An archive listed by its ZIP64 end record is whole, though not one a project opens from: what it holds is named.
     expect(await identifyImport(write('large.zip', asZip64(readFileSync(at('misc.zip')))))).toEqual({
@@ -477,20 +479,46 @@ describe('identifyImport (#3695)', () => {
     const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
     expect(await identifyImport(write('riverside-20240101-120000-abc123.wpress', backup))).toEqual(WPRESS);
     expect(await identifyImport(write('site-backup.bin', backup))).toEqual(WPRESS);
-    // Cut short or encrypted, it is still one: its reader says what is wrong with it.
-    expect(await identifyImport(write('cut.wpress', backup.subarray(0, 5000)))).toEqual(WPRESS);
-    // An encrypted one too: its reader says it can't be imported, and why.
+    // An older backup's end-of-file block, all NULs, closes it as well.
+    expect(await identifyImport(write('older.wpress', wpress(siteFiles({}), { version: 'v1' })))).toEqual(WPRESS);
+    // Cut short, it is refused here, before a project is made for it (#4106): it doesn't end in its end-of-file block.
+    const DAMAGED = {
+      kind: 'other',
+      looks: '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete.',
+      instead: 'Download or copy it again, then try again.',
+      damaged: true
+    };
+    expect(await identifyImport(write('cut.wpress', backup.subarray(0, 5000)))).toEqual(DAMAGED);
+    expect(await identifyImport(write('cut.wpress', backup.subarray(0, backup.length - 1)))).toEqual(DAMAGED);
+    // Cut just after a member, with no end-of-file block after it.
+    expect(await identifyImport(write('cut.wpress', backup.subarray(0, backup.length - WPRESS_HEADER)))).toEqual(DAMAGED);
+    // With something after its end-of-file block, or an end-of-file block that says another size came before it.
+    expect(await identifyImport(write('cut.wpress', Buffer.concat([backup, Buffer.from('x')])))).toEqual(DAMAGED);
+    const wrongSize = Buffer.from(backup);
+    const eof = wrongSize.length - WPRESS_HEADER;
+    if (wrongSize[eof + 255] !== 0) {
+      // A newer backup's end-of-file block says the size before it: one off, it is not this file's.
+      const said = Number(
+        wrongSize
+          .subarray(eof + 255, eof + 269)
+          .toString('latin1')
+          .replace(/\0+$/, '')
+      );
+      wrongSize.fill(0, eof + 255, eof + 269).write(String(said - 1), eof + 255, 'latin1');
+      expect(await identifyImport(write('cut.wpress', wrongSize))).toEqual(DAMAGED);
+    }
+    // Encrypted, it is still one: its reader says it can't be imported, and why.
     const encrypted = wpress(siteFiles({}, {}, { Encrypted: true, EncryptedSignature: 'x' }));
     expect(await identifyImport(write('locked.bin', encrypted))).toEqual(WPRESS);
-    // Told by its first header alone: nothing after it is read.
+    // Told by its first header and its end-of-file block alone: nothing in between is read.
     const probe = await fsp.open(at('locked.bin'));
     const proto = Object.getPrototypeOf(probe) as { read: (...a: unknown[]) => Promise<{ bytesRead: number }> };
     await probe.close();
     const real = proto.read;
-    let furthest = 0;
+    const reads: [number, number][] = [];
     const spy = vi.spyOn(proto, 'read').mockImplementation(async function (this: unknown, ...a: unknown[]) {
       const r = await real.apply(this, a);
-      furthest = Math.max(furthest, Number(a[3] ?? 0) + r.bytesRead);
+      if (r.bytesRead) reads.push([Number(a[3] ?? 0), Number(a[3] ?? 0) + r.bytesRead]);
       return r;
     });
     try {
@@ -498,7 +526,9 @@ describe('identifyImport (#3695)', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(furthest).toBe(WPRESS_HEADER);
+    const size = encrypted.length;
+    expect(reads.every(([from, to]) => to <= WPRESS_HEADER || from >= size - WPRESS_HEADER)).toBe(true);
+    expect(Math.max(...reads.map(([, to]) => to))).toBe(size);
     // Not one: a backup's header that doesn't start with its package.json, or a file of NULs.
     expect((await identifyImport(write('other.wpress', wpress([{ name: 'index.php', bytes: '<?php' }])))).kind).toBe('other');
     expect((await identifyImport(write('zeros.wpress', Buffer.alloc(8192)))).kind).toBe('other');
@@ -636,7 +666,7 @@ describe('identifyImport (#3695)', () => {
       kind: 'other',
       looks: '“fake.sql.gz” is a compressed (gzip) file.'
     });
-    expect(await identifyImport(write('backup.txt', 'SET NAMES utf8mb4;\nCREATE TABLE `wp_posts` (\n'))).toEqual({
+    expect(await identifyImport(write('backup.txt', 'SET NAMES utf8mb4;\nCREATE TABLE `wp_posts` (\n  `ID` bigint\n);\n'))).toEqual({
       kind: 'wordpress',
       dump: true
     });
@@ -644,8 +674,57 @@ describe('identifyImport (#3695)', () => {
     // Its tables come long after its start: only that is read, gzipped or not.
     const long = `${dump}${`INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','${'v'.repeat(1000)}');\n`.repeat(2000)}`;
     expect(await identifyImport(write('site.gz', gzipSync(long)))).toEqual({ kind: 'wordpress', dump: true });
-    // Cut off partway, as a download that stopped leaves it: its start still says what it is, and the reader says the rest.
-    expect(await identifyImport(write('cut.sql.gz', gzipSync(long).subarray(0, 4000)))).toEqual({ kind: 'wordpress', dump: true });
+    // One that ends partway, gzipped or not, is refused before a project is made for it, in its reader's words (#4106).
+    const cut = (name: string, why: string | RegExp) => ({
+      kind: 'other',
+      looks: expect.stringMatching(
+        new RegExp(
+          `^“${name.replace(/\./g, '\\.')}” is a database dump that is damaged or incomplete: ${typeof why === 'string' ? why : why.source}$`
+        )
+      ),
+      instead: 'Download or copy it again, then try again.',
+      damaged: true
+    });
+    const midRow = /it ends before the INSERT into `wp_commentmeta` on line \d+ is finished\./;
+    expect(await identifyImport(write('cut.sql', long.slice(0, 600_000)))).toEqual(cut('cut.sql', midRow));
+    expect(await identifyImport(write('cut.sql', long.slice(0, long.length - 3)))).toEqual(cut('cut.sql', midRow));
+    // Cut inside a value that holds what ends a statement, or what starts a comment.
+    expect(await identifyImport(write('cut.sql', `${dump}INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','Paragraph;`))).toEqual(
+      cut('cut.sql', midRow)
+    );
+    expect(await identifyImport(write('cut.sql', `${dump}INSERT INTO \`wp_commentmeta\` VALUES (1,1,'k','headline; # Word`))).toEqual(
+      cut('cut.sql', midRow)
+    );
+    expect(await identifyImport(write('cut.sql', `${long}/*!40101 SET NAMES utf8mb4;`))).toEqual(
+      cut('cut.sql', /it ends inside a comment that is never closed \(line \d+\)\./)
+    );
+    expect(await identifyImport(write('cut.sql.gz', gzipSync(long).subarray(0, 4000)))).toEqual(
+      cut('cut.sql.gz', /its compressed data is cut off or damaged, after [\d,]+ bytes of the dump\./)
+    );
+    // Whole, however it ends: after a statement, its tool's last comments, a comment after its last statement, a
+    // closed comment, or a DELIMITER of its own.
+    const completed = `${long}/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;\n\n-- Dump completed on 2024-01-01 12:00:00\n`;
+    for (const whole of [
+      long,
+      completed,
+      completed.replace(/\n/g, '\r\n'),
+      `${long.trimEnd()}  -- the last row\n\n`,
+      `${long}# done\n/* closed */\n`,
+      `${long}/* exported */ # done`,
+      `${long}/*!40101 SET NAMES utf8mb4 */ -- done`.replace(/\n/g, '\r\n'),
+      `${long.trimEnd()} --\vcompleted`,
+      `${long}# ${' '.repeat(40_000)}x`,
+      `${long}/* see /* above */\n`,
+      `${long}# ${'x'.repeat(2_200_000)}\n`,
+      `${long}DELIMITER ;;\nCREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN END ;;\nDELIMITER ;\n`,
+      `${dump}DELIMITER !!END\n${'# comment\n'.repeat(250_000)}SET @a=1!!END\n`
+    ])
+      expect(await identifyImport(write('whole.sql', whole)), whole.slice(-40)).toEqual({ kind: 'wordpress', dump: true });
+    // One too large to read as it is looked at is left to its import, which reads it with its progress shown.
+    const large = Buffer.alloc(33 * 1024 * 1024, ' ');
+    large.write(dump, 0);
+    large.write('INSERT INTO `wp_commentmeta` VALUES (1,', large.length - 40);
+    expect(await identifyImport(write('large.sql', large))).toEqual({ kind: 'wordpress', dump: true });
     // Any other file gzipped is extracted first, whatever it unpacks to.
     expect(await identifyImport(write('notes.gz', gzipSync('Some notes.\n')))).toEqual({
       kind: 'other',

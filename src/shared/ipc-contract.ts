@@ -316,7 +316,8 @@ const createProject = shape({
   variation: opt(nullable(str)),
   redesign: opt(bool),
   attempt: opt(str),
-  source: opt(str)
+  source: opt(str),
+  wordpressStart: opt(str)
 });
 /** A dictation model's quality tier (DictationTier). */
 const dictationTier = oneOf('fast', 'balanced', 'best');
@@ -442,6 +443,7 @@ export const IPC = {
   'projects:open': ch('projects.open', opt(str), opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool) }))),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
+  'projects:discardWordPressStart': ch('projects.discardWordPressStart', str),
   'projects:keptPicture': ch('projects.keptPicture', str),
   'projects:recentPicture': ch('projects.recentPicture', str),
   'projects:cancelOpen': ch('projects.cancelOpen', opt(num)),

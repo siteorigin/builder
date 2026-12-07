@@ -7,7 +7,7 @@
  * and the workspace state kept for each opening are here too, since each is held to the opening it began in.
  */
 import { pruneChatScreenshots } from '../chat-screenshots';
-import { app, dialog, type OpenDialogOptions } from 'electron';
+import { app, dialog, shell, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
@@ -144,6 +144,7 @@ import {
   loadSettings,
   rememberGetStartedHidden,
   rememberProjectParent,
+  removeRecent,
   renameRecent,
   trust,
   untrust
@@ -180,6 +181,7 @@ import {
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
+import { identifyImport } from '../import-kind';
 
 /**
  * Openings whose saved workspace state could not be read, and so stands in as none: their unsent messages' screenshots
@@ -483,10 +485,17 @@ function findFolderDialog(name: string | undefined): OpenDialogOptions {
 }
 
 /**
- * A file dropped on Welcome that Import reads as a WordPress site, for a new project to start from (#3698); null for
- * anything else, or one that can't be looked at (what it is then is said as it was before).
+ * A file dropped on Welcome that Import reads as a WordPress site, for a new project to start from (#3698); what is
+ * wrong with one that is damaged (#4106); null for anything else, or one that can't be looked at (what it is then is
+ * said as it was before).
  */
-const droppedWordPress = (path: string): Promise<WordPressStart | null> => wordpressStart(path).catch(() => null);
+async function droppedWordPress(path: string): Promise<WordPressStart | { damaged: string } | null> {
+  const kind = await identifyImport(path).catch(() => null);
+  if (!kind) return null;
+  // A WordPress backup or dump that is damaged says so (#4106), rather than what else it is not: nothing is made for it.
+  if (kind.kind === 'other' && kind.damaged) return { damaged: kind.instead ? `${kind.looks} ${kind.instead}` : kind.looks };
+  return wordpressStart(path, kind).catch(() => null);
+}
 /** A folder dropped on Welcome that Import reads as a plain website starts a new project from it too (#4562). */
 const droppedWebsite = (path: string): Promise<WebsiteStart | null> => websiteStart(path).catch(() => null);
 
@@ -591,8 +600,21 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     optionalText(o.themeId) &&
     optionalText(o.attempt) &&
     optionalText(o.source) &&
-    (o.redesign === undefined || typeof o.redesign === 'boolean')
+    (o.redesign === undefined || typeof o.redesign === 'boolean') &&
+    (o.wordpressStart === undefined ||
+      (typeof o.wordpressStart === 'string' && isAbsolute(o.wordpressStart) && o.wordpressStart.length <= 4096))
   );
+}
+
+/** A folder's identity on its disk (device and inode), or null when it isn't a folder or its disk gives none. */
+function folderIdentity(dir: string): string | null {
+  try {
+    const st = statSync(dir, { bigint: true, throwIfNoEntry: false });
+    if (!st?.isDirectory() || st.ino === 0n || st.ino === 0xffffffffffffffffn) return null;
+    return `${st.dev}:${st.ino}`;
+  } catch {
+    return null;
+  }
 }
 
 /** Plain-language explanations for setup failures; the technical detail stays available in diagnostics. */
@@ -699,6 +721,22 @@ export class ProjectLifecycle {
 
   /** Set from a switch's close until its replacement is attached. */
   private handingOver = false;
+
+  /**
+   * The project last made from a WordPress site on Welcome (#4106), in a folder this app made for it, while that opening
+   * is the one open: the only project discardWordPressStart may move to the Trash, and only while its folder is still
+   * the one made (`folderId`), once reading the site it was made from (`source`) has failed (`failed`).
+   */
+  private wordpressMade: { opening: string; dir: string; folderId: string; source: string; failed: boolean } | null = null;
+
+  /**
+   * The WordPress site at `source` that the project of `opening` was made from was read for its review: when it couldn't
+   * be (`failed`), and only then, the project may be deleted again (discardWordPressStart, #4106).
+   */
+  wordpressStartRead(opening: string, source: string, failed: boolean): void {
+    const made = this.wordpressMade;
+    if (made && made.opening === opening && made.source === source && this.workspaceKey === opening) made.failed = failed;
+  }
 
   /** New projects being made (or unpacked from a ZIP file), each until it is shown or has gone again. */
   private creations = new Map<Promise<unknown>, AbortController>();
@@ -1038,6 +1076,8 @@ export class ProjectLifecycle {
     if (signal.aborted) return { ok: false, message: 'Canceled.' };
     // Set only once this attempt has created the folder itself: only then may it remove the folder on failure.
     let createdDir = false;
+    // That folder's identity as it was made: a folder put in its place before it was claimed is no folder of its making.
+    let madeId: string | null = null;
     // The top-level entries this attempt created, each named just before it is written and only if nothing else had put
     // it there: only these are its own to remove if it stops. Nothing is written before the attempt has claimed the
     // empty folder.
@@ -1077,6 +1117,7 @@ export class ProjectLifecycle {
       try {
         await fs.mkdir(dir);
         createdDir = true;
+        madeId = folderIdentity(dir);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
         // Another app may have made it meanwhile: never write into a folder that is no longer empty.
@@ -1303,6 +1344,11 @@ export class ProjectLifecycle {
       } catch (e) {
         trace('open', `the new project is open, but finishing its creation failed: ${traced(e)}`);
       }
+      // Made from a WordPress site in a folder of its own making: the one its start may take back if the site can't be
+      // read (#4106). A folder the author had made, empty, is never theirs to lose.
+      const folderId = opts.wordpressStart && createdDir ? folderIdentity(dir) : null;
+      this.wordpressMade =
+        folderId && folderId === madeId ? { opening: workspaceKey, dir, folderId, source: opts.wordpressStart!, failed: false } : null;
       return { ok: true, workspaceKey };
     } catch (e) {
       // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
@@ -1434,6 +1480,7 @@ export class ProjectLifecycle {
       const wordpress = dropped ? await droppedWordPress(dir) : null;
       // Its window went while the file was looked at: nothing is offered.
       if (abort.signal.aborted) return { ok: false };
+      if (wordpress && 'damaged' in wordpress) return { ok: false, message: wordpress.damaged };
       if (wordpress) return { ok: false, wordpress };
       // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is).
       const website = dropped ? await droppedWebsite(dir) : null;
@@ -1490,6 +1537,7 @@ export class ProjectLifecycle {
       if (dropped && abort.signal.aborted) return { ok: false };
       const wordpress = dropped && e instanceof ZipError ? await droppedWordPress(file) : null;
       if (dropped && abort.signal.aborted) return { ok: false };
+      if (wordpress && 'damaged' in wordpress) return { ok: false, message: wordpress.damaged };
       if (wordpress) return { ok: false, wordpress };
       if (e instanceof ZipError) return { ok: false, message: e.message };
       if (actionable(e) === 'denied')
@@ -1508,6 +1556,7 @@ export class ProjectLifecycle {
       if (!dropped) return { ok: false, message: NOT_A_PROJECT_ZIP };
       const wordpress = await droppedWordPress(file);
       if (abort.signal.aborted) return { ok: false };
+      if (wordpress && 'damaged' in wordpress) return { ok: false, message: wordpress.damaged };
       return wordpress ? { ok: false, wordpress } : { ok: false, message: NEITHER_ZIP };
     }
     const name = project.name || basename(file).replace(/\.zip$/i, '');
@@ -4425,6 +4474,74 @@ export class ProjectLifecycle {
     // Another computer's project shown as a guest (#766) has typing to settle too: it is sent to the host first.
     if ((!this.context.session && !this.context.remote.active) || this.closing || !this.context.beforeLeave) return true;
     return this.context.beforeLeave();
+  }
+
+  /**
+   * Delete a project just made from a WordPress site whose site couldn't be read (#4106), once the author has said to:
+   * it is closed, as Close Project closes it, and its folder moved to the Trash and taken off Recent projects. Only the
+   * project of `opening`, while it is the one open, and only when this app made its folder for that start and the
+   * folder is still that one; anything else is refused, and nothing is deleted.
+   */
+  async discardWordPressStart(opening: string): Promise<{ ok: boolean; message?: string }> {
+    const refused = { ok: false, message: 'That project can’t be deleted from here, so nothing was deleted.' };
+    const made = this.wordpressMade;
+    const s = this.context.session;
+    const still = () =>
+      this.wordpressMade === made &&
+      this.workspaceKey === opening &&
+      this.context.session === s &&
+      !s?.readOnly &&
+      !this.closing &&
+      !this.handingOver &&
+      !this.context.quitting;
+    if (typeof opening !== 'string' || !made?.failed || made.opening !== opening || !s || s.dir !== made.dir || !still()) return refused;
+    // What is still being typed is settled first; keeping editing keeps the project. Another app taking it over
+    // meanwhile makes it read-only, and it is then that app's.
+    if (!(await this.mayLeave())) return { ok: false };
+    if (!still()) return refused;
+    // Still this app's on disk, read from its lock now: one another app has taken over is that app's to keep.
+    if (!(await s.stillOwner().catch(() => false)) || !still()) return refused;
+    this.wordpressMade = null;
+    await this.close();
+    // Moved aside in one step first, then checked: whatever is at its path, it is the folder made for the project, and no
+    // other app has opened it since it closed (none holds its lock), or it is put back and left as it is.
+    const staged = join(dirname(made.dir), `.${basename(made.dir)}.deleting-${randomUUID().slice(0, 8)}`);
+    const why = (e: unknown) => (e as Error)?.message || String(e);
+    try {
+      await fs.rename(made.dir, staged);
+    } catch (e) {
+      return {
+        ok: false,
+        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${made.dir}.`
+      };
+    }
+    // Never over anything at its path since: then it stays where it was moved.
+    const putBack = () =>
+      existsSync(made.dir)
+        ? Promise.resolve(staged)
+        : fs.rename(staged, made.dir).then(
+            () => made.dir,
+            () => staged
+          );
+    if (folderIdentity(staged) !== made.folderId || existsSync(join(staged, LOCAL_DIR, 'lock.json'))) {
+      const at = await putBack();
+      return {
+        ok: false,
+        message: `The project was closed, but the folder in ${at} is not only the one made for it any more, so it was left as it is.`
+      };
+    }
+    try {
+      await shell.trashItem(staged);
+    } catch (e) {
+      const at = await putBack();
+      return {
+        ok: false,
+        message: `The project was closed, but its folder couldn’t be moved to the Trash: ${why(e)} It is still in ${at}.`
+      };
+    }
+    // A list that can't be saved doesn't undo the delete: its card then says the folder is missing.
+    await removeRecent(made.dir).catch(() => undefined);
+    return { ok: true };
   }
 
   /** Close the project when the author asks to (Close Project, a new project): pending edits are saved first. */

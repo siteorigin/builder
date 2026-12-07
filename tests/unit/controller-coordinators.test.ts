@@ -148,6 +148,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'packageDetails',
       'cancelPackageLookups',
       'mayLeave',
+      'discardWordPressStart',
       'closeProject',
       'close',
       'duplicate',
