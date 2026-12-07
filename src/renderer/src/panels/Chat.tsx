@@ -575,11 +575,13 @@ export function Chat() {
 
   /** The reader is scrolling the log themselves, or just was. */
   const byReader = () => dragging.current || performance.now() - readerAt.current < READER_MS;
-  /** Input that scrolls the log by the reader's hand: it ends a smooth jump, and scrolling up leaves the end at once,
-   * before the log has moved, so output that lands in between never pulls the reader back down. */
+  /** Input that scrolls the log by the reader's hand: it ends a smooth jump, hands back the details they opened, and
+   * scrolling up leaves the end at once, before the log has moved, so output that lands in between never pulls the
+   * reader back down. */
   const readerScroll = (el: HTMLElement, up: boolean) => {
     readerAt.current = performance.now();
     jumping.current = false;
+    opened.current = null;
     if (up && el.scrollTop > 0) following.current = false;
   };
   /** The log has moved up since it was last seen: from where it was, as far as the log still reaches, since a log whose
@@ -608,7 +610,10 @@ export function Chat() {
    * sight. A smooth jump is left to land. */
   const keepEnd = (el: HTMLElement) => {
     // The reader's own move up, not yet handled, comes first.
-    if (following.current && byReader() && movedUp(el)) following.current = false;
+    if (byReader() && movedUp(el)) {
+      following.current = false;
+      opened.current = null;
+    }
     const o = opened.current;
     if (o && !(el.contains(o.trigger) && o.revealed.isConnected && o.trigger.getAttribute('aria-expanded') !== 'false'))
       opened.current = null;
@@ -2880,19 +2885,23 @@ export function Chat() {
             lastTop.current = el.scrollTop;
             if (below <= 1) jumping.current = false;
             // Moved up, by any means (wheel, key, scrollbar, assistive technology), the log leaves the end: a move up the
-            // layout made is put back where the change is handled, before its event arrives. Moved down by the reader,
-            // back near the end, it follows again. Either way, what they opened is theirs to keep in view from here.
-            const reader = moved < -1 || (moved > 1 && byReader());
-            if (reader) {
+            // layout made is put back where the change is handled, before its event arrives. Moved down to near the end,
+            // it follows again. Once the reader scrolls, what they opened is theirs to keep in view.
+            if (moved < -1) {
+              following.current = false;
               opened.current = null;
-              if (moved < 0) following.current = false;
-              else if (below < FOLLOW_PX) following.current = true;
               // Scrolled back past the end, the reader stays put and Jump to latest appears.
-              setAway(!following.current && below >= FOLLOW_PX);
+              setAway(below >= FOLLOW_PX);
+              return;
             }
-            // Otherwise a gap opened under a log put at its end (a strip or card took height before this event was
-            // handled): the end is still followed.
-            else if (msgs.length > 0) keepEnd(el);
+            if (moved > 1) {
+              if (byReader()) opened.current = null;
+              if (below < FOLLOW_PX) following.current = true;
+            }
+            // A gap that opened under a log put at its end (a strip or card took height before this event was handled)
+            // is closed, and a log brought back near its end is put there.
+            if (msgs.length > 0) keepEnd(el);
+            else setAway(false);
           }}
         >
           {msgs.length === 0 && (

@@ -91,6 +91,11 @@ const ENTRY = [
   '    const more = (m, text) => ({ ...m, text, result: { ...m.result, summary: text } });',
   "    useStore.setState({ conversation: { ...c, messages: c.messages.map((m) => (m.id === 'm_a1' ? more(m, 'Renamed the site.') : m.id === 'm_a3' ? more(m, m.text + '\\n\\n' + long(8)) : m)) } });",
   '  }),',
+  // The latest turn gets longer, and nothing else changes.
+  '  grow: () => flushSync(() => {',
+  '    const c = useStore.getState().conversation;',
+  "    useStore.setState({ conversation: { ...c, messages: c.messages.map((m) => (m.id === 'm_a3' ? { ...m, text: m.text + '\\n\\n' + long(8), result: { ...m.result, summary: m.result.summary + '\\n\\n' + long(8) } } : m)) } });",
+  '  }),',
   // A collaborator's request lands in the conversation (#769).
   "  guest: () => flushSync(() => applyAiEvent({ runId: 'run_guest', conversationId: 'c_f', kind: 'message', message: { id: 'm_guest', role: 'user', text: 'Make the footer darker', time, context: ctx(window.state, 'edit'), guest: { name: 'Sam', id: 'grant-1' } } })),",
   '  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),',
@@ -410,6 +415,41 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
       await frames();
       expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
     });
+
+  it('lets a reader scroll away from details they opened as output lands, before their scroll is handled', async () => {
+    await open('edits');
+    await press('[data-message-id="m_a3"] .result-body .reply-toggle');
+    await page.locator('[data-message-id="m_a3"] .reply-details').waitFor();
+    await frames();
+    expect(await atEnd()).toBe(true);
+    const top = await page.evaluate<number>(`(() => {
+      const log = document.querySelector('.chat-log');
+      log.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
+      log.scrollTop -= 400;
+      const top = log.scrollTop;
+      so.grow();
+      return top;
+    })()`);
+    await frames();
+    expect(await standing()).toEqual({ below: expect.any(Number), top, jump: true });
+  });
+
+  it('follows the end again once the log is brought back near it with no input to say how (assistive technology)', async () => {
+    await open('edits');
+    await scrollBack(null);
+    await frames();
+    expect((await standing()).jump).toBe(true);
+    // Moved down to 30px short of the end, past the reader window, with no wheel, key or pointer.
+    await page.waitForTimeout(600);
+    await page.evaluate(
+      "(() => { const log = document.querySelector('.chat-log'); log.scrollTop = log.scrollHeight - log.clientHeight - 30; })()"
+    );
+    await frames();
+    expect(await atEnd()).toBe(true);
+    await page.evaluate('so.reshape()');
+    await frames();
+    expect(await atEnd()).toBe(true);
+  });
 
   it('jumps to latest smoothly, with the button gone all the way down, and lands at the end it finds', async () => {
     await open('edits', 'no-preference');
