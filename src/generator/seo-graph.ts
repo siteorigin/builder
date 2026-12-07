@@ -255,7 +255,8 @@ function publisherNode(state: ProjectState, root: string, ids: GraphIds): GraphN
     ...opt(who.kind === 'Person' ? 'image' : 'logo', logo ? { '@type': 'ImageObject', url: logo } : undefined),
     ...opt('image', picture ? { '@type': 'ImageObject', url: picture } : undefined),
     ...opt('sameAs', one(who.sameAs)),
-    ...opt('address', who.address),
+    // A local business given the parts of its address says it as a PostalAddress of them; otherwise the line it shows.
+    ...opt('address', who.postalAddress ? { '@type': 'PostalAddress', ...(who.postalAddress as JsonObject) } : who.address),
     ...opt('telephone', who.telephone),
     ...opt('email', who.email),
     ...opt('areaServed', one(who.areaServed)),

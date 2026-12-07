@@ -242,10 +242,20 @@ const FULL = 'This project has as many notes as it can keep. Delete some before 
  * and a trailing slash or none aside), whatever the site has there, as its website gives it out: a page, a
  * collection's entry, or its index or one of the index's later pages or archives, which are all the index's (#2186).
  * An element is kept only on its page, or in the shared header or footer it shows, and never on a collection's page,
- * which has none of the project's own elements. Why not, when the place is none the project has.
+ * which has none of the project's own elements. A collection's entry named by the editor that shows it (#4035) is
+ * kept whatever its address, draft or none. Why not, when the place is none the project has.
  */
 export function notePlace(state: ProjectState, draft: NoteDraft): NotePlace | string {
   const target = draft.target ?? null;
+  const { collectionId, entryId } = draft;
+  if (entryId !== undefined) {
+    const collection =
+      collectionId !== undefined && Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+    if (!collection || collectionId === undefined || !Object.hasOwn(collection.entries, entryId))
+      return 'That entry is no longer in the site.';
+    if (target) return 'A note on a collection’s entry cannot be pinned to something on it.';
+    return { collectionId, entryId, target: null };
+  }
   if (draft.pageId === undefined) {
     const at = draft.previewPath !== undefined ? placeAtPath(state, draft.previewPath) : undefined;
     if (!at) return 'Notes can be left on the site’s pages, and this is not one of them.';

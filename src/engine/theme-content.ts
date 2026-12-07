@@ -20,6 +20,8 @@ import type {
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
+import { fillSiteName } from '@shared/site-name';
+import { withStartTree } from '@shared/start-styles';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import {
@@ -80,7 +82,7 @@ const pairedLabels = (key: string): string[] =>
 export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown, ctx: PlaceContext): unknown {
   const text = (s: string) => {
     let out = s;
-    if (ctx.siteName !== undefined) out = out.split('{siteName}').join(ctx.siteName);
+    if (ctx.siteName !== undefined) out = fillSiteName(out, ctx.siteName);
     if (ctx.pageTitle !== undefined) out = out.split('{pageTitle}').join(ctx.pageTitle);
     return out;
   };
@@ -320,7 +322,8 @@ export function addPageLayout(
     `Page layout ${layout.name}`
   );
   page.rootIds.push(...tree.rootIds);
-  Object.assign(page.nodes, tree.nodes);
+  // A page made from a layout starts as a starter's page does: its elements' styles are no changes yet (#4172).
+  Object.assign(page.nodes, withStartTree(tree).nodes);
   if (layout.showHeader === false) page.showHeader = false;
   if (layout.showFooter === false) page.showFooter = false;
 }

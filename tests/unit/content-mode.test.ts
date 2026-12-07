@@ -77,6 +77,7 @@ describe('Content mode’s check', () => {
     ['a post published', { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: false, seoTitle: 'Spring' }],
     ['a post removed', { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }],
     ['a picture’s description', { type: 'asset.update', assetId: 'a1', description: 'The studio at dusk' }],
+    ['checking AI’s alt text for a picture (#4263)', { type: 'asset.update', assetId: 'a1', altSuggestionUnchecked: false }],
     ['the project brief', { type: 'brief.update', notes: 'Client: Ana' }]
   ])('allows %s', (_, op) => expect(refused([op])).toBeNull());
 

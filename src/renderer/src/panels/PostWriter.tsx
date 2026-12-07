@@ -1228,7 +1228,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => setPlainPaste(() => pastePlainRef.current()), []);
   /**
    * Just made, and opened (#1394): straight into the text, or the first field of a record without any (the title is
-   * already written), where what was typed while it was made goes in, as typed. False when it had nowhere to go.
+   * already written), where what was typed while it was made goes in, as typed (a record with both opens at its first field). False when it had nowhere to go.
    */
   const start = (typed: string): boolean => {
     const el = root.current?.isContentEditable ? root.current : null;
@@ -1239,14 +1239,33 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const words = fields.find((f) =>
       f.matches('textarea, input:is(:not([type]), [type="text"], [type="url"], [type="email"], [type="tel"])')
     );
+    // An entry with fields of its own and text opens at the top of its form, its first field (a button such as an image's
+    // included) in view (#4226). Nothing typed: the focus goes there. Words typed while it was made go into its text, which
+    // keeps the focus so that typing on carries on there, and the form is brought into view above it.
+    const first = el
+      ? ([
+          ...(pageRef.current?.querySelectorAll<HTMLElement>(
+            '.post-record .entry-value :is(input, textarea, select, button:not(.info-tip)):not(:disabled)'
+          ) ?? [])
+        ].find((f) => !f.closest('.entry-ref-find')) ?? null)
+      : null;
+    const record = !!el && !!pageRef.current?.querySelector('.post-record .entry-value');
+    const top = () => void (record && pageRef.current?.closest<HTMLElement>('.post-scroll')?.scrollTo({ top: 0 }));
     const at = el ?? words ?? fields[0];
     if (!at) return !typed;
-    at.focus();
+    if (first && !typed) {
+      first.focus({ preventScroll: true });
+      top();
+      return true;
+    }
+    at.focus({ preventScroll: !!first });
     if (!typed) return true;
     // Focus that could not come here (the writer put away, a dialog over it) types nothing anywhere else.
     if (document.activeElement !== at || (at !== el && at !== words)) return false;
     // One line, in a field of one line.
-    return document.execCommand('insertText', false, at.matches('input') ? typed.replace(/\s*\n\s*/g, ' ') : typed);
+    const done = document.execCommand('insertText', false, at.matches('input') ? typed.replace(/\s*\n\s*/g, ' ') : typed);
+    top();
+    return done;
   };
   startRef.current = start;
   // Blocks and lists change in the DOM directly: the browser's own commands can nest a list in a paragraph.

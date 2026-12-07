@@ -1069,8 +1069,11 @@ export function LayersPanel() {
     el instanceof HTMLElement ? (el.closest<HTMLElement>('[role="treeitem"]') ?? el) : (el.returnTo ?? rowFor(fallback));
   /** A follow-on menu (Move within…, Move into…, Move to page…, Wrap in…) opens where the menu it came from did: beside
    *  the sidebar level with the row or the selection bar, or at the pointer. */
-  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => (): Anchor =>
-    el instanceof HTMLElement ? besideRow(el) : el;
+  const anchorFor = (el: HTMLElement | { x: number; y: number; returnTo?: HTMLElement }) => {
+    // A row an AI run or a change on disk took away while its menu was open keeps where the menu opened.
+    const first = el instanceof HTMLElement ? besideRow(el) : el;
+    return (): Anchor => (el instanceof HTMLElement && el.isConnected ? besideRow(el) : first);
+  };
 
   /** "Move … to the end of": every container and slot it can go into, each with its kind's icon. */
   const destinationMenu = (
@@ -2430,7 +2433,8 @@ function LayerRowBody({
         onMouseLeave={hover.leave}
         onContextMenu={(e) => {
           e.preventDefault();
-          onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, ref, true, startRename);
+          // Opens beside the sidebar like the row's ⋯, not at the pointer: a long menu keeps Delete in view.
+          onMenu(e.currentTarget, ref, true, startRename);
         }}
         onKeyDown={(e) => {
           // Keys reach the row from the row itself or from its chevron and options buttons (focus can land
@@ -2803,7 +2807,8 @@ function PartRowBody({
       }}
       onContextMenu={(e) => {
         e.preventDefault();
-        onMenu({ x: e.clientX, y: e.clientY, returnTo: e.currentTarget }, pref, false);
+        // Beside the sidebar like the row's ⋯, so a long menu keeps Delete in view.
+        onMenu(e.currentTarget, pref, false);
       }}
       onMouseEnter={() => hover.enter(pref)}
       onMouseLeave={hover.leave}

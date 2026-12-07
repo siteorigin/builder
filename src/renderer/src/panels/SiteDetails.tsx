@@ -24,6 +24,7 @@ import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
 import {
+  ADDRESS_PARTS,
   BUSINESS_TYPES,
   ENTITY_KIND_LABELS,
   ENTITY_KINDS,
@@ -41,6 +42,7 @@ import {
   isBusinessType,
   isEntityKind,
   isFoodBusiness,
+  type AddressPart,
   type Checked,
   type IdentityPatch
 } from '@shared/site-identity';
@@ -207,6 +209,22 @@ const textOf = (v: unknown) => (typeof v === 'string' ? v : '');
 const linesOf = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string').join('\n') : textOf(v));
 
 /**
+ * A local business's postal address in parts (#4107), each saved on its own: what search engines and maps read as its
+ * address, while the site goes on showing the Address line as the author wrote it.
+ */
+const ADDRESS_PART_FIELDS: Record<AddressPart, { label: string; id: string; hint?: string; info?: string }> = {
+  streetAddress: {
+    label: 'Street address',
+    id: 'site-identity-street',
+    info: 'Optional: the address in parts, which search engines and maps read as where the business is. Google’s business details in search results take an address given this way. The site still shows the Address above, as you wrote it.'
+  },
+  addressLocality: { label: 'City or locality', id: 'site-identity-locality' },
+  addressRegion: { label: 'Region', id: 'site-identity-region', info: 'The state, province or region, such as OR or Western Cape.' },
+  postalCode: { label: 'Postal code', id: 'site-identity-postal-code' },
+  addressCountry: { label: 'Country', id: 'site-identity-country', hint: 'Two-letter code, such as US or ZA' }
+};
+
+/**
  * Who publishes the site (shared/site-identity.ts), as its pages tell search engines and AI answer engines: its kind,
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
@@ -239,13 +257,14 @@ function IdentityFields({
         label="Published by"
         hint={
           kind === 'LocalBusiness' &&
-          (identity.areaServed ||
+          (ADDRESS_PARTS.some((part) => identity[part]) ||
+            identity.areaServed ||
             identity.openingHours ||
             identity.hoursNote ||
             identity.priceRange ||
             identity.geo ||
             identity.businessType)
-            ? 'Another kind clears service areas, hours, prices and map position'
+            ? 'Another kind clears address parts, service areas, hours, prices and map position'
             : undefined
         }
         info="Who search engines and AI answer engines are told the site belongs to."
@@ -333,6 +352,23 @@ function IdentityFields({
           onCommit={(v) => onPatch({ address: v.trim() || null })}
         />
       </Field>
+      {/* A local business's address in parts, beside the line the site shows (#4107). Keyed by the project's opening, so
+          a draft one project refused never shows in the next. */}
+      {kind === 'LocalBusiness' &&
+        ADDRESS_PARTS.map((part) => {
+          const { label, id, hint, info } = ADDRESS_PART_FIELDS[part];
+          return (
+            <Field key={key(part)} label={label} hint={hint} info={info}>
+              <DraftInput
+                id={id}
+                value={textOf(identity[part])}
+                limit={IDENTITY_LIMITS[part]}
+                quietCount
+                onCommit={(v) => onPatch({ [part]: v.trim() || null } as IdentityPatch)}
+              />
+            </Field>
+          );
+        })}
       <CheckedField
         key={key('telephone')}
         id="site-identity-telephone"

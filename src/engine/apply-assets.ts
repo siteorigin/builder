@@ -1,7 +1,8 @@
 /** Asset operations (`asset.*`). */
-import type { ProjectState, AltReview } from '@shared/types';
+import type { AssetRecord, ProjectState, AltReview } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
+import { altUnchecked, libraryAlt } from '@shared/asset-alt';
 import { projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
 import { isVideoMime, videoFormat } from '@shared/video-files';
@@ -56,15 +57,32 @@ export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
   if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length))
     fail(`"${op.asset.name}" has no copies to wait for.`);
   if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
+  // Only words a picture has can be AI's and unchecked (#4263).
+  if (op.asset.altSuggestionUnchecked && !uncheckable(op.asset.kind, op.asset.altSuggestion))
+    fail(`"${op.asset.name}" has no suggested alt text to check.`);
   state.assets.assets[op.asset.id] = clone(op.asset);
   return { assetId: op.asset.id };
 }
 
+/** Whether suggested alt text of `kind` can be marked as AI's and unchecked: a picture's words, never none. */
+const uncheckable = (kind: AssetRecord['kind'], words: string | undefined) => kind === 'image' && !!words?.trim();
+
 export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResult {
   const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
+  // AI's unchecked words are marked as they are written, never on words already there (#4263).
+  if (op.altSuggestionUnchecked === true && !uncheckable(a.kind, op.altSuggestion))
+    fail(`Unchecked suggested alt text for "${a.name}" needs its words.`);
   if (op.name !== undefined) a.name = op.name;
   if (op.description !== undefined) a.description = op.description;
-  if (op.altSuggestion !== undefined) a.altSuggestion = op.altSuggestion;
+  if (op.altSuggestion !== undefined) {
+    // Different words are the author's unless the update says AI wrote them; the same words resent check nothing.
+    if (op.altSuggestion.trim() !== libraryAlt(a)) delete a.altSuggestionUnchecked;
+    a.altSuggestion = op.altSuggestion;
+  }
+  // true marks AI's words; false is the author's check of the words as they are; a mark on no words means nothing.
+  if (op.altSuggestionUnchecked === true) a.altSuggestionUnchecked = true;
+  else if (Object.hasOwn(a, 'altSuggestionUnchecked') && (op.altSuggestionUnchecked === false || !altUnchecked(a)))
+    delete a.altSuggestionUnchecked;
   if (op.fontSource !== undefined) {
     if (a.kind !== 'font') fail(`"${a.name}" is not a font.`);
     a.fontSource = clone(op.fontSource);
@@ -299,6 +317,7 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
   // too), as a replacement lists them; a decorative use and a background describe nothing. The uses in collection
   // entries are listed too, but a picture field's default, in no one entry.
   delete a.altSuggestion;
+  delete a.altSuggestionUnchecked;
   const altReview: AltReview[] = [];
   for (const u of imageUses(state, op.assetId)) {
     const v = u.value;

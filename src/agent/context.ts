@@ -1552,6 +1552,8 @@ function structureNode(
   nested: (id: string) => ComponentDefinition | undefined
 ): Record<string, unknown> {
   const rec: Record<string, unknown> = { ...n };
+  // Kept for the editor's reset (#4172): the model reads the styles in effect.
+  delete rec.startStyles;
   // A container of thousands of elements would fill a read on its own: its first IDs say how it is built.
   if ('children' in n) rec.children = clipIds(n.children);
   if (n.kind === 'instance' && n.slots) rec.slots = Object.fromEntries(Object.entries(n.slots).map(([k, ids]) => [k, clipIds(ids)]));

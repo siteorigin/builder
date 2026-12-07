@@ -1,8 +1,9 @@
 /**
  * The site runtime's Table helper (#3444), as an exported site has it: rendered on the server, shown in Chromium,
  * hydrated by the page's script. Header scopes, the region's name and IDs unique across several tables, alignment and
- * right-to-left figures, the keyboard-scrolled region with its pinned row headings, link cells, and print; and a code
- * component of the site drawing its table property with it, as the exported route places it.
+ * right-to-left figures, the keyboard-scrolled region with its pinned row headings, the shade at each edge a wide table
+ * continues past, link cells, and print; and a code component of the site drawing its table property with it, as the
+ * exported route places it.
  */
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Page } from 'playwright';
+import sharp from 'sharp';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateProject, resolveTable, RUNTIME_DIR } from '@generator/index';
@@ -23,7 +25,7 @@ import type { ProjectState, ResolvedTableValue, TableValue } from '@shared/types
 // without the DOM's types.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const document: any;
-declare const getComputedStyle: (el: unknown) => any;
+declare const getComputedStyle: (el: unknown, pseudo?: string) => any;
 declare const NodeFilter: { SHOW_TEXT: number };
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -302,6 +304,75 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         r.getAttribute('aria-label')
       ])
     }));
+
+  /**
+   * The table's words, rules and links made see-through, so that only a cue at an edge changes what the region shows.
+   * Their colour stays, since a cue is drawn in it.
+   */
+  const SEE_THROUGH =
+    '.so-table__scroll * { -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; border-color: transparent !important; }';
+
+  /**
+   * How far the strip just inside each edge of a region, as the visitor sees it, is from the ground in its middle (in
+   * 0-255 of luminance, below zero darker): at the start, the strip beside the pinned row headings when it has them,
+   * and `heads` the strip just inside those headings' own edge. Read from a screenshot above the region's scrollbar,
+   * with SEE_THROUGH on the page.
+   */
+  async function edgeShade(page: Page, selector: string): Promise<{ start: number; end: number; heads: number | null }> {
+    const region = page.locator(selector);
+    const at = await region.evaluate((r: any) => {
+      const box = r.getBoundingClientRect();
+      const rtl = getComputedStyle(r).direction === 'rtl';
+      const head = r.classList.contains('so-table__scroll--pinned') ? r.querySelector('tbody th').getBoundingClientRect() : null;
+      const start = head ? (rtl ? head.left : head.right) - box.left : rtl ? r.clientWidth : 0;
+      return { rtl, pinned: !!head, start: Math.round(start), width: r.clientWidth, height: r.clientHeight };
+    });
+    const { data, info } = await sharp(await region.screenshot())
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const luminance = (from: number, to: number) => {
+      let sum = 0;
+      let n = 0;
+      for (let y = 0; y < Math.min(at.height, info.height); y++)
+        for (let x = Math.max(0, from); x < Math.min(to, at.width); x++) {
+          const i = (y * info.width + x) * info.channels;
+          sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+          n++;
+        }
+      return sum / n;
+    };
+    const strip = 6;
+    const middle = Math.round(at.width / 2);
+    const ground = luminance(middle - strip / 2, middle + strip / 2);
+    const start = at.rtl ? luminance(at.start - strip, at.start) : luminance(at.start, at.start + strip);
+    const end = at.rtl ? luminance(0, strip) : luminance(at.width - strip, at.width);
+    const heads = at.rtl ? luminance(at.start + 4, at.start + 4 + strip) : luminance(at.start - 4 - strip, at.start - 4);
+    return { start: Math.round(start - ground), end: Math.round(end - ground), heads: at.pinned ? Math.round(heads - ground) : null };
+  }
+
+  /**
+   * Whether each edge shows a cue: clearly shaded yet faint enough to read through, clearly not, or what it is when it is
+   * neither. Pinned row headings are never shaded themselves.
+   */
+  const cues = async (page: Page, selector: string) => {
+    const shade = await edgeShade(page, selector);
+    const seen = (n: number) => (Math.abs(n) >= 90 ? `opaque ${n}` : Math.abs(n) >= 12 ? true : Math.abs(n) <= 2 ? false : n);
+    const start = shade.heads !== null && Math.abs(shade.heads) > 2 ? `over the headings ${shade.heads}` : seen(shade.start);
+    return { start, end: seen(shade.end) };
+  };
+
+  /**
+   * Scrolls a region to a share of the way from its start to its end, whichever way the page reads, and `by` pixels on
+   * from there (back towards the start when negative).
+   */
+  const scrollTo = (page: Page, selector: string, share: number, by = 0) =>
+    page.locator(selector).evaluate(
+      (r: any, [share, by]: number[]) => {
+        const furthest = r.scrollWidth - r.clientWidth;
+        r.scrollLeft = (getComputedStyle(r).direction === 'rtl' ? -1 : 1) * (Math.round(furthest * share) + by);
+      },
+      [share, by]
+    );
 
   it('ships in the export unchanged, with no editor markers in it, in the route that places it or in what it renders', () => {
     const table = exported.get(`${RUNTIME_DIR}/Table.svelte`);
@@ -649,6 +720,120 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     });
   });
 
+  // A wide table on a phone is cut at the region's edge with nothing to say that more of it scrolls into view (#4126).
+  // Each edge it continues past is shaded, and the shade goes from the edge it reaches: drawn by the stylesheet alone,
+  // on the server's page before its script runs as after (a page served as plain HTML has none), and beside the pinned
+  // row headings rather than over them.
+  it.each(['ltr', 'rtl'] as const)(
+    'shades each edge a wide table continues past, and no other (%s)',
+    async (dir) => {
+      for (const hydrated of [false, true]) {
+        await serve({ name: 'parts', dir, width: 360 }, async (page, problems) => {
+          await page.addStyleTag({ content: SEE_THROUGH });
+          if (hydrated) await hydrate(page, 'parts');
+          for (const selector of ['.standard', '.pinned-plain']) {
+            expect(await page.locator(selector).evaluate((r: any) => r.scrollWidth > r.clientWidth + 50)).toBe(true);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
+            // A few pixels from either end, the words cut there are already marked as more.
+            await scrollTo(page, selector, 0, 6);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: true });
+            await scrollTo(page, selector, 0.5);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: true });
+            await scrollTo(page, selector, 1, -6);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: true });
+            await scrollTo(page, selector, 1);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: true, end: false });
+            await scrollTo(page, selector, 0);
+            await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: true });
+          }
+          expect(problems).toEqual([]);
+        });
+      }
+    },
+    60_000
+  );
+
+  it('leaves a table that fits its region unshaded, at a phone’s width and wider', async () => {
+    await serve({ width: 360 }, async (page) => {
+      await page.addStyleTag({ content: SEE_THROUGH });
+      // The prices fit a phone; the opening hours beside them do not.
+      for (const selector of ['.prices', '[role="region"] >> nth=3']) {
+        expect(await page.locator(selector).evaluate((r: any) => r.scrollWidth <= r.clientWidth)).toBe(true);
+        await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: false });
+      }
+      await expect.poll(() => cues(page, '[role="region"] >> nth=0')).toEqual({ start: false, end: true });
+    });
+    // A few pixels too wide is shaded as clearly as far too wide.
+    await serve({ width: 250 }, async (page) => {
+      await page.addStyleTag({ content: SEE_THROUGH });
+      const over = await page.locator('.prices').evaluate((r: any) => r.scrollWidth - r.clientWidth);
+      expect(over).toBeGreaterThan(0);
+      expect(over).toBeLessThan(24);
+      await expect.poll(() => cues(page, '.prices')).toEqual({ start: false, end: true });
+      await scrollTo(page, '.prices', 1);
+      await expect.poll(() => cues(page, '.prices')).toEqual({ start: true, end: false });
+    });
+    await serve({ width: 1000 }, async (page) => {
+      await page.addStyleTag({ content: SEE_THROUGH });
+      for (const n of [0, 1, 2, 3]) {
+        const selector = `[role="region"] >> nth=${n}`;
+        expect(await page.locator(selector).evaluate((r: any) => r.scrollWidth <= r.clientWidth)).toBe(true);
+        await expect.poll(() => cues(page, selector)).toEqual({ start: false, end: false });
+      }
+    });
+  });
+
+  // On a section of another tone, or cells a site has filled, the shade still shows: in the text's own colour, over
+  // the cells, and never in the way of a tap on the cell beneath it, at the end or beside the pinned headings.
+  it('shades in the text’s colour over the cells’ own fill, and lets a tap through to the cell beneath', async () => {
+    await serve({ name: 'parts', width: 360 }, async (page) => {
+      await page.addStyleTag({
+        content: `${SEE_THROUGH} body { background: rgb(24, 24, 24); } .standard, .pinned-plain { color: rgb(255, 255, 255); --so-table-pin-fill: rgb(24, 24, 24); } .standard .t-cell, .standard .t-col { background: rgb(24, 24, 24); }`
+      });
+      await expect.poll(() => edgeShade(page, '.standard').then((s) => s.end > 12 && Math.abs(s.start) <= 2)).toBe(true);
+      await scrollTo(page, '.pinned-plain', 0.5);
+      await expect.poll(() => edgeShade(page, '.pinned-plain').then((s) => s.start > 12 && s.heads === 0)).toBe(true);
+      // What a tap a few pixels inside the end, or just beside the pinned headings, lands on.
+      const hits = await page.evaluate(() => {
+        const at = (selector: string, edge: (box: any, head: any) => number) => {
+          const r = document.querySelector(selector);
+          const row = r.querySelector('tbody tr');
+          const box = r.getBoundingClientRect();
+          const middle = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            edge(box, row.querySelector('th')?.getBoundingClientRect()),
+            middle.top + middle.height / 2
+          );
+          return hit?.closest('td, th')?.tagName ?? hit?.tagName;
+        };
+        return [at('.standard', (box) => box.right - 3), at('.pinned-plain', (_box, head) => head.right + 3)];
+      });
+      expect(hits).toEqual(['TD', 'TD']);
+    });
+  });
+
+  // The system's colours draw no gradient, so in forced colours the edge is ruled instead, as it would be shaded.
+  it('rules each edge a wide table continues past in forced colours', async () => {
+    await serve({ name: 'parts', width: 360 }, async (page) => {
+      await page.emulateMedia({ forcedColors: 'active' });
+      const read = (selector: string, part: string) =>
+        page.locator(selector).evaluate((r: any, part: string) => {
+          const [el, pseudo] = part === 'cell' ? [r.querySelector('tbody th'), '::after'] : [r, part];
+          const s = getComputedStyle(el, pseudo);
+          return {
+            image: s.backgroundImage,
+            rule: [s.borderLeftWidth, s.borderLeftStyle, s.borderRightWidth, s.borderRightStyle].join(' '),
+            shown: Number(s.opacity) > 0.9
+          };
+        }, part);
+      await expect.poll(() => read('.standard', '::after')).toEqual({ image: 'none', rule: '0px none 2px solid', shown: true });
+      await scrollTo(page, '.standard', 0.5);
+      await expect.poll(() => read('.standard', '::before')).toEqual({ image: 'none', rule: '2px solid 0px none', shown: true });
+      await scrollTo(page, '.pinned-plain', 0.5);
+      await expect.poll(() => read('.pinned-plain', 'cell')).toEqual({ image: 'none', rule: '2px solid 0px none', shown: true });
+    });
+  });
+
   it('prints every column on the sheet, each row whole, the column names in the table head and nothing pinned', async () => {
     await serve({ width: 360 }, async (page) => {
       await page.emulateMedia({ media: 'print' });
@@ -663,7 +848,12 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
           head: getComputedStyle(r.querySelector('thead')!).display,
           row: getComputedStyle(r.querySelector('tbody tr')!).breakInside,
           pinned: getComputedStyle(first).position,
-          minWidth: getComputedStyle(cell).minWidth
+          minWidth: getComputedStyle(cell).minWidth,
+          cues: [
+            getComputedStyle(r, '::before').content,
+            getComputedStyle(r, '::after').content,
+            getComputedStyle(first, '::after').content
+          ]
         };
       });
       expect(printed).toEqual({
@@ -672,8 +862,15 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         head: 'table-header-group',
         row: 'avoid',
         pinned: 'static',
-        minWidth: '0px'
+        minWidth: '0px',
+        cues: ['none', 'none', 'none']
       });
+      // Nor on a table without pinned headings.
+      expect(
+        await page
+          .locator('.prices')
+          .evaluate((r: any) => [getComputedStyle(r, '::before').content, getComputedStyle(r, '::after').content])
+      ).toEqual(['none', 'none']);
       // On screen, the same table scrolls.
       await page.emulateMedia({ media: 'screen' });
       expect(await region.evaluate((r: any) => getComputedStyle(r).overflowX)).toBe('auto');

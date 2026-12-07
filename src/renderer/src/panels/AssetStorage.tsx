@@ -3,7 +3,7 @@ import { Ban, CircleMinus, HardDrive, Info, ShieldCheck, Trash2, TriangleAlert, 
 import type { ReclaimPlan, StorageInfo } from '@shared/api';
 import { api, getState, toast, useStore } from '../store';
 import { DisclosureMark, Modal, Spinner } from '../components/ui';
-import { describeTrim, formatBytes, plural, type TrimmedSide } from '../lib/storage';
+import { describeTrim, formatBytes, freeingNote, plural, storageBreakdown, type TrimmedSide } from '../lib/storage';
 import '../components/ConfirmDialog.css';
 
 /**
@@ -63,9 +63,10 @@ const focusStorageFooter = () =>
 
 /**
  * The footer of the Assets panel, under every tab: its heading is the total, and a disclosure for the breakdown: what
- * the files in Assets take (each image with its smaller copies), what removed files kept for Undo take, and saved
- * versions. Every figure says what it is in its own words. It starts folded to the one line, so the files above keep
- * the room; Free stays in that line whenever there is space to free.
+ * the files in Assets take (each image with its smaller copies), what removed files kept for Undo take, the Undo
+ * history, and saved versions (storageBreakdown), with what Free takes from those rows (freeingNote), so the amount on
+ * Free adds up from the breakdown. Every figure says what it is in its own words. It starts folded to the one line, so
+ * the files above keep the room; Free stays in that line whenever there is space to free.
  */
 export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: () => void }) {
   const [shown, setShown] = useState(breakdownOpen);
@@ -74,7 +75,7 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
     setShown(open);
   };
   if (!info.media.files && !info.kept.files && !info.versions.count && !info.versions.historyBytes) return null;
-  const total = info.media.bytes + info.kept.bytes + info.versions.bytes;
+  const { rows, total } = storageBreakdown(info);
   return (
     <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
       <div className="asset-storage-head">
@@ -98,30 +99,16 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
       </div>
       <div id="asset-storage-details" className="asset-storage-details" hidden={!shown}>
         <dl>
-          <div>
-            <dt>In Assets</dt>
-            <dd>
-              {files(info.media.files)} · {formatBytes(info.media.bytes)}
-            </dd>
-          </div>
-          {info.kept.files > 0 && (
-            <div>
-              <dt>Kept for Undo</dt>
+          {rows.map((r) => (
+            <div key={r.label}>
+              <dt>{r.label}</dt>
               <dd>
-                {files(info.kept.files)} · {formatBytes(info.kept.bytes)}
+                {r.count} · {formatBytes(r.bytes)}
               </dd>
             </div>
-          )}
-          {(info.versions.count > 0 || !!info.versions.historyBytes) && (
-            <div>
-              <dt>Versions</dt>
-              <dd>
-                {info.versions.count > 0 ? plural(info.versions.count, 'version', 'versions') : 'Version history'} ·{' '}
-                {formatBytes(info.versions.bytes)}
-              </dd>
-            </div>
-          )}
+          ))}
         </dl>
+        {info.reclaim && <p className="asset-storage-note">{freeingNote(info.reclaim)}</p>}
         {info.media.files > 0 && <p className="asset-storage-note">File counts include smaller copies.</p>}
       </div>
     </section>
@@ -248,7 +235,7 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
       toast([`Freed ${formatBytes(r.freed ?? 0)}.`, r.message ?? ''].filter(Boolean).join(' '), 'info');
       refresh();
       // When freeing empties the footer too (nothing else in Assets or saved), focus goes straight to Add.
-      close(true, !shown.media.files && !shown.versions.count && plan.files.files === shown.kept.files);
+      close(true, !shown.media.files && !shown.versions.count && !shown.versions.historyBytes && plan.files.files === shown.kept.files);
     } else {
       setError(
         r

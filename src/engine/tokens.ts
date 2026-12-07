@@ -24,6 +24,11 @@ export interface TokenRefSite {
   scheme?: 'light' | 'dark';
   /** Point the reference somewhere else, or replace it with a literal value. */
   replace: (next: unknown) => void;
+  /**
+   * A style an element started with (#4172), kept for its reset: moved or replaced with its styles, so a reset never
+   * brings back a style the site no longer has, but no use of its own.
+   */
+  start?: true;
 }
 
 const refOf = (v: unknown): string | null =>
@@ -50,12 +55,20 @@ function atStrengthOf(link: unknown, next: unknown): unknown {
  * fixed data, so they are not visited.
  */
 export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site: TokenRefSite) => void) {
-  const styles = (rs: ResponsiveStyles | undefined, label: string) => {
+  const styles = (rs: ResponsiveStyles | undefined, label: string, start?: true) => {
     for (const scope of Object.values(rs ?? {})) {
       if (!scope) continue;
       for (const [k, v] of Object.entries(scope)) {
         const ref = refOf(v);
-        if (ref) fn(ref, { label, kind: 'style', property: k, replace: (next) => (scope[k] = atStrengthOf(v, next) as never) });
+        if (ref)
+          fn(ref, {
+            label,
+            kind: 'style',
+            property: k,
+            // Nothing in its place takes the rule away (a starting style whose site style is gone, with no value).
+            replace: (next) => (next === undefined ? delete scope[k] : (scope[k] = atStrengthOf(v, next) as never)),
+            ...(start ? { start } : {})
+          });
       }
     }
   };
@@ -67,6 +80,7 @@ export function forEachTokenRef(state: ProjectState, fn: (tokenId: string, site:
     }
     for (const n of Object.values(t.tree.nodes)) {
       styles(n.styles, t.label);
+      styles(n.startStyles, t.label, true);
       if (n.kind === 'instance') for (const o of [...Object.values(n.overrides ?? {}), ...itemStyleRecords(n)]) styles(o, t.label);
     }
   }
@@ -171,7 +185,9 @@ export function tokenPropUsageCounts(state: ProjectState): Record<string, number
 /** How many times project data refers to each token. */
 export function tokenUsageCounts(state: ProjectState): Record<string, number> {
   const out: Record<string, number> = {};
-  forEachTokenRef(state, (id) => (out[id] = (out[id] ?? 0) + 1));
+  forEachTokenRef(state, (id, site) => {
+    if (!site.start) out[id] = (out[id] ?? 0) + 1;
+  });
   return out;
 }
 
@@ -379,7 +395,7 @@ export function darkBlocksKeep(state: ProjectState, t: TokenDef): boolean {
   }
   let direct = false;
   forEachTokenRef(state, (id, site) => {
-    if (id === t.id && site.kind === 'style') direct = true;
+    if (id === t.id && site.kind === 'style' && !site.start) direct = true;
   });
   return direct;
 }

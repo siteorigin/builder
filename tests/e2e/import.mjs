@@ -234,7 +234,7 @@ if ((await breakdown.getAttribute('aria-expanded')) === 'false') await breakdown
 await storage.getByText(`${FILES} files · ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
 await win.getByRole('radio', { name: /^Unused/ }).click();
 await win.getByRole('button', { name: `Remove all ${PHOTOS}` }).click();
-await storage.getByText('Kept for Undo').waitFor({ timeout: 15000 });
+await storage.getByText('Kept for Undo', { exact: true }).waitFor({ timeout: 15000 });
 await storage.getByText(`${FILES} files · ${mb(importedBytes)}`).waitFor({ timeout: 15000 });
 await storage.getByText('0 files · 0 bytes').waitFor();
 assert.deepEqual(onDisk().sort(), imported.sort(), 'removing keeps every file for Undo');
@@ -247,7 +247,7 @@ assert.equal(
   'undo brings every image back'
 );
 assert.equal((await win.evaluate(() => window.builder.project.redo())).ok, true, 'redo the removal');
-await storage.getByText('Kept for Undo').waitFor({ timeout: 15000 });
+await storage.getByText('Kept for Undo', { exact: true }).waitFor({ timeout: 15000 });
 
 step('Free up space shows what it deletes and which steps go, then frees it');
 // The footer's button names what freeing would free, and opens the review.
@@ -277,7 +277,7 @@ assert.deepEqual(onDisk(), [], 'the removed files are deleted');
 await eventually(async () =>
   assert.equal(await storage.getByRole('button', { name: /^Free / }).count(), 0, 'there is no longer anything to reclaim')
 );
-assert.equal(await storage.getByText('Kept for Undo').count(), 0, 'the removed pictures are no longer kept for Undo');
+assert.equal(await storage.getByText('Kept for Undo', { exact: true }).count(), 0, 'the removed pictures are no longer kept for Undo');
 const after = await win.evaluate(() => window.builder.project.snapshot());
 assert.equal(after.history.canUndo, false, 'the steps that could bring them back are gone');
 assert.deepEqual(after.state.assets.assets, {}, 'the library stays empty');

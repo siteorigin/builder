@@ -10,7 +10,8 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { validateState } from '@pipeline/validate';
+import { uncheckedAltMessage, validateState } from '@pipeline/validate';
+import { ASSET_ALT_UNCHECKED } from '@shared/asset-alt';
 import { keptSampleKey } from '@pipeline/sample-content';
 import { sampleDiagnostics, sampleGroups } from '../../src/renderer/src/lib/sample-review';
 
@@ -180,6 +181,24 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
     await large.getByRole('button', { name: 'Open in Assets' }).click();
     expect(await page.evaluate('window.__shown')).toEqual(['a_tour']);
+    expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
+  });
+
+  it('notes an image whose AI-written alt text is unchecked, with its name first, and opens it in Assets (#4263)', async () => {
+    await open();
+    await page.evaluate(
+      `window.__project.assets.assets.a_door = { id: 'a_door', name: 'Door', kind: 'image', mime: 'image/jpeg', bytes: 10, altSuggestion: 'A red door', altSuggestionUnchecked: true }`
+    );
+    const message = uncheckedAltMessage({ name: 'Door' });
+    await page.evaluate(
+      `window.__send(${json([{ severity: 'info', code: ASSET_ALT_UNCHECKED, message, owner: { kind: 'asset', id: 'a_door' } }])})`
+    );
+    const note = page.locator('[data-group="notes"] .health-row').filter({ hasText: message.slice('Door '.length) });
+    await expect.poll(() => note.locator('strong').allTextContents()).toEqual(['Door']);
+    expect(await note.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
+    await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
+    await note.getByRole('button', { name: 'Open in Assets' }).click();
+    expect(await page.evaluate('window.__shown')).toEqual(['a_door']);
     expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
   });
 

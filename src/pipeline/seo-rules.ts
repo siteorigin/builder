@@ -1169,7 +1169,10 @@ const localBusinessDetails: SeoAuditRule = {
   check({ state }) {
     const who = sitePublisher(state.site, isLibraryImage(state));
     if (!who.chosen || who.kind !== 'LocalBusiness') return [];
-    const address = !!seoText(who.address) || who.areaServed.length > 0;
+    // The parts of a postal address place it when they say more than its region or country (#4107).
+    const parts = who.postalAddress;
+    const placed = !!(parts?.streetAddress || parts?.addressLocality || parts?.postalCode);
+    const address = !!seoText(who.address) || placed || who.areaServed.length > 0;
     const contact = !!seoText(who.telephone) || who.openingHours.length > 0;
     if (address && contact) return [];
     const missing =

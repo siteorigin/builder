@@ -81,6 +81,8 @@ export interface PackageImage {
   data: string;
   description?: string;
   altSuggestion?: string;
+  /** Its suggested alt text was written by AI and no one has checked it yet (AssetRecord.altSuggestionUnchecked). */
+  altSuggestionUnchecked?: true;
 }
 
 /**
@@ -223,7 +225,8 @@ const packageSchema = z.object({
           .max(Math.ceil(MAX_PACKAGE_IMAGE_BYTES / 3) * 4)
           .regex(/^[A-Za-z0-9+/]*={0,2}$/),
         description: z.string().max(2000).optional(),
-        altSuggestion: z.string().max(2000).optional()
+        altSuggestion: z.string().max(2000).optional(),
+        altSuggestionUnchecked: z.literal(true).optional()
       })
     )
     .max(MAX_PACKAGE_IMAGES),

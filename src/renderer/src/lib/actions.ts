@@ -26,6 +26,7 @@ import {
   getState,
   inspectorFocusRequest,
   leaveSeoView,
+  noteDeletion,
   ownSince,
   saveLocal,
   typedLanded,
@@ -293,6 +294,9 @@ export async function deleteSelection() {
     settle({ ok: false, message });
     toast(message, 'error');
   };
+  // An Undo of it selects it again (#4199): noted as it is sent, since it can show, and be undone, before its reply.
+  const noted = noteDeletion(opening, { owner: t.owner, ids: [t.nodeId], selection: t, layerSet: null });
+  let entry: { entryId?: string; revision: number } | undefined;
   try {
     for (let tries = 0; ; tries++) {
       const st = snap.state;
@@ -319,11 +323,15 @@ export async function deleteSelection() {
         continue;
       }
       if (!landed(r)) return;
+      entry = r;
       // What went with it goes, also picked again meanwhile; what the author selected elsewhere (another page) stays.
-      letGo(st);
+      // Not once a later change is shown, which kept the selection valid already: an Undo shown before this reply has
+      // brought it back, selected.
+      if ((getState().snapshot?.revision ?? 0) <= r.revision) letGo(st);
       return toast(said, 'info', undoAction(r));
     }
   } finally {
+    noted(entry);
     settle();
     deleting.delete(key);
   }
@@ -575,7 +583,18 @@ export async function deleteLayers(plan = planLayers()) {
   const tree = treeFor(plan.snap.state, plan.group.owner);
   // What they held went too, said so the notice never reads as the layers alone.
   const held = !!tree && plan.group.ids.some((id) => heldItems(tree, id).length);
-  const r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
+  // An Undo of them selects them together again, the same one leading (#4199): noted as it is sent, as deleteSelection.
+  const noted = noteDeletion(plan.snap.workspaceKey, {
+    owner: plan.group.owner,
+    ids: plan.group.ids,
+    ...resultSelection(plan, plan.group.ids)
+  });
+  let r: Awaited<ReturnType<typeof commitOps>> = null;
+  try {
+    r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
+  } finally {
+    noted(r?.ok ? r : undefined);
+  }
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   if (stillOn(plan)) setState({ selection: null });
   toast(`Deleted ${name}${held ? ' and their contents' : ''}`, 'info', undoAction(r));

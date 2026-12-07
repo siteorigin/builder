@@ -20,18 +20,18 @@ export interface FontNotice {
   /** A family of the font library (resources/font-library), shipped with the app rather than a theme pack. */
   library?: true;
 }
+type BundleOutputs = Record<
+  string,
+  { type: 'chunk' | 'asset'; moduleIds?: string[]; modules?: Record<string, unknown>; originalFileNames?: string[] }
+>;
 export interface BundledPackagesPlugin {
   name: string;
   apply: 'build';
   configResolved(config: { root?: string }): void;
   buildStart(): void;
-  generateBundle(
-    options: unknown,
-    bundle: Record<
-      string,
-      { type: 'chunk' | 'asset'; moduleIds?: string[]; modules?: Record<string, unknown>; originalFileNames?: string[] }
-    >
-  ): void;
+  generateBundle(options: unknown, bundle: BundleOutputs): void;
+  /** A plugin for a worker the build bundles of its own, recording that worker's packages with the build's. */
+  worker(): { name: string; apply: 'build'; generateBundle(options: unknown, bundle: BundleOutputs): void };
   writeBundle(): void;
 }
 export declare const LICENCE_FILE: RegExp;

@@ -28,6 +28,7 @@ import {
   namedIn
 } from './editor-nav';
 import type { ApplyResult, EditOperation, ToolError } from '@shared/ops';
+import { withoutStartStyles } from '@shared/start-styles';
 import {
   CODE_PROPERTIES_HELP,
   EditOperationSchema,
@@ -45,6 +46,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, findTheme, listThemes, searchCatalogue, type CatalogueEntry, type ThemePack } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { altUnchecked } from '@shared/asset-alt';
 import { sourceHash, assetUsages } from '@pipeline/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
@@ -1377,7 +1379,7 @@ function offeredOperations(
       t === 'page.create'
         ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
-          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, samplePrices: true })
+          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, startStyles: true, samplePrices: true })
           : t === 'instance.setProp'
             ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
             : t === 'node.duplicate'
@@ -1388,28 +1390,31 @@ function offeredOperations(
                   ? OPERATION_SCHEMAS[t].extend({ properties: OPERATION_SCHEMAS[t].shape.properties.describe(CODE_PROPERTIES_HELP) })
                   : t === 'asset.replace'
                     ? OPERATION_SCHEMAS[t].omit({ keepAlt: true, uses: true })
-                    : t === 'instance.swapComponent'
-                      ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
-                        OPERATION_SCHEMAS[t].omit({ allowDrops: true })
-                      : t === 'site.update'
-                        ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
-                          // The site's password is the author's alone, set in Site visibility (#2618).
-                          OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
-                        : t === 'page.update'
-                          ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
-                            // Marking a translation up to date is the author's word that it was checked (#2127).
-                            // Only a posts import knows a page was live at its address on another website.
-                            OPERATION_SCHEMAS[t].omit({
-                              translationUpToDate: true,
-                              liveAddress: true,
-                              ...(only ? { route: true, linkTranslationTo: true } : {})
-                            })
-                          : t === 'node.setBinding'
-                            ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
-                            : t === 'component.setPropDefault'
-                              ? // A table default's grid steps are the editor's; the model sends the new default whole.
-                                OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
-                              : OPERATION_SCHEMAS[t]
+                    : t === 'asset.update'
+                      ? // Whether AI's alt text is checked is the author's word, from Assets (#4263).
+                        OPERATION_SCHEMAS[t].omit({ altSuggestionUnchecked: true })
+                      : t === 'instance.swapComponent'
+                        ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
+                          OPERATION_SCHEMAS[t].omit({ allowDrops: true })
+                        : t === 'site.update'
+                          ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
+                            // The site's password is the author's alone, set in Site visibility (#2618).
+                            OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true, password: true })
+                          : t === 'page.update'
+                            ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
+                              // Marking a translation up to date is the author's word that it was checked (#2127).
+                              // Only a posts import knows a page was live at its address on another website.
+                              OPERATION_SCHEMAS[t].omit({
+                                translationUpToDate: true,
+                                liveAddress: true,
+                                ...(only ? { route: true, linkTranslationTo: true } : {})
+                              })
+                            : t === 'node.setBinding'
+                              ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
+                              : t === 'component.setPropDefault'
+                                ? // A table default's grid steps are the editor's; the model sends the new default whole.
+                                  OPERATION_SCHEMAS[t].omit({ tableEdit: true }).extend({ value: PROP_DEFAULT_VALUE })
+                                : OPERATION_SCHEMAS[t]
     )
     // The layout tool names its layout once, for every operation it sends.
     .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));
@@ -3196,7 +3201,9 @@ export function assetSummary(a: AssetRecord) {
     height: a.height,
     ...icon,
     description: a.description,
-    altSuggestion: a.altSuggestion
+    altSuggestion: a.altSuggestion,
+    // Words AI wrote that the author has not checked yet (#4263): the author's to confirm in Assets.
+    ...(altUnchecked(a) ? { altSuggestionUnchecked: true as const } : {})
   };
 }
 
@@ -3219,7 +3226,10 @@ export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name
  */
 export const ownImageAnswer = (a: AssetRecord) => {
   const size = a.width && a.height ? ` It is ${a.width}×${a.height} pixels.` : '';
-  const alt = typeof a.altSuggestion === 'string' && a.altSuggestion.trim() ? ` Suggested alt text: "${a.altSuggestion.trim()}".` : '';
+  const alt =
+    typeof a.altSuggestion === 'string' && a.altSuggestion.trim()
+      ? ` Suggested alt text${altUnchecked(a) ? ', written by AI and not checked yet' : ''}: "${a.altSuggestion.trim()}".`
+      : '';
   return `${imageAnswer(imageRef(a))} It is my own, not one you offered.${size}${alt}`;
 };
 
@@ -4393,7 +4403,9 @@ async function runTool(
           owner: a.owner,
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node:
-            n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
+            n.kind === 'instance'
+              ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) }
+              : { ...withoutStartStyles(n) },
           // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
           ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length
             ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) }
@@ -4621,6 +4633,9 @@ async function runTool(
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
         return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+      // Styles set with node.setStyle are the model's own changes, never part of how an element starts (#4172).
+      if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+        return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
       // Sample prices are named through upsert_page_with_sections alone (#3961).
       if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
         return toolError(
@@ -4686,6 +4701,16 @@ async function runTool(
           'INVALID_ARGUMENT',
           'page.update does not take translationUpToDate: only the author marks a translation up to date, from its Translation review once they have checked it. Bring the page in line with its other versions instead, or tell the user which ones changed.'
         );
+      // Only the author, having read AI's suggested alt text for a picture, marks it checked (#4263).
+      if (ops.some((o) => o.type === 'asset.update' && o.altSuggestionUnchecked !== undefined))
+        return toolError(
+          'INVALID_ARGUMENT',
+          'asset.update does not take altSuggestionUnchecked: only the author checks AI-written alt text, in Assets. Write new alt text if asked, or tell the user which images still need theirs checked.'
+        );
+      // Nor does the assistant's own rewrite of words still to check: they stay AI's, and marked, until the author checks.
+      for (const o of ops)
+        if (o.type === 'asset.update' && o.altSuggestion?.trim() && altUnchecked(state.assets.assets[o.assetId]))
+          o.altSuggestionUnchecked = true;
       // A swap keeps every piece of content or is refused, naming what has no place: content goes only by an edit that says so.
       if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))
         return toolError(
@@ -5676,6 +5701,8 @@ async function runEditLayout(
   // As apply_operations holds them: the app allocates node IDs, a copy goes right after its original, and a swap keeps every piece of content.
   if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
     return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+  if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+    return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
   if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
     return toolError('INVALID_ARGUMENT', 'Operations do not take samplePrices.');
   if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined))

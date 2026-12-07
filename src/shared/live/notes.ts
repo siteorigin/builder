@@ -134,9 +134,10 @@ export function fitNotePlace(label: string): string {
 }
 
 /**
- * A note being left: its text (normalized by whoever keeps it), and where, as exactly one of a page or an address. A
- * guest in the browser knows only the address its preview shows (`previewPath`), which the host finds the page for; an
- * editor names the page and, when one is selected, the element. Who left it, and when, the keeper decides.
+ * A note being left: its text (normalized by whoever keeps it), and where, as exactly one of a page, an address or a
+ * collection's entry. A guest in the browser knows only the address its preview shows (`previewPath`), which the host
+ * finds the page for; an editor names the page and, when one is selected, the element, or the entry the Posts workspace
+ * shows (#4035), which is never pinned to an element. Who left it, and when, the keeper decides.
  */
 export const NOTE_DRAFT_SCHEMA = z
   .object({
@@ -144,12 +145,20 @@ export const NOTE_DRAFT_SCHEMA = z
     text: z.string().max(NOTE_TEXT_MAX * 4),
     pageId: pageId.optional(),
     previewPath: PREVIEW_PATH_SCHEMA.optional(),
+    collectionId: pageId.optional(),
+    entryId: pageId.optional(),
     target: ELEMENT_REF_SCHEMA.nullable().optional(),
     /** The width of the view it is written in (#2188). */
     viewportWidth: viewportWidth.optional()
   })
   .strict()
-  .refine((d) => (d.pageId === undefined) !== (d.previewPath === undefined), { message: 'Name the page the note is on, or its address.' });
+  .refine(
+    (d) =>
+      [d.pageId, d.previewPath, d.entryId].filter((v) => v !== undefined).length === 1 &&
+      (d.collectionId === undefined) === (d.entryId === undefined) &&
+      (d.entryId === undefined || !d.target),
+    { message: 'Name the page the note is on, its address, or its collection’s entry, and an element only on a page.' }
+  );
 export type NoteDraft = z.infer<typeof NOTE_DRAFT_SCHEMA>;
 
 /**
