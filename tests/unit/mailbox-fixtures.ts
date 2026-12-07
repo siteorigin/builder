@@ -9,7 +9,8 @@ import {
 } from '../../src/shared/editorial/envelope';
 import type { ClaimChallenge } from '../../src/shared/editorial/mailbox';
 import type { SigningKeyPair } from '../../src/shared/editorial/signatures';
-import type { InvitationPayload, SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import type { InvitationPayload } from '../../src/shared/editorial/briefs';
+import type { SignedDeviceClaim, SubmissionEnvelope } from '../../src/shared/editorial/wire';
 import { entryBody, type World } from './editorial-fixtures';
 
 /**

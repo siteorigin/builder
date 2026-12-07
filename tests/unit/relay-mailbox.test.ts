@@ -1,0 +1,475 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openInvitation, signDeviceChallenge, verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
+import { newId, toBase64Url } from '../../src/shared/editorial/bytes';
+import { openDecision, openSubmission, sealSubmission } from '../../src/shared/editorial/envelope';
+import {
+  mailboxOrigin,
+  mailboxPath,
+  requestDigest,
+  signMailboxCreate,
+  signOwnerChallenge,
+  type MailboxOperation
+} from '../../src/shared/editorial/mailbox';
+import { signingKeyId } from '../../src/shared/editorial/signatures';
+import type { SubmissionEnvelope } from '../../src/shared/editorial/wire';
+import { documentPageBrief, entryBody, entryBrief, makeWorld, pageCopyBrief, picture, type World } from './editorial-fixtures';
+import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, writerSubmission } from './mailbox-fixtures';
+import {
+  admittedGuest,
+  configWithoutMailboxes,
+  ORIGIN,
+  openRoom,
+  previewStatus,
+  startRelay,
+  type OpenedRoom,
+  type Relay
+} from './relay-harness';
+
+/**
+ * The contributor mailbox on the relay, in Cloudflare's local simulator: the `w.` origin's routing and isolation, and
+ * a mailbox's whole round trip over HTTP with the protocol's own cryptography, from the owner registering a link to a
+ * writer reading the owner's reply. The mailbox's state machine is tested on its own in relay-mailbox-store.test.ts.
+ */
+
+const MAILBOX = mailboxOrigin(ORIGIN);
+
+interface Answer {
+  status: number;
+  body: any;
+  headers: Headers;
+}
+
+async function call(
+  relay: Relay,
+  path: string,
+  init: { method?: string; body?: unknown; raw?: string; headers?: Record<string, string>; origin?: string } = {}
+): Promise<Answer> {
+  const response = await relay.fetch(`${init.origin ?? MAILBOX}${path}`, {
+    method: init.method ?? 'POST',
+    headers: { 'content-type': 'application/json', ...init.headers },
+    body: init.raw ?? (init.body === undefined ? undefined : JSON.stringify(init.body))
+  });
+  const text = await response.text();
+  let body: unknown = text;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    // A plain-text refusal.
+  }
+  return { status: response.status, body, headers: response.headers as unknown as Headers };
+}
+
+type Who = 'owner' | 'writer' | 'editor';
+
+/** One world's mailbox on the relay, spoken to as its owner and its grants' devices would. */
+class Mailbox {
+  constructor(
+    readonly relay: Relay,
+    readonly world: World
+  ) {}
+
+  path(operation?: MailboxOperation): string {
+    return mailboxPath(this.world.mailboxId, operation);
+  }
+
+  async create(): Promise<Answer> {
+    return call(this.relay, this.path(), {
+      method: 'PUT',
+      body: await signMailboxCreate(MAILBOX, this.world.owner.signing, this.world.owner.publicKey)
+    });
+  }
+
+  /** A fresh proof for one request, or the relay's refusal to issue its challenge. */
+  async proof(who: Who, operation: MailboxOperation, data: unknown): Promise<{ proof: unknown } | { refused: Answer }> {
+    const digest = await requestDigest(MAILBOX, this.path(operation), data);
+    const party = who === 'owner' ? null : this.world[who];
+    const principal = party
+      ? {
+          kind: 'device',
+          grantId: party.scope.grantId,
+          generation: party.scope.generation,
+          deviceKeyId: await signingKeyId(party.device.publicKey)
+        }
+      : { kind: 'owner' };
+    const issued = await call(this.relay, this.path('challenges'), { body: { principal, requestDigest: digest } });
+    if (issued.status !== 200) return { refused: issued };
+    const { challenge } = issued.body;
+    const signature = party
+      ? await signDeviceChallenge(party.device, challenge)
+      : await signOwnerChallenge(this.world.owner.signing, challenge);
+    return { proof: { kind: party ? 'device' : 'owner', challenge, signature } };
+  }
+
+  /** An authenticated request, as `who`. */
+  async as(who: Who, operation: MailboxOperation, data: unknown): Promise<Answer> {
+    const proved = await this.proof(who, operation, data);
+    if ('refused' in proved) return proved.refused;
+    return call(this.relay, this.path(operation), { body: { proof: proved.proof, data } });
+  }
+
+  /** Register a grant's link; resolves with the link (its fragment is what the owner would hand the writer). */
+  async register(who: 'writer' | 'editor') {
+    const link = await newLink(this.world, this.world[who].invitation);
+    const answer = await this.as('owner', 'grants/register', { registration: link.registration, sealed: link.sealed });
+    expect(answer.status).toBe(201);
+    return link;
+  }
+
+  /** Claim a link with `device` (by default the grant's own), over HTTP. */
+  async claim(fragment: string, device = this.world.writer.device): Promise<Answer> {
+    const lookupId = await lookupIdOf(fragment, this.world.mailboxId);
+    const challenge = await call(this.relay, this.path('invites/challenge'), { body: { lookupId } });
+    if (challenge.status !== 200) return challenge;
+    return call(this.relay, this.path('invites/claim'), { body: await claimFor(fragment, challenge.body, device) });
+  }
+
+  /** A mailbox with both of its world's grants registered and claimed by their devices. */
+  async enrolled(): Promise<this> {
+    expect((await this.create()).status).toBe(201);
+    for (const who of ['writer', 'editor'] as const) {
+      const link = await this.register(who);
+      expect((await this.claim(link.fragment, this.world[who].device)).status).toBe(201);
+    }
+    return this;
+  }
+}
+
+const newMailbox = async (relay: Relay, brief?: Awaited<ReturnType<typeof entryBrief>>) =>
+  new Mailbox(relay, await makeWorld({ now: Date.now(), certified: true, brief }));
+
+let relay: Relay;
+beforeAll(async () => {
+  relay = await startRelay();
+}, 60_000);
+afterAll(() => relay?.dispose());
+
+describe('the mailbox origin', () => {
+  it('serves only the mailbox API, and the relay’s own and preview hosts never serve it', async () => {
+    const mailbox = await newMailbox(relay);
+    expect((await mailbox.create()).status).toBe(201);
+    const room = await openRoom(relay);
+    // Nothing of the live sessions' viewer is on the mailbox origin.
+    for (const path of ['/', `/s/${room.roomId}`, '/_viewer/viewer.js', '/ws/host'])
+      expect((await call(relay, path, { method: 'GET' })).status).toBe(404);
+    // Nor is the mailbox on the viewer's host or a preview's, even for a guest holding the preview cookie.
+    const ann = await admittedGuest(relay, room);
+    const challenges = mailbox.path('challenges');
+    expect((await call(relay, challenges, { origin: ORIGIN, body: {} })).status).toBe(404);
+    const tunnelled = await relay.fetch(`${room.previewOrigin}${challenges}`, { headers: { cookie: ann.cookie } });
+    expect(tunnelled.status).toBe(404);
+    await tunnelled.arrayBuffer();
+    expect(room.host.has('preview:request')).toBe(false);
+    // A preview nested under the mailbox origin is no room's preview.
+    const label = new URL(room.previewOrigin).hostname.split('.')[0];
+    const nested = await relay.fetch(`http://${label}.w.relay.test/about/`, { headers: { cookie: ann.cookie } });
+    expect(nested.status).toBe(404);
+    await nested.arrayBuffer();
+    expect(room.host.has('preview:request')).toBe(false);
+    room.host.close();
+  });
+
+  it('refuses a request from any other page, a wrong method, type, size or address, before a mailbox is woken', async () => {
+    const mailbox = await newMailbox(relay);
+    const path = mailbox.path('challenges');
+    const room = await openRoom(relay);
+    expect(await call(relay, path, { body: {}, headers: { origin: room.previewOrigin } })).toMatchObject({
+      status: 403,
+      body: { error: 'forbidden_origin' }
+    });
+    expect((await call(relay, path, { body: {}, headers: { origin: ORIGIN } })).status).toBe(403);
+    expect((await call(relay, path, { body: {}, headers: { 'sec-fetch-site': 'same-site' } })).status).toBe(403);
+    expect((await call(relay, path, { method: 'GET' })).status).toBe(405);
+    expect((await call(relay, mailbox.path(), { method: 'POST', body: {} })).status).toBe(405);
+    expect((await call(relay, path, { raw: '{}', headers: { 'content-type': 'text/plain' } })).status).toBe(415);
+    expect((await call(relay, path, { raw: 'x'.repeat(9000) })).status).toBe(413);
+    expect((await call(relay, `${path}?x=1`, { body: {} })).status).toBe(404);
+    expect((await call(relay, `${mailbox.path()}/nothing`, { body: {} })).status).toBe(404);
+    expect((await call(relay, '/__siteorigin/editorial/v1/mailboxes/not-an-id/challenges', { body: {} })).status).toBe(404);
+    // Its own pages, and the owner's Builder (no Origin at all), are let through.
+    const own = await call(relay, path, {
+      body: { principal: { kind: 'owner' }, requestDigest: toBase64Url(new Uint8Array(32)) },
+      headers: { origin: MAILBOX, 'sec-fetch-site': 'same-origin' }
+    });
+    expect(own).toMatchObject({ status: 404, body: { error: 'no_mailbox' } });
+    // Every answer is the API's: JSON, never cached, never sniffed, for its own origin only, with no CORS grant.
+    expect(own.headers.get('content-type')).toMatch(/^application\/json/);
+    expect(own.headers.get('cache-control')).toBe('no-store');
+    expect(own.headers.get('cross-origin-resource-policy')).toBe('same-origin');
+    expect(own.headers.get('access-control-allow-origin')).toBeNull();
+    room.host.close();
+  });
+
+  it('is exactly `w.` and the relay’s host when the relay’s public origin is set', async () => {
+    const strict = await startRelay({ RELAY_ORIGIN: ORIGIN });
+    try {
+      const mailbox = new Mailbox(strict, await makeWorld({ now: Date.now(), certified: true }));
+      expect((await mailbox.create()).status).toBe(201);
+      const other = await signMailboxCreate('http://w.other.test', mailbox.world.owner.signing, mailbox.world.owner.publicKey);
+      // (The simulator's proxy hands the Worker every request as plain HTTP, so another scheme is checked below.)
+      const origins = ['http://w.other.test', 'http://w.relay.test:8443', 'http://w.w.relay.test', 'http://p-w.relay.test'];
+      const answers = [];
+      for (const origin of origins)
+        answers.push([origin, (await call(strict, mailbox.path(), { method: 'PUT', body: other, origin })).status]);
+      expect(answers).toEqual(origins.map((origin) => [origin, 404]));
+    } finally {
+      await strict.dispose();
+    }
+    // A relay on HTTPS answers no mailbox over plain HTTP.
+    const secure = await startRelay({ RELAY_ORIGIN: 'https://relay.test' });
+    try {
+      const world = await makeWorld({ now: Date.now(), certified: true });
+      const create = await signMailboxCreate('http://w.relay.test', world.owner.signing, world.owner.publicKey);
+      expect(
+        (await call(secure, mailboxPath(world.mailboxId), { method: 'PUT', body: create, origin: 'http://w.relay.test' })).status
+      ).toBe(404);
+    } finally {
+      await secure.dispose();
+    }
+  }, 60_000);
+});
+
+describe('a relay without the mailboxes’ binding', () => {
+  let older: Relay;
+  let room: OpenedRoom;
+  beforeAll(async () => {
+    older = await startRelay({}, configWithoutMailboxes());
+    room = await openRoom(older);
+  }, 60_000);
+  afterAll(() => older?.dispose());
+
+  it('answers the mailbox origin with 503 and serves live sessions as before', async () => {
+    const mailbox = new Mailbox(older, await makeWorld({ now: Date.now(), certified: true }));
+    expect(await mailbox.create()).toMatchObject({ status: 503, body: { error: 'mailbox_unavailable' } });
+    expect((await older.fetch('/')).status).toBe(200);
+    expect((await older.fetch(`/s/${room.roomId}`)).status).toBe(200);
+    const ann = await admittedGuest(older, room);
+    expect(await previewStatus(older, room, ann.cookie)).toBe(204);
+    room.host.close();
+  });
+});
+
+describe('creating a mailbox', () => {
+  it('takes only the owner keys its ID is the hash of, signed for this origin, and never resets it', async () => {
+    const mailbox = await newMailbox(relay);
+    const create = await signMailboxCreate(MAILBOX, mailbox.world.owner.signing, mailbox.world.owner.publicKey);
+    const someone = await makeWorld({ now: Date.now(), certified: true });
+    // Another owner's keys cannot take this ID, nor a creation signed for another relay.
+    const theirs = await signMailboxCreate(MAILBOX, someone.owner.signing, someone.owner.publicKey);
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: theirs })).status).toBe(400);
+    const elsewhere = await signMailboxCreate('http://w.other.test', mailbox.world.owner.signing, mailbox.world.owner.publicKey);
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: elsewhere })).status).toBe(401);
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: create })).status).toBe(201);
+    const link = await mailbox.register('writer');
+    expect((await call(relay, mailbox.path(), { method: 'PUT', body: create })).status).toBe(200);
+    // The grant registered before the repeat is still there.
+    expect(
+      (await call(relay, mailbox.path('invites/open'), { body: { lookupId: await lookupIdOf(link.fragment, mailbox.world.mailboxId) } }))
+        .status
+    ).toBe(200);
+  });
+});
+
+describe('links', () => {
+  it('keep each kind of brief sealed, and open for whoever holds the fragment until a device claims them', async () => {
+    for (const brief of [await entryBrief(), await documentPageBrief(), await pageCopyBrief()]) {
+      const mailbox = await newMailbox(relay, brief);
+      expect((await mailbox.create()).status).toBe(201);
+      const link = await mailbox.register('writer');
+      const lookupId = await lookupIdOf(link.fragment, mailbox.world.mailboxId);
+      const served = await call(relay, mailbox.path('invites/open'), { body: { lookupId } });
+      expect(served.status).toBe(200);
+      // The relay holds the brief only sealed; the fragment's holder opens it.
+      expect(JSON.stringify(served.body)).not.toContain(JSON.stringify(brief.title).slice(1, -1));
+      const opened = await openInvitation(link.fragment, served.body.registration.header, served.body.sealed);
+      expect(opened?.payload.assignments[0].brief).toEqual(brief);
+      expect((await mailbox.claim(link.fragment)).status).toBe(201);
+      expect((await call(relay, mailbox.path('invites/open'), { body: { lookupId } })).status).toBe(404);
+    }
+  });
+
+  it('bind the first device to claim them; that device’s retry is answered as before and any other is refused', async () => {
+    const mailbox = await newMailbox(relay);
+    expect((await mailbox.create()).status).toBe(201);
+    const link = await mailbox.register('writer');
+    const first = await mailbox.claim(link.fragment);
+    expect(first.status).toBe(201);
+    expect(first.body.deviceKeyId).toBe(await signingKeyId(mailbox.world.writer.device.publicKey));
+    expect(await mailbox.claim(link.fragment)).toMatchObject({ status: 200, body: first.body });
+    expect(await mailbox.claim(link.fragment, mailbox.world.editor.device)).toMatchObject({ status: 409, body: { error: 'claimed' } });
+    // A claim the link's key did not sign is refused, whoever's device it names.
+    const stranger = await newLink(mailbox.world, mailbox.world.writer.invitation);
+    const lookupId = await lookupIdOf(link.fragment, mailbox.world.mailboxId);
+    const challenge = (await call(relay, mailbox.path('invites/challenge'), { body: { lookupId } })).body;
+    const forged = await claimFor(stranger.fragment, challenge, mailbox.world.writer.device);
+    expect((await call(relay, mailbox.path('invites/claim'), { body: forged })).status).toBe(401);
+  });
+
+  it('lapse unclaimed at the owner’s deadline, and a revoked grant’s device is refused at once', async () => {
+    const mailbox = await newMailbox(relay);
+    expect((await mailbox.create()).status).toBe(201);
+    const short = { ...mailbox.world.writer.scope, expiresAt: Date.now() + 1500 };
+    const link = await newLink(mailbox.world, {
+      ...mailbox.world.writer.invitation,
+      grant: { ...mailbox.world.writer.invitation.grant, scope: short }
+    });
+    expect((await mailbox.as('owner', 'grants/register', { registration: link.registration, sealed: link.sealed })).status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    // The lapsed link is gone: it neither opens nor issues a challenge to claim it.
+    const lookupId = await lookupIdOf(link.fragment, mailbox.world.mailboxId);
+    expect((await call(relay, mailbox.path('invites/open'), { body: { lookupId } })).status).toBe(404);
+    expect((await mailbox.claim(link.fragment)).status).toBe(404);
+
+    const live = await mailbox.register('editor');
+    expect((await mailbox.claim(live.fragment, mailbox.world.editor.device)).status).toBe(201);
+    expect((await mailbox.as('editor', 'review/list', { after: 0 })).status).toBe(200);
+    const revoked = await mailbox.as('owner', 'grants/revoke', { grantId: mailbox.world.editor.scope.grantId, generation: 1 });
+    expect(revoked).toMatchObject({ status: 200, body: { state: 'revoked' } });
+    expect(await mailbox.as('editor', 'review/list', { after: 0 })).toMatchObject({ status: 403, body: { error: 'grant_unavailable' } });
+  }, 15_000);
+});
+
+describe('proofs', () => {
+  it('authorize exactly the one request their challenge names, once', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const data = { after: 0 };
+    const proved = await mailbox.proof('owner', 'inbox/list', data);
+    if (!('proof' in proved)) throw new Error('No proof');
+    // The same proof for other data, or for another operation, is no proof.
+    expect((await call(relay, mailbox.path('inbox/list'), { body: { proof: proved.proof, data: { after: 1 } } })).status).toBe(401);
+    expect((await call(relay, mailbox.path('review/list'), { body: { proof: proved.proof, data } })).status).toBe(401);
+    expect((await call(relay, mailbox.path('inbox/list'), { body: { proof: proved.proof, data } })).status).toBe(200);
+    // Spent: sending it again is refused.
+    expect((await call(relay, mailbox.path('inbox/list'), { body: { proof: proved.proof, data } })).status).toBe(401);
+    // A device's proof is not the owner's, and the owner's signature is no device's.
+    expect((await mailbox.as('writer', 'inbox/list', data)).status).toBe(401);
+    const forged = await mailbox.proof('writer', 'replies/list', data);
+    if (!('proof' in forged)) throw new Error('No proof');
+    const challenge = (forged.proof as { challenge: unknown }).challenge;
+    const signature = await signDeviceChallenge(mailbox.world.writer.device, challenge as never);
+    expect(
+      (await call(relay, mailbox.path('replies/list'), { body: { proof: { kind: 'device', challenge, signature }, data } })).status
+    ).toBe(200);
+  });
+});
+
+describe('a mailbox’s round trip', () => {
+  it('carries a writer’s submission to the owner and an Editor, their decisions back, and lets each read only its own', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const { world } = mailbox;
+    const sealed = await writerSubmission(world, Date.now());
+    const sent = await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) });
+    expect(sent).toMatchObject({ status: 201, body: { kind: 'submission', messageId: sealed.envelope.context.submissionId } });
+    // A retry (the answer was lost) is the same receipt; the same ID with other bytes is refused.
+    expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
+      status: 200,
+      body: sent.body
+    });
+    const other = await writerSubmission(world, Date.now());
+    const clash = { ...other.envelope, context: { ...other.envelope.context, submissionId: sealed.envelope.context.submissionId } };
+    expect((await mailbox.as('writer', 'submissions', { envelope: clash, body: frames64(other.body) })).status).toBe(422);
+    // Frames that are not the ones the envelope describes are refused.
+    const tampered = new Uint8Array(sealed.body[0]);
+    tampered[0] ^= 1;
+    expect((await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: [toBase64Url(tampered)] })).status).toBe(422);
+
+    // The owner collects it under its lease, checks its writer's device from the relay's proof, and opens it.
+    const lease = (await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).body.lease;
+    const listed = await mailbox.as('owner', 'inbox/list', { after: 0 });
+    expect(listed.body.items).toEqual([sent.body]);
+    const message = (await mailbox.as('owner', 'inbox/fetch', { seq: sent.body.seq })).body;
+    const writerDevice = await verifyGrantDevice(
+      world.owner.signing.publicKey,
+      world.mailboxId,
+      message.signer.registration,
+      message.signer.claim
+    );
+    expect(writerDevice?.deviceKey).toBe(world.writer.device.publicKey);
+    const opened = await openSubmission(
+      { envelope: message.envelope, body: message.body.map((f: string) => Uint8Array.from(Buffer.from(f, 'base64url'))), attachments: [] },
+      {
+        mailboxId: world.mailboxId,
+        grant: world.writer.scope,
+        deviceKey: writerDevice!.deviceKey,
+        ownerKeyId: (world.owner.reader.recipient as { keyId: string }).keyId,
+        brief: world.brief
+      },
+      world.owner.reader
+    );
+    expect(opened).toMatchObject({ ok: true, value: { body: { draft: { title: 'Spring open day' } } } });
+
+    // The Editor it names sees it and decides; the owner acknowledges it, and decides too.
+    expect((await mailbox.as('editor', 'review/list', { after: 0 })).body.items).toEqual([sent.body]);
+    const subject = message.envelope as SubmissionEnvelope;
+    const review = await decisionAbout(world, subject, 'editor', Date.now());
+    expect((await mailbox.as('editor', 'decisions', { envelope: review.envelope, body: frames64(review.body) })).status).toBe(201);
+    expect(
+      (await mailbox.as('owner', 'inbox/ack', { lease, seq: sent.body.seq, messageId: sent.body.messageId, digest: sent.body.digest }))
+        .status
+    ).toBe(204);
+    expect((await mailbox.as('editor', 'review/list', { after: 0 })).body.items).toEqual([]);
+    const verdict = await decisionAbout(world, subject, 'owner', Date.now());
+    const reply = await mailbox.as('owner', 'decisions', { envelope: verdict.envelope, body: frames64(verdict.body) });
+    expect(reply.status).toBe(201);
+
+    // The writer reads both decisions sealed to it, and opens the owner's.
+    const replies = (await mailbox.as('writer', 'replies/list', { after: 0 })).body.items;
+    expect(replies.map((r: { messageId: string }) => r.messageId)).toEqual([
+      review.envelope.context.decisionId,
+      verdict.envelope.context.decisionId
+    ]);
+    const fetched = (await mailbox.as('writer', 'replies/fetch', { seq: reply.body.seq })).body;
+    const writerReader = world.writer.reader;
+    const decided = await openDecision(
+      { envelope: fetched.envelope, body: fetched.body.map((f: string) => Uint8Array.from(Buffer.from(f, 'base64url'))) },
+      {
+        mailboxId: world.mailboxId,
+        signerKey: world.owner.signing.publicKey,
+        ownerSigningKeyId: await signingKeyId(world.owner.signing.publicKey),
+        ownerKeyId: (world.owner.reader.recipient as { keyId: string }).keyId,
+        subjectGrant: world.writer.scope,
+        subject
+      },
+      writerReader
+    );
+    expect(decided).toMatchObject({ ok: true, value: { body: { decision: 'request-changes', feedback: 'Tighter, please.' } } });
+    // The writer cannot read the owner's inbox, and the Editor cannot read the writer's replies.
+    expect((await mailbox.as('writer', 'inbox/list', { after: 0 })).status).toBe(401);
+    expect((await mailbox.as('editor', 'replies/list', { after: 0 })).body.items).toEqual([]);
+  });
+
+  it('refuses attachments until they have a store of their own', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const { world } = mailbox;
+    const attachmentId = newId();
+    const photo = picture('png', 2000);
+    const sealed = await sealSubmission({
+      invitation: world.writer.invitation,
+      assignmentId: world.brief.assignmentId,
+      device: world.writer.device,
+      body: entryBody(world, [{ attachmentId, kind: 'png', bytes: photo.length }]),
+      attachments: [{ attachmentId, bytes: photo }],
+      now: Date.now()
+    });
+    expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
+      status: 422,
+      body: { error: 'attachments_unsupported' }
+    });
+  });
+
+  it('fences acknowledgements to the current lease, which outlives the mailbox’s object being evicted', async () => {
+    const mailbox = await (await newMailbox(relay)).enrolled();
+    const sealed = await writerSubmission(mailbox.world, Date.now());
+    const sent = (await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).body;
+    const holder = newId();
+    const first = (await mailbox.as('owner', 'lease/acquire', { holderId: holder })).body.lease;
+    await relay.evictMailbox(mailbox.world.mailboxId);
+    expect(await mailbox.as('owner', 'lease/acquire', { holderId: newId() })).toMatchObject({ status: 409, body: { error: 'lease_held' } });
+    const renewed = await mailbox.as('owner', 'lease/renew', { lease: first });
+    expect(renewed.body.lease).toEqual({ holderId: holder, generation: first.generation + 1 });
+    const ack = { seq: sent.seq, messageId: sent.messageId, digest: sent.digest };
+    expect(await mailbox.as('owner', 'inbox/ack', { lease: first, ...ack })).toMatchObject({ status: 409, body: { error: 'stale_lease' } });
+    expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(200);
+    expect((await mailbox.as('owner', 'inbox/ack', { lease: renewed.body.lease, ...ack })).status).toBe(204);
+    expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(404);
+  });
+});

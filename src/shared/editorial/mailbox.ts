@@ -162,7 +162,7 @@ export async function verifyMailboxCreate(origin: string, body: unknown): Promis
   const parsed = MAILBOX_CREATE_SCHEMA.safeParse(body);
   if (!parsed.success) return null;
   const c = parsed.data;
-  if ((await mailboxIdForKeys(c)) !== c.mailboxId) return null;
+  if ((await mailboxIdForKeys({ signingKey: c.signingKey, encryptionKey: c.encryptionKey })) !== c.mailboxId) return null;
   return (await verifySignature(c.signingKey, createTranscript(origin, c), c.signature)) ? c : null;
 }
 

@@ -2,8 +2,9 @@
 
 The Cloudflare Worker that SiteOrigin Builder's live sessions go through. A host's Builder opens a room here; guests
 join it from an invite link; the relay passes their frames between them and tunnels the host's preview to admitted
-guests. It is this one Worker and one Durable Object class, kept in this repository so anyone can read exactly what
-the relay does.
+guests. It also holds contributor mailboxes: the sealed briefs, submissions and replies that pass between a site's owner
+and the writers and Editors the owner invites. It is this one Worker and two Durable Object classes, kept in this
+repository so anyone can read exactly what the relay does.
 
 It stores no project files or accounts. Each room lives in its `SessionRoom` object's memory and, so it survives the
 object being evicted, hibernating or restarted by a deployment, in that object's Durable Object storage: the room's ID,
@@ -15,7 +16,7 @@ The wire protocol, its limits and its Ed25519 helpers are shared with the app in
 
 ## Routes
 
-The relay answers on two kinds of host, and each serves only its own routes.
+The relay answers on three kinds of host, and each serves only its own routes.
 
 On the relay's own host, where the guest's viewer lives:
 
@@ -35,6 +36,21 @@ the host's site sits at the root:
 | `POST /__siteorigin/admission` | An admitted guest's viewer redeems its single-use preview ticket (`{"ticket": "…"}`) for the preview cookie. CORS, credentialed, for the viewer's origin only. |
 | `GET /__siteorigin/live.js` | The reload bridge the relay adds to the preview's HTML pages in the viewer's frame. |
 | `GET`/`HEAD /*` | The host's preview, for admitted guests holding the cookie, tunnelled over the host's socket and streamed back. |
+
+On the mailbox origin, `w.<relay host>` (`mailboxOrigin` in `src/shared/editorial/mailbox.ts`), only the contributor
+mailbox API, under `/__siteorigin/editorial/v1/mailboxes/:mailboxId` (see Contributor mailboxes):
+
+| Route | What it does |
+| --- | --- |
+| `PUT /` | Creates the mailbox, signed by its owner's key for this origin. Repeating it changes nothing. |
+| `POST /challenges` | A single-use challenge, two minutes long, naming the one request (its origin, path and body) it authorizes. |
+| `POST /invites/open`, `/invites/challenge`, `/invites/claim` | A link's holder fetches its sealed invitation, and binds its grant to a device. |
+| `POST /grants/register`, `/grants/revoke`, `/inbox/*`, `/lease/*`, `/decisions` | The owner's: register and revoke links, collect messages under the consumer lease, and decide. |
+| `POST /submissions`, `/decisions`, `/review/*`, `/replies/*` | A bound device's: send a submission, review what it is named to review, and read its replies. |
+
+Every route answers JSON with `Cache-Control: no-store`, no CORS, and only to its own origin's pages or to a client
+that sends no `Origin` (the owner's Builder). The viewer's host and every preview answer these paths with 404, and a
+preview never tunnels them to its host.
 
 ### The guest's viewer
 
@@ -74,6 +90,35 @@ the viewer is another, all on one registrable domain used for nothing else:
 
 An opaque-origin sandbox was the alternative and was rejected: module scripts from an opaque origin need CORS, Lax
 cookies are not sent on its subresources, and storage and `history.pushState` throw, so a SvelteKit site cannot run.
+
+### Contributor mailboxes
+
+A site's owner invites writers and Editors with links whose secret lives in the URL's fragment, which never reaches
+the relay. Each mailbox is one `EditorialMailbox` object, named by its ID, with its state in the object's SQLite
+storage (`src/mailbox-store.ts`); the protocol, its schemas and its limits are shared with the app in
+`src/shared/editorial/`. The relay holds only ciphertext and signatures: briefs inside sealed invitations, submission
+envelopes and their encrypted frames, and decisions.
+
+- **The mailbox.** Its ID is the first 16 bytes of a SHA-256 over its owner's signing and encryption keys, so no one
+  else can create it, and the creation is signed for one relay's origin.
+- **Links.** The owner registers each link's grant, signed. Whoever holds the fragment may open the sealed invitation
+  until a device claims it: the first device to sign the relay's challenge with the link's key and its own P-256 key
+  is bound to the grant for good, and every later request from the grant is that device signing a challenge. A link
+  no one claims lapses after 24 hours; a claimed grant lasts 30 days from its claim, never past the owner's own
+  deadline. Revoking a grant ends it at once; a later generation replaces it.
+- **Messages.** A bound device's submission is checked against its grant and assignment, envelope, signature and
+  frames before it is stored. The same submission ID with the same digest is answered with its first receipt; with
+  other bytes, it is refused. Decisions come from the owner or an Editor the submission names as its reviewer, and
+  are kept for the writer after the owner collects them.
+- **Limits.** Per mailbox: 128 MiB of ciphertext, 100 submissions waiting for the owner, and 32 active grants. Per
+  rolling hour: 10 new messages a grant, 40 a mailbox.
+- **The owner's intake.** The owner collects messages under a 60-second consumer lease whose generation goes up with
+  every renewal and takeover; an acknowledgement under any lease but the current one is refused.
+- **Retention.** The object's alarm deletes lapsed links, ended grants' challenges and messages after 30 days, and
+  the compact receipts that answer retries after 35.
+- **Not yet.** Submissions with attachments are refused until attachments have a store of their own. A relay
+  without the `MAILBOXES` binding answers the mailbox origin with 503 and serves live sessions as before; the
+  production environment binds it when contributor links are provisioned there.
 
 ## Access
 
@@ -123,7 +168,8 @@ relay.
 ## Tests
 
 `tests/unit/relay-*.test.ts` run the relay in Cloudflare's local simulator (workerd, through wrangler) as part of
-`npm test`. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
+`npm test`; `relay-mailbox-store.test.ts` runs the mailbox's state machine on Node's own SQLite, with the clock in the
+test's hands. They need no Cloudflare account and no network. `relay/tsconfig.json` type-checks the Worker with the
 Workers types, as part of `npm run typecheck`.
 
 ## Configuration

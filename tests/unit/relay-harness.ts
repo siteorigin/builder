@@ -1,6 +1,9 @@
 import type { Miniflare, WebSocket as SimulatedWebSocket } from 'miniflare';
 import { unstable_startWorker } from 'wrangler';
 import dns from 'node:dns';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { request as httpRequest } from 'node:http';
 import { Readable } from 'node:stream';
 import { generateHostKeyPair, previewHostLabel, signHostChallenge, toBase64Url, type HostKeyPair } from '../../src/shared/live/crypto';
@@ -211,6 +214,12 @@ export class Relay {
     });
   }
 
+  /** Evict a contributor mailbox's object as Cloudflare does: memory goes, its SQLite database stays. */
+  async evictMailbox(mailboxId: string): Promise<void> {
+    // Mailboxes' objects are named by their mailbox ID (relay/src/index.ts).
+    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'EditorialMailbox', { name: mailboxId });
+  }
+
   /** Reset a room's object as a deployment does: memory goes and every socket is disconnected; storage stays. */
   async reset(roomId: string): Promise<void> {
     await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', {
@@ -225,14 +234,31 @@ export class Relay {
   }
 }
 
-export async function startRelay(vars: RelayVars = {}): Promise<Relay> {
+/**
+ * relay/wrangler.toml as an older environment has it: without the contributor mailboxes' binding. Written to a
+ * temporary folder, with the Worker's entry and assets named by absolute path.
+ */
+export function configWithoutMailboxes(): string {
+  const source = readFileSync('relay/wrangler.toml', 'utf8');
+  const binding = /\[\[durable_objects\.bindings\]\]\nname = "MAILBOXES"\nclass_name = "EditorialMailbox"\n/;
+  if (!binding.test(source)) throw new Error('relay/wrangler.toml no longer binds MAILBOXES as this expects.');
+  const config = source
+    .replace(binding, '')
+    .replace(/^main = "src\/index\.ts"$/m, `main = ${JSON.stringify(resolve('relay/src/index.ts'))}`)
+    .replace(/^directory = "viewer"$/m, `directory = ${JSON.stringify(resolve('relay/viewer'))}`);
+  const path = join(mkdtempSync(join(tmpdir(), 'relay-config-')), 'wrangler.toml');
+  writeFileSync(path, config);
+  return path;
+}
+
+export async function startRelay(vars: RelayVars = {}, config = 'relay/wrangler.toml'): Promise<Relay> {
   const bindings: Record<string, { type: 'plain_text' | 'secret_text'; value: string }> = {
     SESSION_SIGNING_KEY: { type: 'secret_text', value: SIGNING_KEY }
   };
   for (const [name, value] of Object.entries(vars))
     bindings[name] = { type: name === 'SESSION_SIGNING_KEY' ? 'secret_text' : 'plain_text', value: value! };
   const worker = await unstable_startWorker({
-    config: 'relay/wrangler.toml',
+    config,
     bindings,
     dev: { server: { hostname: '127.0.0.1', port: 0 }, inspector: false, watch: false, persist: false, logLevel: 'none' }
   });
