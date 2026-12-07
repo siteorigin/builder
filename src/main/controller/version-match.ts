@@ -67,6 +67,8 @@ export class VersionMatch {
     // What the editor shows was worked out before the change: it is told at once, and no version is said to match
     // until the site is looked at again.
     const said = !!this.shown.ids?.length;
+    // Once: the events of one burst after it have nothing more to take back.
+    this.shown = null;
     this.soon();
     if (said) this.changed();
   }

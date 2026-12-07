@@ -70,6 +70,10 @@ describe('VersionMatch (#4216)', () => {
     s.inputs = { ...s.inputs, versions: [] };
     expect(ids(s)).toBeUndefined();
     await until(() => told() === 4);
+    // Documents changed at the same revision (a save still landing).
+    s.inputs = { ...s.inputs, docs: {} };
+    expect(ids(s)).toBeUndefined();
+    await until(() => told() === 5);
     expect(ids(s)).toEqual(['v1']);
   });
 
@@ -80,7 +84,9 @@ describe('VersionMatch (#4216)', () => {
     await until(() => told() === 1);
     s.answer = [];
     m.filesChanged();
-    // The editor is told straight away, with no match, before the next answer.
+    // The editor is told straight away, with no match, before the next answer, and once for a burst of events.
+    expect(told()).toBe(2);
+    m.filesChanged();
     expect(told()).toBe(2);
     expect(ids(s)).toBeUndefined();
     await until(() => told() === 3);

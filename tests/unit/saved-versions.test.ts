@@ -761,10 +761,11 @@ describe('which saved versions the site matches (#4216)', () => {
   both('counts a hand-written file of the site only for a version in Git, which holds the whole site (#1396)', async (mode) => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('Before the notes'));
-    writeFileSync(join(dir, 'NOTES.md'), 'Written by hand.');
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/notes.txt'), 'Written by hand.');
     // A restore leaves it either way; a version in Git says it differs, one in the plain store never held it.
     expect(await agrees(s)).toEqual(mode === 'git' ? [] : [saved.id]);
-    rmSync(join(dir, 'NOTES.md'));
+    rmSync(join(dir, 'static/notes.txt'));
     expect(await agrees(s)).toEqual([saved.id]);
   });
 
@@ -779,11 +780,11 @@ describe('which saved versions the site matches (#4216)', () => {
   });
 
   it('stops when asked, and leaves out the brief and the record of what was published', async () => {
-    const { s } = await make();
+    const { dir, s } = await make();
     const saved = await ok(s.saveVersion('Saved'));
     expect(await s.matchingVersions(new Map(), () => true)).toBeNull();
     await ok(s.apply({ operations: [{ type: 'brief.update', description: 'A bookshop on the harbour.' }] }, { label: 'Brief' }));
-    expect(s.docs.has(BRIEF_PATH)).toBe(true);
+    expect(existsSync(join(dir, BRIEF_PATH))).toBe(true);
     expect(await matching(s)).toEqual([saved.id]);
   });
 });

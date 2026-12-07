@@ -219,11 +219,11 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
     expect(await second.locator('.version-marks').innerText()).toBe('Live on books.example');
     // Nothing to restore: its review is what the button offers, described by its mark.
     const review = first.getByRole('button', { name: 'Review “Before launch”…' });
-    await expect.poll(() => review.evaluate((b) => (b as HTMLButtonElement).innerText)).toBe('Review…');
+    expect(await review.innerText()).toBe('Review…');
     expect(await review.getAttribute('aria-describedby')).toBe('version-marks-v1');
     // The live one can still be restored, and its button is described by its mark.
     const restore = second.getByRole('button', { name: 'Restore “First draft”…' });
-    expect(await restore.evaluate((b) => (b as HTMLButtonElement).innerText)).toBe('Restore…');
+    expect(await restore.innerText()).toBe('Restore…');
     expect(await restore.getAttribute('aria-describedby')).toBe('version-marks-v2');
     expect(await controlHeights(first)).toEqual([26, 26, 26, 26]);
     expect(await page.locator('.history-intro').innerText()).not.toContain('No saved version');

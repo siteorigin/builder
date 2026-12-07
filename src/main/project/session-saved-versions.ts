@@ -1265,8 +1265,14 @@ export async function matchingVersions(
   hashes: Map<string, { text: string; hash: string }>,
   stop: () => boolean
 ): Promise<string[] | null> {
-  // Queued behind any save, as a review is, so it never compares with a restore half done; it never writes.
-  return session.serialize(() => matchingNow(session, hashes, stop), false);
+  // Worked out between commands, never holding one up: after the save under way, and only kept when no command ran
+  // meanwhile (a restore half done), which the caller tells from the site having changed since (VersionMatch).
+  const settled = () => session.serialize(async () => undefined, false);
+  await settled();
+  if (stop()) return null;
+  const found = await matchingNow(session, hashes, stop);
+  await settled();
+  return stop() ? null : found;
 }
 
 async function matchingNow(
@@ -1304,13 +1310,15 @@ async function matchingNow(
     if (!found) files.set(path, (found = currentHash(session, path)));
     return found;
   };
-  // Versions in Git holding the same tree differ from the folder in the same files: it is looked at once for them all.
+  // Versions in Git holding the same tree, and naming the same documents and media (which the comparison leaves to the
+  // review of each), differ from the folder in the same files: they are looked at once for them all.
   const others = new Map<string, Promise<boolean>>();
   const othersDiffer = (v: SavedVersion & { git: NonNullable<SavedVersion['git']> }) => {
-    let found = others.get(v.git.tree);
+    const key = JSON.stringify([v.git.tree, Object.keys(v.docs).sort(), Object.keys(v.media).sort()]);
+    let found = others.get(key);
     if (!found)
       others.set(
-        v.git.tree,
+        key,
         (found = session.otherFiles(v, docs, false).then(
           (paths) => paths.length > 0,
           () => true
