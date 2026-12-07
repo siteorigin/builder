@@ -234,6 +234,13 @@ const HELPERS = String.raw`(function (bridge) {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec($String(v ?? '').trim());
     return m ? m[1] : undefined;
   };
+  // A date and its time of day as written (YYYY-MM-DDTHH:MM), for a date field that includes a time: the clock time
+  // the value gives, any time zone left out; a day alone when it gives none.
+  const dateTime = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v) && Number.isFinite(new Date(v).getTime())) return new Date(v).toISOString().slice(0, 16);
+    const m = /^(\d{4}-\d{2}-\d{2})(?:[Tt ](\d{2}:\d{2}))?/.exec($String(v ?? '').trim());
+    return m ? (m[2] ? m[1] + 'T' + m[2] : m[1]) : undefined;
+  };
   const text = (s) => $String(s ?? '').split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).map((p) => ({ type: 'p', spans: [{ text: p }] }));
   const richText = $freeze({
     fromText: text,
@@ -266,7 +273,7 @@ const HELPERS = String.raw`(function (bridge) {
         reject(new $Error('The source could not be asked.'));
       }
     });
-  const helpers = (fetching) => $freeze({ get, image, date, richText, ...(fetching ? { fetchJson } : {}) });
+  const helpers = (fetching) => $freeze({ get, image, date, dateTime, richText, ...(fetching ? { fetchJson } : {}) });
   /** convert, given the records as text: what it gave, as text. */
   const runConvert = (f, items) => {
     const out = f($parse(items), helpers(false));

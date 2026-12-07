@@ -22,6 +22,8 @@ import { readCsvTable } from '@shared/record-table';
 import { planRecordImport, suggestMapping } from '@pipeline/record-import';
 import { calendarDateTime, fieldValue as syncedValue } from '../../src/main/sources/mapping';
 import { fieldKinds } from '../../src/main/sources/sync';
+import { runConverter } from '../../src/main/sources/converter';
+import { converterTemplate } from '../../src/renderer/src/lib/sources';
 import { entryBriefOf } from '@pipeline/editorial-entries';
 import { fieldValueSchema } from '@shared/editorial/content';
 import { executeTool, type ToolHost } from '@agent/tools';
@@ -228,6 +230,24 @@ describe('a date and time brought in from elsewhere', () => {
     expect(calendarDateTime(Date.UTC(2027, 4, 14, 19, 30))).toBe('2027-05-14T19:30');
     for (const bad of ['2027-05-14T24:00', '2027-02-30T10:00', 'May 14', '2027-05-14T19:30 tomorrow'])
       expect(calendarDateTime(bad), bad).toBeUndefined();
+  });
+});
+
+describe('a date and time a source’s converter script reads', () => {
+  it('offers helpers.dateTime for a field with a time, which keeps the clock time a record gives', async () => {
+    const code = converterTemplate(events().collections.events.settings);
+    expect(code).toContain('//   starts: helpers.dateTime(item.starts), // Starts (date and time)');
+    expect(code).toContain('//   ends: helpers.date(item.ends), // Ends (date)');
+    const out = await runConverter(
+      "export function convert(items, helpers) { return items.map((i) => ({ externalId: '1', title: 'Fair', values: { starts: helpers.dateTime(i.at), ends: helpers.date(i.at), day: helpers.dateTime(i.day) } })); }",
+      { richText: () => [] },
+      async () => [{ at: '2027-05-14T19:30:00Z', day: '2027-05-15' }]
+    );
+    expect((out.records as Array<{ values: unknown }>)[0].values).toEqual({
+      starts: '2027-05-14T19:30',
+      ends: '2027-05-14',
+      day: '2027-05-15'
+    });
   });
 });
 

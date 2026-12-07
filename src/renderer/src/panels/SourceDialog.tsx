@@ -1344,7 +1344,8 @@ function ScriptReference({ collection }: { collection: CollectionDoc }) {
             <code>helpers.image(url, {'{ alt }'})</code> makes a picture from its web address.
           </li>
           <li>
-            <code>helpers.date(value)</code> makes a date YYYY-MM-DD.
+            <code>helpers.date(value)</code> makes a date YYYY-MM-DD, and <code>helpers.dateTime(value)</code> a date and time
+            YYYY-MM-DDTHH:MM.
           </li>
           <li>
             <code>helpers.richText.fromText</code>, <code>fromHtml</code>, <code>fromMarkdown</code>, <code>fromContentful</code>,{' '}

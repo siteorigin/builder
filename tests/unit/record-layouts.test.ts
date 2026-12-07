@@ -441,9 +441,10 @@ describe('a records index (#1857)', () => {
       });
     };
     expect(index(s)).toContain(
-      '<dl class="so-archive__facts"><div><dt>{"Bedrooms"}</dt><dd>{"0"}</dd></div><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>'
+      '<dl class="so-archive__facts"><div><dt>{"Bedrooms"}</dt><dd>{"0"}</dd></div><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd><time datetime="2026-09-15">{"September 15, 2026"}</time></dd></div></dl>'
     );
     expect(facts(s)).toEqual(['Bedrooms: 0', 'Availability: For sale', 'Listed: September 15, 2026']);
+    // A date fact is stated in a <time> as the record's page states it (#4228).
     // Left at the field's default of zero, it is a fact the record never gave: on neither.
     s = run(s, {
       type: 'entry.update',
@@ -453,7 +454,7 @@ describe('a records index (#1857)', () => {
     } as unknown as EditOperation);
     const html = index(s);
     expect(html).toContain(
-      '<dl class="so-archive__facts"><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd>{"September 15, 2026"}</dd></div></dl>'
+      '<dl class="so-archive__facts"><div><dt>{"Availability"}</dt><dd>{"For sale"}</dd></div><div><dt>{"Listed"}</dt><dd><time datetime="2026-09-15">{"September 15, 2026"}</time></dd></div></dl>'
     );
     expect(html).not.toContain('October 20, 2026');
     expect(facts(s)).toEqual(['Availability: For sale', 'Listed: September 15, 2026']);
