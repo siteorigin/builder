@@ -16,7 +16,9 @@ let namedLanguage: (code: string) => string | null;
 let languageSuggestions: (text: string, limit?: number) => { code: string; name: string; ownName: string | null }[];
 
 beforeAll(async () => {
-  ({ siteDetailsScope, notFoundScope, ownWording, languageCodeFor, namedLanguage, languageSuggestions } = (await import(/* @vite-ignore */ DETAILS_PATH)) as {
+  ({ siteDetailsScope, notFoundScope, ownWording, languageCodeFor, namedLanguage, languageSuggestions } = (await import(
+    /* @vite-ignore */ DETAILS_PATH
+  )) as {
     siteDetailsScope: typeof siteDetailsScope;
     notFoundScope: typeof notFoundScope;
     ownWording: typeof ownWording;
