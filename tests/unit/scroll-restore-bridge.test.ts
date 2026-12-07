@@ -281,6 +281,8 @@ describe.skipIf(!browserInstalled)('a page loaded again, taken back to where the
       await scrolledTo(1500);
       await page.evaluate(`document.querySelector('iframe').style.width = '700px'`);
       await frame.waitForFunction('innerWidth === 700');
+      // Its resize event dispatched.
+      await frame.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
       await frame.evaluate(`{
         const note = document.createElement('div');
         note.id = 'note';
