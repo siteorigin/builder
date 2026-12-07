@@ -43,7 +43,7 @@ function topLevel(groq: string): Array<{ kind: 'text' | '[' | '(' | '{'; text: s
   const out: Array<{ kind: 'text' | '[' | '(' | '{'; text: string }> = [];
   const closing: Record<string, string> = { '[': ']', '(': ')', '{': '}' };
   let text = '';
-  for (let i = 0; i < groq.length; ) {
+  for (let i = 0; i < groq.length;) {
     const c = groq[i];
     if (c === '/' && groq[i + 1] === '/') {
       const end = groq.indexOf('\n', i);
@@ -189,7 +189,7 @@ export function groqProvenance(groq: string): GroqProvenance | null {
       from = key;
       if (key === null) {
         const named = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(item);
-        if (named) (key = named[1]), (from = null);
+        if (named) ((key = named[1]), (from = null));
         else return null;
       }
     } else {
@@ -248,15 +248,18 @@ export interface DraftFieldSkipped {
   why: string;
 }
 
-const BUILT_IN: ReadonlyArray<{ key: 'title' | 'slug' | 'excerpt' | 'author' | 'seoTitle' | 'description'; label: string; kind: DraftFieldKind }> =
-  [
-    { key: 'title', label: 'Title', kind: 'text' },
-    { key: 'slug', label: 'Address (slug)', kind: 'slug' },
-    { key: 'author', label: 'Author', kind: 'text' },
-    { key: 'excerpt', label: 'Excerpt', kind: 'paragraph' },
-    { key: 'seoTitle', label: 'Search title', kind: 'text' },
-    { key: 'description', label: 'Search description', kind: 'paragraph' }
-  ];
+const BUILT_IN: ReadonlyArray<{
+  key: 'title' | 'slug' | 'excerpt' | 'author' | 'seoTitle' | 'description';
+  label: string;
+  kind: DraftFieldKind;
+}> = [
+  { key: 'title', label: 'Title', kind: 'text' },
+  { key: 'slug', label: 'Address (slug)', kind: 'slug' },
+  { key: 'author', label: 'Author', kind: 'text' },
+  { key: 'excerpt', label: 'Excerpt', kind: 'paragraph' },
+  { key: 'seoTitle', label: 'Search title', kind: 'text' },
+  { key: 'description', label: 'Search description', kind: 'paragraph' }
+];
 
 /** The most details a document shows for editing. */
 export const MAX_DRAFT_FIELDS = 40;
@@ -399,7 +402,10 @@ const blank = (v: DraftValue | undefined) => v === null || v === undefined || (t
  * Why a draft holding `values` (by detail key) cannot be published, by detail: a detail its collection needs left
  * empty, or one holding what it cannot. Empty when it can.
  */
-export function publishProblems(fields: readonly DraftField[], values: Readonly<Record<string, DraftValue | undefined>>): DraftFieldError[] {
+export function publishProblems(
+  fields: readonly DraftField[],
+  values: Readonly<Record<string, DraftValue | undefined>>
+): DraftFieldError[] {
   const out: DraftFieldError[] = [];
   for (const f of fields) {
     const v = Object.hasOwn(values, f.key) ? values[f.key] : undefined;

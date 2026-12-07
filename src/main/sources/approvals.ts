@@ -125,7 +125,9 @@ export function createApprovalStore(file: () => string): ApprovalFileStore {
               [dir]: {
                 ...mine,
                 [source.id]: [...fps, ...had.filter((f) => !fps.includes(f))].slice(0, KEPT),
-                ...(secret !== null ? { [WRITE_SECRETS]: [secret, ...marked.filter((n) => n !== secret)].slice(0, KEPT_WRITE_SECRETS) } : {})
+                ...(secret !== null
+                  ? { [WRITE_SECRETS]: [secret, ...marked.filter((n) => n !== secret)].slice(0, KEPT_WRITE_SECRETS) }
+                  : {})
               }
             };
             await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });

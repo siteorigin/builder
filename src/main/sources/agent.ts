@@ -328,7 +328,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     const { credentials: kept, ...saved }: SourceConfig = same ? structuredClone(existing!.config) : {};
     // A new read token keeps the secret its drafts are edited with, which only the author names.
     const write = kept?.[WRITE_TOKEN_SLOT];
-    const credentials = change.token !== undefined ? { ...(write ? { [WRITE_TOKEN_SLOT]: write } : {}), token: { $secret: change.token } } : kept;
+    const credentials =
+      change.token !== undefined ? { ...(write ? { [WRITE_TOKEN_SLOT]: write } : {}), token: { $secret: change.token } } : kept;
     const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
     // An empty operation name clears the one kept: the query has a single operation now.
     if (config.operationName === '') delete config.operationName;

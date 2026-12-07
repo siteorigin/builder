@@ -157,8 +157,7 @@ export interface DraftRequest {
 }
 
 export type DraftReply =
-  | { id: number; ok: true; draft: DraftPayload }
-  | { id: number; ok: false; code: DraftFailure; errors?: DraftFieldError[] };
+  { id: number; ok: true; draft: DraftPayload } | { id: number; ok: false; code: DraftFailure; errors?: DraftFieldError[] };
 
 /** What the worker is asked, and what it answers. */
 export type WorkerRequest = SyncRequest | DraftRequest;

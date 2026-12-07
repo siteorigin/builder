@@ -802,7 +802,8 @@ function draftEditingProblem(d: Record<string, unknown>): string | null {
   if (write === null) return `it edits drafts, so it needs a secret to edit them with (${WRITE_TOKEN_SLOT}).`;
   if (isSecretRef(config.credentials?.token) && config.credentials.token.$secret === write)
     return 'it reads with the secret it edits drafts with. Reading needs a secret of its own, so the one that can change documents is only sent to change them.';
-  if (d.converter !== undefined) return 'it is read by its converter, so it cannot edit drafts: only details read detail by detail are known to be a document’s.';
+  if (d.converter !== undefined)
+    return 'it is read by its converter, so it cannot edit drafts: only details read detail by detail are known to be a document’s.';
   if (effectiveMapping('sanity', d.mapping as SourceMapping | undefined).externalId !== '_id')
     return 'it edits drafts, so its entries are matched to documents by their _id.';
   if (typeof config.projectId !== 'string' || !SANITY_PROJECT_RE.test(config.projectId))
