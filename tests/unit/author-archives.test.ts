@@ -532,6 +532,46 @@ describe("an author's archive's old addresses", () => {
     expect(sent(page)['/blog/author/ana/']).toBeUndefined();
   });
 
+  it('keep the addresses of each export when the collection moves back or turns author pages on as it moves', () => {
+    const move = (route: string) => ({ type: 'collection.update', collectionId: 'posts', route }) as EditOperation;
+    const archive = (on: boolean) =>
+      ({ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: on } }) as EditOperation;
+    // Exported at both prefixes, moved back with the archive off, then on again: the second export's addresses lead home.
+    const there = exported(run(exported(blog()), move('/journal/')));
+    expect(sent(run(there, archive(false), move('/blog/'), archive(true)))).toMatchObject({
+      '/journal/author/ana/': '/blog/author/ana/'
+    });
+    // Author pages turned on in the same change that moves the collection.
+    const off = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', authorArchives: false } as EditOperation);
+    const both = run(off, { type: 'collection.update', collectionId: 'posts', route: '/journal/', authorArchives: true } as EditOperation);
+    expect(sent(both)).toMatchObject({ '/blog/author/ana/': '/journal/author/ana/' });
+    // A temporary old address with a query stays so through a move.
+    const tuned = run(exported(blog()), rename('ana-ruiz'), {
+      type: 'redirect.update',
+      from: '/blog/author/ana/',
+      to: '/blog/author/ana-ruiz/?view=list',
+      temporary: true
+    } as EditOperation);
+    expect(run(tuned, move('/journal/')).site.redirects?.find((r) => r.from === '/blog/author/ana/')).toMatchObject({
+      to: '/journal/author/ana-ruiz/?view=list',
+      temporary: true
+    });
+  });
+
+  it('leave a loop of no author address alone', () => {
+    // A category alias and a hand-written rule back to it, hidden by the live category page.
+    const s = run(blog(), { type: 'redirect.add', from: '/old-news/', to: '/blog/category/ana/', archiveOf: 'posts' } as EditOperation);
+    const looped = {
+      ...s,
+      site: {
+        ...s.site,
+        redirects: [...(s.site.redirects ?? []), { from: '/blog/category/ana/', to: '/old-news/', custom: true as const }]
+      }
+    };
+    const renamed = run(looped, rename('ana-ruiz'));
+    expect(renamed.site.redirects?.some((r) => r.from === '/old-news/')).toBe(true);
+  });
+
   it('can be made temporary in place', () => {
     const renamed = run(exported(blog()), rename('ana-ruiz'));
     const temporary = run(renamed, {
