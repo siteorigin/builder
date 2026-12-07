@@ -89,8 +89,9 @@ export const LINK_SVELTE = linkSvelte();
  * parallax, see generator/parallax.ts), so the picture moves inside a box that never does. A site that needs neither
  * gets the plain helper.
  */
-export function imageSvelte(entrances = false, parallax = false): string {
-  const framing = entrances || parallax;
+export function imageSvelte(entrances = false, parallax = false, zoom = false): string {
+  const framing = entrances || parallax || zoom;
+  const framedBy = [...(entrances ? ['entering'] : []), ...(parallax ? ['frame'] : []), ...(zoom ? ['zoom'] : [])];
   return `<script>
 	/**
 	 * Renders a resolved image, or a neutral placeholder when no image is chosen.
@@ -120,10 +121,16 @@ export function imageSvelte(entrances = false, parallax = false): string {
        : ''
    }`
        : ''
+   }${
+     zoom
+       ? `
+	 * An image that zooms on hover with nothing around it to clip it (\`zoom\`, see the Zoom image hover effect) sits
+	 * in the same frame, so its picture scales inside the image's own edges.`
+       : ''
    }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${parallax ? 'frame = false, ' : ''}${entrances ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${parallax ? 'frame = false, ' : ''}${zoom ? 'zoom = false, ' : ''}${entrances ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
     framing
       ? `${
           entrances
@@ -131,7 +138,7 @@ export function imageSvelte(entrances = false, parallax = false): string {
 	const entering = $derived(${JSON.stringify(IMAGE_APPEAR_PRESETS).replace(/"/g, "'").replace(/,/g, ', ')}.includes(appear));`
             : ''
         }
-	const framed = $derived(${entrances && parallax ? '(entering || frame)' : entrances ? 'entering' : 'frame'} && !!image?.src);${
+	const framed = $derived(${framedBy.length > 1 ? `(${framedBy.join(' || ')})` : framedBy[0]} && !!image?.src);${
     entrances
       ? `
 	// The placeholder has nothing to settle or uncover: it shows at once. Any other entrance is the image's own, as ever.
@@ -236,7 +243,7 @@ export function imageSvelte(entrances = false, parallax = false): string {
 	}${
     framing
       ? `
-	/* A picture ${entrances ? 'entering' : 'drifting as the page scrolls'} sits in its frame, which is the image to the page: it takes the image's place, size and
+	/* A picture ${entrances ? 'entering' : parallax ? 'drifting as the page scrolls' : 'zooming on hover'} sits in its frame, which is the image to the page: it takes the image's place, size and
 	   styles, and clips the <picture>, which fills it and clips the <img>, which fills that in turn (stretched to a
 	   frame whose height is capped too) and keeps its fit and focus. Any style of the image's beats these. */
 	:global(:where(.so-img-frame)) {

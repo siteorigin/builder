@@ -257,6 +257,22 @@ describe('hover presets in the document', () => {
     expect((home(s).nodes[pic] as ImageNode).zoomFrame).toBe(true);
     s = apply(s, [preset(s, pic, 'zoom-image', false, { scope: 'desktop' })]);
     expect(home(s).nodes[pic]).toEqual(before);
+    // A scale set by hand over it keeps the box, which goes once no state scales the picture: cleared, or reset.
+    const set = (value: number | null): EditOperation => ({
+      type: 'node.setStyle',
+      owner: o,
+      nodeId: pic,
+      scope: 'base',
+      state: 'hover',
+      property: 'scale',
+      value
+    });
+    s = apply(s, [preset(s, pic, 'zoom-image', true), set(1.06)]);
+    expect((home(s).nodes[pic] as ImageNode).zoomFrame).toBe(true);
+    expect(hoverPresetMatch(home(s).nodes[pic].styles, 'zoom-image')).toBe('none');
+    expect((apply(s, [set(null)]).pages[s.site.homePageId].nodes[pic] as ImageNode).zoomFrame).toBeUndefined();
+    const reset = apply(s, [{ type: 'node.resetStyles', owner: o, nodeId: pic }]);
+    expect((reset.pages[s.site.homePageId].nodes[pic] as ImageNode).zoomFrame).toBeUndefined();
     // A picture whose frame already clips it scales in that frame, as before, and takes no box of its own.
     let t = withTargets();
     t = apply(t, [preset(t, 'n_pic', 'zoom-image', true)]);
@@ -422,6 +438,19 @@ describe('hover presets in the stylesheet', () => {
       `@media ${MOTION_OK_QUERY} {\n\t${card}:where(:focus-visible, .so-action:focus-visible > *, :has(:focus-visible)) {\n\t\t--_so-translate-y: -4px;`
     );
     expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t.${pageNodeClass('n_pic')}:where(:hover) {\n\t\t\tscale: 1.04;`);
+    // A picture zooming in a box of its own scales inside it; a resting scale stays the box's (#4096).
+    let z = apply(s, [
+      preset(s, 'n_loose', 'zoom-image', true),
+      { type: 'node.setStyle', owner: owner(s), nodeId: 'n_loose', scope: 'base', property: 'scale', value: 0.8 }
+    ]);
+    const zcss = generateSiteCss(z);
+    const loose = `.${pageNodeClass('n_loose')}`;
+    expect(zcss).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t${loose}:where(:hover) > picture > img {\n\t\t\tscale: 1.04;`);
+    expect(zcss).toMatch(new RegExp(`\\${loose} \\{[^}]*scale: 0\\.8;`));
+    expect(zcss).not.toMatch(new RegExp(`\\${loose} > picture > img \\{[^}]*\\bscale:`));
+    expect(zcss).toMatch(new RegExp(`\\${loose} > picture > img \\{[^}]*transition-duration`));
+    z = apply(z, [preset(z, 'n_loose', 'zoom-image', false)]);
+    expect(generateSiteCss(z)).not.toContain(`${loose} > picture`);
     // No state rule outside that query moves anything.
     const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{\n(\t+)[^\n]*\{[^}]*\}\n\t*\}/g, '');
     expect(outside).not.toMatch(/:where\(:(hover|focus-visible)[^{]*\{[^}]*(--_so-translate-y: -4px|scale: 1\.04)/);
