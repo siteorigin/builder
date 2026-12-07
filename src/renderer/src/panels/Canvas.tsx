@@ -24,7 +24,7 @@ import { applyOps } from '../store';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
-import { treeFor } from '@shared/model';
+import { refExists, treeFor } from '@shared/model';
 import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
@@ -186,6 +186,7 @@ import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNo
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
+import { moveAxis, type MoveAxis } from './canvas/move-direction';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
@@ -446,6 +447,27 @@ export function Canvas() {
   const [stepBlocked, setStepBlocked] = useState<{ key: string; prev: boolean; next: boolean } | null>(null);
   // What the page shows can change without a new version of the project (an answer opened): a new pick asks again.
   useEffect(() => setStepBlocked(null), [selection && refKey(selection)]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Which way the selection's siblings sit on the page at the size being previewed (side by side, or stacked), for what
+   *  the Move commands are called; an answer stands for its selection until the project or width changes and it is measured again. */
+  const menuAsked = useRef(0);
+  const [siblingAxis, setSiblingAxis] = useState<{ sel: string; key: string; axis: MoveAxis } | null>(null);
+  const axisKey = selection ? `${refKey(selection)}@${snapshot?.revision ?? 0}@${viewport}@${applied}` : '';
+  useEffect(() => {
+    const sel = getState().selection;
+    if (!sel) return;
+    let live = true;
+    const requests: string[] = [];
+    void (async () => {
+      const axis = await measureAxisFor(sel, requests);
+      for (const id of requests) measureWaiters.current.delete(id);
+      if (live && axis) setSiblingAxis({ sel: refKey(sel), key: axisKey, axis });
+    })();
+    return () => {
+      live = false;
+      for (const id of requests) measureWaiters.current.delete(id);
+    };
+  }, [axisKey, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moveAxisNow: MoveAxis = siblingAxis && selection && siblingAxis.sel === refKey(selection) ? siblingAxis.axis : 'vertical';
   const menu = useMenu();
   // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
   const offer = useStore((s) => `${structureOffered(s)}:${editWithAiOffered(s)}`);
@@ -2231,14 +2253,73 @@ export function Canvas() {
 
   /** See openCanvasContextMenu. */
   function openContextMenu(x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) {
-    openCanvasContextMenu(
-      { state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove },
-      x,
-      y,
-      ref,
-      trigger,
-      focusLast
+    const open = (axis: MoveAxis) =>
+      openCanvasContextMenu(
+        {
+          state,
+          mode,
+          devMode,
+          definitionMode,
+          menu,
+          wrapRef,
+          canvasRef,
+          startTextEditFromChrome,
+          canEditTextFromChrome,
+          announcedMove,
+          moveAxis: axis
+        },
+        x,
+        y,
+        ref,
+        trigger,
+        focusLast
+      );
+    // A menu on an element other than the selection (a right-click that selects it) names its moves by measuring its own
+    // siblings first, not by the last selection's.
+    const asked = ++menuAsked.current;
+    if (!ref || (selection && sameRef(ref, selection) && siblingAxis?.key === axisKey)) open(moveAxisNow);
+    else {
+      const page = getState().pageId;
+      const requests: string[] = [];
+      void measureAxisFor(ref, requests).then((axis) => {
+        for (const id of requests) measureWaiters.current.delete(id);
+        // Another menu asked for meanwhile is the one that opens.
+        const now = getState();
+        if (menuAsked.current === asked && now.pageId === page && now.snapshot && refExists(now.snapshot.state, ref)) open(axis ?? 'vertical');
+      });
+    }
+  }
+
+  /** Which way the siblings of `ref` sit on the page at the size being previewed; null when it has none to move among. */
+  async function measureAxisFor(ref: ElementRef, requests: string[]): Promise<MoveAxis | null> {
+    // A page still showing an older version of the project would answer for the old layout.
+    for (let i = 0; i < 6 && shownRevision.current < (getState().snapshot?.revision ?? 0); i++)
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    const s = getState();
+    const st = s.snapshot?.state;
+    const t = structuralTarget(ref);
+    const tree = st && t ? treeFor(st, t.owner) : null;
+    const info = tree && t ? findParent(tree, t.nodeId) : null;
+    if (!t || !info || info.list.length < 2) return null;
+    const itemPath = ref.itemPath;
+    const descs = info.list.map(
+      (id) =>
+        descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? {
+          ctx: '',
+          node: '',
+          items: ''
+        }
     );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const measured = await Promise.race([
+        measureDescs(descs, requests),
+        new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 1500)))
+      ]);
+      return measured ? moveAxis(measured, info.index) : 'vertical';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -4345,6 +4426,7 @@ export function Canvas() {
                 item={itemStep(state, selection, templateMode ?? undefined)}
                 repeatsLabel={selLabel ? `${selLabel.toLowerCase()}${/s$/.test(selLabel) ? '' : 's'}` : 'items'}
                 sib={siblings(state, structuralTarget(selection))}
+                axis={moveAxisNow}
                 onWidth={setChipW}
                 onLostFocus={() => canvasRef.current?.focus({ preventScroll: true })}
                 onMore={(el, focusLast) => openContextMenu(0, 0, selection, el, focusLast)}
