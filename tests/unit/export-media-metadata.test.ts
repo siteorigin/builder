@@ -2,8 +2,8 @@
  * A website export ships videos and recordings without where they were recorded or what recorded them (#2197): the
  * staged copy is cleaned before the build, the finished build is checked again, and the project keeps its originals.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,8 +19,15 @@ import {
   uncleanableMessage
 } from '../../src/main/export';
 import { cleanMedia } from '../../src/main/project/media-metadata';
+import { unpackWithin } from '../../src/main/precompressed';
 import { fieldRecording, id3, mpegFrame, phoneClip, recordedWebm } from './fixtures/media';
 import { geotaggedJpeg } from './fixtures/photos';
+
+// The real unpacking, watched for the limit each copy is unpacked within.
+vi.mock('../../src/main/precompressed', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/precompressed')>();
+  return { ...real, unpackWithin: vi.fn(real.unpackWithin) };
+});
 
 const dirs: string[] = [];
 const temp = () => {
@@ -110,8 +117,8 @@ describe('website videos and recordings', () => {
   it('makes again a precompressed copy that would unpack to more than the clean file, by either codec', async () => {
     const state = createStarterState('blank', 'Test', false);
     const clean = cleanMedia(phoneClip().file)!.data;
-    // The clean file followed by 16 MB more: each copy is small, and is never unpacked past the file's own size.
-    const longer = Buffer.concat([clean, Buffer.alloc(16 * 1024 * 1024)]);
+    // The clean file followed by 1 MB more: each copy is small, and is never unpacked past the file's own size.
+    const longer = Buffer.concat([clean, Buffer.alloc(1024 * 1024)]);
     const fast = { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } };
     for (const [siblings, rebuilt] of [
       [{ '.br': brotliCompressSync(longer, fast) }, '.br'],
@@ -123,8 +130,47 @@ describe('website videos and recordings', () => {
       expect(await cleanWebsiteMedia(dir, state)).toEqual({ located: [], failed: [] });
       expect(readFileSync(join(dir, 'static/clean.mp4')).equals(clean)).toBe(true);
       expect(brotliDecompressSync(readFileSync(join(dir, 'static/clean.mp4.br'))).equals(clean), rebuilt).toBe(true);
+      // A codec the build did not use gets no copy.
       if (rebuilt === '.gz') expect(gunzipSync(readFileSync(join(dir, 'static/clean.mp4.gz'))).equals(clean)).toBe(true);
+      else expect(existsSync(join(dir, 'static/clean.mp4.gz'))).toBe(false);
     }
+  });
+
+  it('unpacks each precompressed copy beside a clean file within that file’s own size, and keeps one that holds it', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const dir = temp();
+    const files = {
+      'static/clean.mp4': cleanMedia(phoneClip().file)!.data,
+      'static/song.mp3': Buffer.concat([mpegFrame(0x11), mpegFrame(0x22)])
+    };
+    expect(files['static/clean.mp4'].length).not.toBe(files['static/song.mp3'].length);
+    const copies: Record<string, Buffer> = {};
+    for (const [rel, bytes] of Object.entries(files)) {
+      expect(cleanMedia(bytes)!.changed, rel).toBe(false);
+      put(dir, rel, bytes);
+      // Packed other than export would pack them, so a copy made again would show.
+      copies[`${rel}.br`] = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } });
+      copies[`${rel}.gz`] = gzipSync(bytes, { level: 9, memLevel: 9, strategy: constants.Z_FILTERED });
+      expect(copies[`${rel}.br`].equals(brotliCompressSync(bytes)), rel).toBe(false);
+      expect(copies[`${rel}.gz`].equals(gzipSync(bytes)), rel).toBe(false);
+    }
+    for (const [rel, bytes] of Object.entries(copies)) put(dir, rel, bytes);
+    vi.mocked(unpackWithin).mockClear();
+    expect(await cleanWebsiteMedia(dir, state)).toEqual({ located: [], failed: [] });
+    expect(
+      vi
+        .mocked(unpackWithin)
+        .mock.calls.map(([ext, packed, max]) => [ext, packed.length, max])
+        .sort()
+    ).toEqual(
+      Object.entries(files)
+        .flatMap(([rel, bytes]) => [
+          ['.br', copies[`${rel}.br`].length, bytes.length],
+          ['.gz', copies[`${rel}.gz`].length, bytes.length]
+        ])
+        .sort()
+    );
+    for (const [rel, bytes] of Object.entries(copies)) expect(readFileSync(join(dir, rel)).equals(bytes), rel).toBe(true);
   });
 
   it('names every video or recording it could not clean, and the export stops on photos first', async () => {

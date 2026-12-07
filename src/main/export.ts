@@ -1654,7 +1654,8 @@ const INLINE_MEDIA =
 async function rewriteBuilt(path: string, bytes: Buffer) {
   await atomicWrite(path, bytes);
   for (const ext of PRECOMPRESSED) {
-    const there = await fs.access(path + ext).then(
+    // Followed through a link on every system, as existsSync was: a link to nothing is no copy.
+    const there = await fs.stat(path + ext).then(
       () => true,
       () => false
     );
