@@ -88,15 +88,16 @@ describe('which model describes an image', () => {
         { provider: 'openai', model: 'gpt-6-luna' }
       ]
     });
-    // Alone, when the author's provider can't describe images.
-    for (const f of [
-      facts({ provider: 'siteorigin', local: tunedHere }),
-      facts({ routing: 'automatic', local: tunedHere }),
-      facts({ models: { ...facts().models, openai: 'my-deployment' }, local: tunedHere }),
-      // Chosen as the provider too: tried once.
-      facts({ provider: 'local', local: tunedHere })
-    ])
-      expect(describerPlan(f, TUNED)).toEqual({ tries: [{ provider: 'local', model: 'builder-tuned', fineTuned: true }] });
+    // Alone, when the author's provider can't describe images, which is said if it can't either.
+    const tunedOnly = [{ provider: 'local', model: 'builder-tuned', fineTuned: true }];
+    for (const [f, otherwise] of [
+      [facts({ provider: 'siteorigin', local: tunedHere }), 'no-vision-model'],
+      [facts({ routing: 'automatic', local: tunedHere }), 'no-vision-model'],
+      [facts({ models: { ...facts().models, openai: 'my-deployment' }, local: tunedHere }), 'custom-model']
+    ] as const)
+      expect(describerPlan(f, TUNED)).toEqual({ tries: tunedOnly, otherwise: expect.objectContaining({ unavailable: otherwise }) });
+    // Chosen as the provider too: tried once, and nothing else is left to say.
+    expect(describerPlan(facts({ provider: 'local', local: tunedHere }), TUNED)).toEqual({ tries: tunedOnly });
     // On another computer it is no tier of its own; chosen as the provider, it is tried as any local model.
     const remote = { model: 'builder-tuned', server: 'http://studio.lan:8080' };
     expect(describerPlan(facts({ local: remote }), TUNED)).toEqual({ tries: [{ provider: 'openai', model: 'gpt-6-luna' }] });
@@ -171,10 +172,13 @@ describe('what the answer becomes', () => {
     ['**ALT:** A red door.', 'A red door.'],
     ['ALT: An image of a red door.', 'A red door.'],
     ['ALT: Photo showing two dogs on a beach.', 'Two dogs on a beach.'],
-    ['ALT: A close-up photo of rye bread.', 'Rye bread.'],
+    // A kind of picture that says something is kept.
+    ['ALT: A close-up photo of rye bread.', 'A close-up photo of rye bread.'],
+    ['ALT: A black-and-white photo of a door.', 'A black-and-white photo of a door.'],
+    ['ALT: Screenshot of the booking form.', 'Screenshot of the booking form.'],
+    ['Decorative? No, it shows a door.\nALT: A red door.', 'A red door.'],
     ['ALT: A sign reading “Open”, above a red door.', 'A sign reading “Open”, above a red door.'],
     ['ALT: "Open" sign on a "red" door', '"Open" sign on a "red" door'],
-    ['A red door.', 'A red door.'],
     ['Looking at the picture.\nALT: A red door.\nThat is all.', 'A red door.'],
     ['```\nALT: A red   door.\n```', 'A red door.']
   ])('%j', (reply, text) => {
@@ -182,7 +186,14 @@ describe('what the answer becomes', () => {
   });
 
   it('reads the decorative verdict', () => {
-    for (const reply of ['DECORATIVE', 'decorative.', '**DECORATIVE**', 'I see a pattern.\nDECORATIVE'])
+    for (const reply of [
+      'DECORATIVE',
+      'decorative.',
+      'Decorative!',
+      '**DECORATIVE**',
+      'I see a pattern.\nDECORATIVE',
+      '```\nDECORATIVE\n```'
+    ])
       expect(parseDescription(reply), reply).toEqual({ ok: true, description: { kind: 'decorative' } });
     // A description that happens to start with the word is a description.
     expect(parseDescription('ALT: Decorative tiles around a fountain.')).toEqual(alt('Decorative tiles around a fountain.'));
@@ -194,7 +205,16 @@ describe('what the answer becomes', () => {
       ok: false,
       message: 'The model’s description was longer than 300 characters, so it wasn’t used. Try again, or write one yourself.'
     });
-    for (const reply of ['', 'ALT:', 'ALT: ""', 'First line.\nSecond line.'])
+    // A reply without the form asked for (a remark, a refusal) is no answer.
+    for (const reply of [
+      '',
+      'ALT:',
+      'ALT: ""',
+      'A red door.',
+      'I can’t tell what’s in this image.',
+      'First line.\nSecond line.',
+      'Decorative? No.'
+    ])
       expect(parseDescription(reply), reply).toEqual({ ok: false, message: 'The model’s answer could not be used as alt text.' });
   });
 });
@@ -301,13 +321,16 @@ function deps(over: Partial<DescriberDeps> = {}, f: Partial<DescriberFacts> = {}
   const local = adapter('ALT: Une porte.');
   const d: DescriberDeps = {
     aiOn: () => true,
-    facts: async () => (log.push('facts'), facts(f)),
+    facts: async () => (log.push('facts'), { facts: facts(f), local: 'endpoint-as-read' }),
     key: async (p) => (log.push(`key:${p}`), `sk-${p}`),
     openHosted: async (p, key, model) => (
       log.push(`open:${p}:${model}:${key}`),
       { adapter: (p === 'openai' ? openai : anthropic).adapter }
     ),
-    openLocal: async (model) => (log.push(`local:${model}`), { adapter: local.adapter, model: model || 'qwen3.5:4b' }),
+    openLocal: async (model, server) => (
+      log.push(`local:${model}@${String(server)}`),
+      { adapter: local.adapter, model: model || 'qwen3.5:4b' }
+    ),
     copy: async (dir, asset) => (log.push(`copy:${dir}:${asset.id}`), COPY),
     admit: () => null,
     ...over
@@ -355,7 +378,7 @@ describe('describing an image', () => {
     });
     const refused = deps({
       openHosted: async () => ({
-        adapter: adapter([{ type: 'error', code: 'auth', message: 'The key was refused.', retryable: false }]).adapter
+        adapter: adapter([{ type: 'error', code: 'auth', message: 'The key was refused.' }]).adapter
       })
     });
     expect(await createImageDescriber(refused.d).describe(target)).toEqual({
@@ -397,7 +420,18 @@ describe('describing an image', () => {
       { profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) },
       { provider: 'siteorigin', local: tunedHere }
     );
-    expect(await createImageDescriber(alone.d).describe(target)).toMatchObject({ reason: 'unavailable', unavailable: 'local-unavailable' });
+    // Alone, what is said is why the author's own provider can't: what they can change.
+    expect(await createImageDescriber(alone.d).describe(target)).toMatchObject({ reason: 'unavailable', unavailable: 'no-vision-model' });
+    // The server, as Settings were read for this description, is the one opened.
+    expect(here.log).toContain('local:builder-tuned@endpoint-as-read');
+    // A local server that won't take the picture once it is sent: OpenAI's light model describes it instead.
+    const refuses = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
+    const handedOn = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: refuses.adapter, model: m }) }, { local: tunedHere });
+    expect(await createImageDescriber(handedOn.d).describe(target)).toMatchObject({
+      ok: true,
+      by: { provider: 'openai', model: 'gpt-6-luna' }
+    });
+    expect([refuses.sent.length, handedOn.openai.sent.length]).toEqual([1, 1]);
     // A local model whose server says it takes no pictures, or that answers so: the next model describes it.
     const blind = adapter('ALT: x', { vision: false });
     const fallback = deps(
@@ -412,9 +446,7 @@ describe('describing an image', () => {
         'qwen3:8b can’t see images, so it can’t describe them. Choose a local model that can see images, or add an OpenAI or Anthropic key in Settings.'
     });
     expect(blind.sent).toHaveLength(0);
-    const refusing = adapter([
-      { type: 'error', code: 'invalid_request', message: 'image input is not supported', retryable: false, noVision: true }
-    ]);
+    const refusing = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', noVision: true }]);
     const tries = deps(
       { openLocal: async (m) => ({ adapter: refusing.adapter, model: m }) },
       { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } }
@@ -523,9 +555,19 @@ describe('stopping a description', () => {
     const first = deps();
     expect(await createImageDescriber(first.d).describe(target, { signal: stop.signal })).toMatchObject({ reason: 'cancelled' });
     expect(first.openai.sent).toHaveLength(0);
+    // Or while its picture is being made ready.
+    const later = new AbortController();
+    const waiting = deferred<ModelCopyResult>();
+    const second = deps({ copy: () => waiting.promise });
+    const pending = createImageDescriber(second.d).describe(target, { signal: later.signal });
+    await tick();
+    later.abort();
+    waiting.resolve(COPY);
+    expect(await pending).toMatchObject({ reason: 'cancelled' });
+    expect(second.openai.sent).toHaveLength(0);
     // Mid-answer: the model's request is stopped with it.
     const answering = deferred<void>();
-    let seen: AbortSignal | null = null;
+    const seen: { signal: AbortSignal | null } = { signal: null };
     const slow = adapter(() =>
       (async function* () {
         await answering.promise;
@@ -533,13 +575,13 @@ describe('stopping a description', () => {
       })()
     );
     const stream = slow.adapter.streamTurn.bind(slow.adapter);
-    slow.adapter.streamTurn = (req, signal) => ((seen = signal), stream(req, signal));
+    slow.adapter.streamTurn = (req, signal) => ((seen.signal = signal), stream(req, signal));
     const mid = deps({ openHosted: async () => ({ adapter: slow.adapter }) });
     const describer = createImageDescriber(mid.d);
     const asked = describer.describe(target);
-    while (!seen) await tick();
+    while (!seen.signal) await tick();
     describer.stopAll();
-    expect(seen!.aborted).toBe(true);
+    expect(seen.signal.aborted).toBe(true);
     answering.resolve();
     expect(await asked).toMatchObject({ ok: false, reason: 'cancelled' });
     // The project closed or another opened meanwhile.
@@ -560,7 +602,7 @@ describe('stopping a description', () => {
     const anthropicCopy = deferred<ModelCopyResult>();
     let provider: 'openai' | 'anthropic' = 'openai';
     const { d, openai, anthropic, log } = deps({
-      facts: async () => facts({ provider }),
+      facts: async () => ({ facts: facts({ provider }), local: null }),
       copy: (_dir, asset) => (asset.id === 'other' ? anthropicCopy.promise : copying.promise)
     });
     const describer = createImageDescriber(d);
@@ -593,19 +635,56 @@ describe('stopping a description', () => {
     expect(await describer.describe(target)).toMatchObject({ ok: true, by: { provider: 'openai' } });
   });
 
-  it('stops descriptions on a local server no longer allowed', async () => {
+  it('stops descriptions on a local server no longer allowed, and opens none read of it before', async () => {
+    const remote = { provider: 'local' as const, local: { model: 'qwen3.5:4b', server: 'http://studio.lan:8080' } };
     const opening = deferred<void>();
+    const signals: AbortSignal[] = [];
     const { d, local } = deps(
-      { openLocal: async (model) => (await opening.promise, { adapter: local.adapter, model }) },
-      { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://studio.lan:8080' } }
+      { openLocal: async (model, _server, signal) => (signals.push(signal), await opening.promise, { adapter: local.adapter, model }) },
+      remote
     );
     const describer = createImageDescriber(d);
     const asked = describer.describe(target);
-    await tick();
+    while (!signals.length) await tick();
     describer.stopProvider('openai');
+    expect(signals[0].aborted).toBe(false);
     describer.stopProvider('local');
+    expect(signals[0].aborted).toBe(true);
     opening.resolve();
     expect(await asked).toMatchObject({ ok: false, reason: 'cancelled' });
     expect(local.sent).toHaveLength(0);
+    // One that read Settings (the server's address, with permission still given) before it was withdrawn never opens it.
+    const reading = deferred<void>();
+    const before = deps({ facts: async () => (await reading.promise, { facts: facts(remote), local: 'as read' }) }, remote);
+    const withdrawn = createImageDescriber(before.d);
+    const stale = withdrawn.describe(target);
+    await tick();
+    withdrawn.stopProvider('local');
+    reading.resolve();
+    expect(await stale).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(before.log.filter((l) => l.startsWith('local:'))).toEqual([]);
+  });
+
+  it('opens no local server with a key that is being removed, nor sends to one after', async () => {
+    const remote = { provider: 'local' as const, local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:8080' } };
+    // Asked while the key's removal is being saved.
+    const { d, log, local } = deps({}, remote);
+    const describer = createImageDescriber(d);
+    const removed = describer.removingKey('local');
+    expect(await describer.describe(target)).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(log.filter((l) => l.startsWith('local:'))).toEqual([]);
+    removed();
+    expect(await describer.describe(target)).toMatchObject({ ok: true, by: { provider: 'local' } });
+    // Opened before the removal: it stops, and its picture is never sent.
+    const copying = deferred<ModelCopyResult>();
+    const early = deps({ copy: () => copying.promise }, remote);
+    const first = createImageDescriber(early.d);
+    const asked = first.describe(target);
+    while (!early.log.some((l) => l.startsWith('local:'))) await tick();
+    const done = first.removingKey('local');
+    done();
+    copying.resolve(COPY);
+    expect(await asked).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect([early.local.sent.length, local.sent.length]).toEqual([0, 1]);
   });
 });

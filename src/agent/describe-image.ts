@@ -66,8 +66,13 @@ export const unavailableMessages = {
  * it). OpenAI and Anthropic describe with their light model, but only while the model Settings choose for them is one
  * the app knows sees pictures: a custom ID may be a deployment that serves nothing else. A general local model counts
  * when it is the provider; it too is tried and kept only if it sees pictures. The free SiteOrigin tier reads text only.
+ * `otherwise`: why the author's provider can't describe images, when only the fine-tuned model is left to try; it is
+ * what to say if that one can't either.
  */
-export function describerPlan(f: DescriberFacts, profiles = LOCAL_MODEL_PROFILES): { tries: Describer[] } | Unavailable {
+export function describerPlan(
+  f: DescriberFacts,
+  profiles = LOCAL_MODEL_PROFILES
+): { tries: Describer[]; otherwise?: Unavailable } | Unavailable {
   if (!f.on) return { unavailable: 'ai-off', message: AI_OFF_MESSAGE };
   const tries: Describer[] = [];
   const localModel = f.local.model?.trim() ?? '';
@@ -92,7 +97,7 @@ export function describerPlan(f: DescriberFacts, profiles = LOCAL_MODEL_PROFILES
       own === 'siteorigin'
         ? { unavailable: 'no-vision-model', message: unavailableMessages.hostedTextOnly }
         : { unavailable: 'no-vision-model', message: unavailableMessages.noFrontier };
-  return tries.length ? { tries } : none;
+  return tries.length ? { tries, otherwise: none } : none;
 }
 
 /** The most characters of the text around a placement the model is given. */
@@ -124,9 +129,14 @@ export function describeInstruction(o: { language: string; pageTitle?: string; n
   return lines.join('\n');
 }
 
-/** Opening words that say only that this is a picture, in the forms models write them. */
-const PICTURE_OF =
-  /^(?:(?:an?|the)\s+)?(?:(?:close-up|closeup|black-and-white|black and white|color|colour|stock)\s+)?(?:image|picture|photo|photograph|illustration|graphic|drawing|rendering|screenshot)\s+(?:of|showing|that shows|depicting)\s+/i;
+/**
+ * Opening words that say only that this is a picture, in the forms models write them. A kind of picture that says
+ * something ("a black-and-white photo of", "a screenshot of", "an illustration of") is kept.
+ */
+const PICTURE_OF = /^(?:(?:an?|the)\s+)?(?:image|picture|photo|photograph)\s+(?:of|showing|that shows|depicting)\s+/i;
+
+const ALT_LABEL = /^alt(?:\s*text)?\s*:\s*/i;
+const DECORATIVE = /^decorative[.!]?$/i;
 
 /** Quotation marks that may wrap a whole answer, by the mark that opens them. */
 const QUOTES: Record<string, string> = { '"': '"', "'": "'", '“': '”', '‘': '’', '«': '»', '„': '“', '「': '」' };
@@ -148,14 +158,14 @@ export function parseDescription(
   const lines = reply
     .replace(/^```[a-z]*\s*|\s*```$/gi, '')
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\*\*/g, '').trim())
     .filter(Boolean);
-  // The answer is the line its label opens; a model that thought aloud first, or explained after, wrote others too.
-  const answer = lines.find((l) => /^(?:\*\*)?(?:alt(?:\s*text)?\s*:|decorative\b)/i.test(l)) ?? (lines.length === 1 ? lines[0] : null);
+  // The answer is the line in the form asked for: a label, or the verdict alone. A model that thought aloud first, or
+  // explained after, wrote other lines too; a reply with neither (a refusal, a remark) is no answer.
+  const answer = lines.find((l) => ALT_LABEL.test(l) || DECORATIVE.test(l));
   if (!answer) return { ok: false, message: 'The model’s answer could not be used as alt text.' };
-  const plain = answer.replace(/\*\*/g, '').trim();
-  if (/^decorative\W*$/i.test(plain)) return { ok: true, description: { kind: 'decorative' } };
-  let text = unquoted(plain.replace(/^alt(?:\s*text)?\s*:\s*/i, '').trim()).replace(/\s+/g, ' ');
+  if (DECORATIVE.test(answer)) return { ok: true, description: { kind: 'decorative' } };
+  let text = unquoted(answer.replace(ALT_LABEL, '').trim()).replace(/\s+/g, ' ');
   const stripped = text.replace(PICTURE_OF, '');
   if (stripped !== text && stripped) text = stripped[0].toLocaleUpperCase() + stripped.slice(1);
   if (!text) return { ok: false, message: 'The model’s answer could not be used as alt text.' };

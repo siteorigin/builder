@@ -4,12 +4,18 @@
  * and with nothing of the original's metadata.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { handleVariantRequest, MODEL_COPY_EDGE, renderModelCopy } from '../../src/main/project/image-variants';
+import {
+  handleVariantRequest,
+  MODEL_COPY_EDGE,
+  MODEL_COPY_MAX_BYTES,
+  renderModelCopy,
+  smallModelCopy
+} from '../../src/main/project/image-variants';
 import { createVariantClient, type VariantReply, type VariantRequest, type WorkerHandle } from '../../src/main/project/media-client';
 import { modelCopyOfLibraryImage } from '../../src/main/project/assets';
 import type { AssetRecord } from '@shared/types';
@@ -30,10 +36,9 @@ function project(files: Record<string, Buffer | string>): string {
   return dir;
 }
 
-/** The worker's answer for a library file, as main asks for it. */
-async function copyOf(path: string, mime: string, hash: string) {
-  const r = await handleVariantRequest({ id: 7, kind: 'model', path, data: new Uint8Array(0), mime, width: 0, hash });
-  return r;
+/** The worker's answer for a library file, as main asks for it: in `folder`, the real path of its project's static/assets/. */
+async function copyOf(path: string, mime: string, hash: string, folder = realpathSync(dirname(path))) {
+  return handleVariantRequest({ id: 7, kind: 'model', path, folder, data: new Uint8Array(0), mime, width: 0, hash });
 }
 const copied = (r: VariantReply) => {
   if (!r.ok || !r.model) throw new Error(`no copy: ${JSON.stringify(r)}`);
@@ -46,11 +51,18 @@ async function pixel(buf: Buffer, x: number, y: number) {
   return { r: data[i], g: data[i + 1], b: data[i + 2], a: data[i + 3] };
 }
 
-/** A camera photo: 3000 × 2000 stored, shown upright (EXIF orientation 6) as 2000 × 3000, with GPS, camera, XMP and a P3 profile. */
+/**
+ * A camera photo: 3000 × 2000 stored, its left third red and the rest blue, shown upright (EXIF orientation 6) as
+ * 2000 × 3000 with the red across its top, with GPS, camera, XMP and a P3 profile.
+ */
 async function cameraPhoto(): Promise<Buffer> {
-  return sharp({ create: { width: 3000, height: 2000, channels: 3, background: { r: 40, g: 120, b: 200 } } })
-    .withIccProfile('p3')
+  const red = await sharp({ create: { width: 1000, height: 2000, channels: 3, background: { r: 230, g: 20, b: 20 } } })
+    .png()
+    .toBuffer();
+  return sharp({ create: { width: 3000, height: 2000, channels: 3, background: { r: 20, g: 40, b: 230 } } })
+    .composite([{ input: red, left: 0, top: 0 }])
     .withMetadata({ orientation: 6 })
+    .withIccProfile('p3')
     .withExif({
       IFD0: { Make: 'Acme Phones', Model: 'Pocket 9' },
       IFD3: { GPSLatitudeRef: 'S', GPSLatitude: '33/1 52/1 1/1', GPSLongitudeRef: 'E', GPSLongitude: '151/1 12/1 1/1' }
@@ -67,8 +79,9 @@ describe('a model’s copy of a library image', () => {
       const photo = await cameraPhoto();
       // The fixture carries what must not travel.
       const source = await sharp(photo).metadata();
-      expect([source.orientation, !!source.exif, !!source.icc, !!source.xmp]).toEqual([6, true, true, true]);
+      expect([source.orientation, !!source.exif, !!source.xmp]).toEqual([6, true, true]);
       expect(source.exif!.toString('latin1')).toContain('Pocket 9');
+      expect(source.icc!.toString('latin1')).toContain('P\x003');
       const dir = project({ 'photo.jpg': photo });
       const r = await copyOf(join(dir, 'static', 'assets', 'photo.jpg'), 'image/jpeg', sha(photo));
       expect(r).toMatchObject({ id: 7, ok: true, model: { mime: 'image/jpeg', width: 683, height: MODEL_COPY_EDGE } });
@@ -77,6 +90,10 @@ describe('a model’s copy of a library image', () => {
       expect([m.format, m.width, m.height, m.space]).toEqual(['jpeg', 683, 1024, 'srgb']);
       expect([m.orientation, m.exif, m.icc, m.xmp, m.iptc]).toEqual([undefined, undefined, undefined, undefined, undefined]);
       for (const word of ['Pocket 9', 'Acme', 'xmpmeta', 'Exif']) expect(copy.toString('latin1')).not.toContain(word);
+      // Upright: the stored left third is across the top.
+      const top = await pixel(copy, 341, 100);
+      const below = await pixel(copy, 341, 800);
+      expect([top.r > 180, top.b < 90, below.r < 90, below.b > 180]).toEqual([true, true, true, true]);
     },
     IMAGE_WORK_MS
   );
@@ -101,7 +118,30 @@ describe('a model’s copy of a library image', () => {
       .png()
       .toBuffer();
     expect((await renderModelCopy(opaque, 'image/png')).mime).toBe('image/jpeg');
+    // One half-clear pixel, the last, is reason enough to stay a PNG.
+    const samples = Buffer.alloc(40 * 20 * 4, 255);
+    samples[samples.length - 1] = 128;
+    const almost = await sharp(samples, { raw: { width: 40, height: 20, channels: 4 } })
+      .png()
+      .toBuffer();
+    expect((await renderModelCopy(almost, 'image/png')).mime).toBe('image/png');
   });
+
+  it(
+    'is made smaller when its PNG would be too large to send',
+    async () => {
+      // A full-size picture of noise with see-through pixels: its PNG at 1024 pixels is over the limit.
+      const samples = randomBytes(1024 * 1024 * 4);
+      const noise = await sharp(samples, { raw: { width: 1024, height: 1024, channels: 4 } })
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      expect((await renderModelCopy(noise, 'image/png')).data.length).toBeGreaterThan(MODEL_COPY_MAX_BYTES);
+      const copy = await smallModelCopy(noise, 'image/png');
+      expect([copy.mime, copy.width, copy.height]).toEqual(['image/png', 768, 768]);
+      expect(copy.data.length).toBeLessThanOrEqual(MODEL_COPY_MAX_BYTES);
+    },
+    IMAGE_WORK_MS
+  );
 
   it('cleans an SVG and draws it at the copy’s size', async () => {
     const svg =
@@ -112,6 +152,15 @@ describe('a model’s copy of a library image', () => {
     expect(r).toMatchObject({ ok: true, model: { mime: 'image/jpeg', width: 1024, height: 512 } });
     const red = await pixel(copied(r), 512, 256);
     expect([red.r > 240, red.g < 16, red.b < 16]).toEqual([true, true, true]);
+    // Sized in inches, which librsvg draws at the square of the density: still drawn at the copy's size.
+    const inches =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1in" height="1in" viewBox="0 0 100 100"><rect width="100" height="100" fill="#0000ff"/></svg>';
+    const printed = project({ 'printed.svg': inches });
+    const big = await copyOf(join(printed, 'static', 'assets', 'printed.svg'), 'image/svg+xml', sha(Buffer.from(inches)));
+    expect(big).toMatchObject({ ok: true, model: { mime: 'image/jpeg' } });
+    const side = big.ok ? big.model!.width : 0;
+    expect(side).toBeGreaterThanOrEqual(1000);
+    expect(side).toBeLessThanOrEqual(1024);
     // Markup the cleaner refuses is no picture to describe.
     const broken = '<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY x "y"></svg>';
     const bad = project({ 'bad.svg': broken });
@@ -127,24 +176,27 @@ describe('a model’s copy of a library image', () => {
         .png()
         .toBuffer();
     const frames = [await frame(255, 0), await frame(0, 255)];
-    for (const [mime, moving] of [
+    for (const [mime, name, moving] of [
       [
         'image/gif',
+        'moving.gif',
         await sharp(frames, { join: { animated: true } })
           .gif()
           .toBuffer()
       ],
       [
         'image/webp',
+        'moving.webp',
         await sharp(frames, { join: { animated: true } })
           .webp({ lossless: true })
           .toBuffer()
       ]
     ] as const) {
       expect((await sharp(moving).metadata()).pages, mime).toBe(2);
-      const copy = await renderModelCopy(moving, mime);
-      expect([copy.width, copy.height], mime).toEqual([16, 16]);
-      const p = await pixel(copy.data, 8, 8);
+      const dir = project({ [name]: moving });
+      const r = await copyOf(join(dir, 'static', 'assets', name), mime, sha(moving));
+      expect(r, mime).toMatchObject({ ok: true, model: { width: 16, height: 16 } });
+      const p = await pixel(copied(r), 8, 8);
       expect(p.r, mime).toBeGreaterThan(200);
       expect(p.b, mime).toBeLessThan(50);
     }
@@ -166,6 +218,12 @@ describe('a model’s copy of a library image', () => {
     expect(missing.ok === false && missing.unreadable).toBeFalsy();
     symlinkSync(path, join(dir, 'static', 'assets', 'link.jpg'));
     expect(await copyOf(join(dir, 'static', 'assets', 'link.jpg'), 'image/jpeg', sha(photo))).toMatchObject({ ok: false });
+    // A folder that is not the project's own (one put in its place since main looked) is not read from.
+    const other = project({});
+    const swapped = await copyOf(path, 'image/jpeg', sha(photo), realpathSync(join(other, 'static', 'assets')));
+    expect(swapped).toMatchObject({ ok: false });
+    expect(swapped.ok === false && (swapped.unreadable || swapped.changed)).toBeFalsy();
+    expect(await copyOf(path, 'image/jpeg', sha(photo))).toMatchObject({ ok: true });
   });
 });
 
@@ -216,12 +274,12 @@ describe('the media client’s model copy', () => {
   it('asks the worker for the file by path and hash, and never sends a request cancelled while it waited', async () => {
     const workers: SilentWorker[] = [];
     const client = createVariantClient(() => (workers.push(new SilentWorker()), workers[workers.length - 1]));
-    const first = client.modelCopy('/p/static/assets/a.jpg', 'image/jpeg', 'abc', 100);
+    const first = client.modelCopy('/p/static/assets/a.jpg', '/p/static/assets', 'image/jpeg', 'abc', 100);
     const stop = new AbortController();
-    const second = client.modelCopy('/p/static/assets/b.jpg', 'image/jpeg', 'def', 100, stop.signal);
+    const second = client.modelCopy('/p/static/assets/b.jpg', '/p/static/assets', 'image/jpeg', 'def', 100, stop.signal);
     await new Promise((r) => setImmediate(r));
-    expect(workers[0].sent.map((m) => [m.kind, m.path, m.mime, m.hash])).toEqual([
-      ['model', '/p/static/assets/a.jpg', 'image/jpeg', 'abc']
+    expect(workers[0].sent.map((m) => [m.kind, m.path, m.folder, m.mime, m.hash])).toEqual([
+      ['model', '/p/static/assets/a.jpg', '/p/static/assets', 'image/jpeg', 'abc']
     ]);
     stop.abort();
     workers[0].reply({
@@ -234,10 +292,17 @@ describe('the media client’s model copy', () => {
     expect(await second).toEqual({ ok: false, unreadable: false });
     expect(workers[0].sent).toHaveLength(1);
     // A file changed since it was added is said to be so.
-    const third = client.modelCopy('/p/static/assets/c.jpg', 'image/jpeg', 'ghi');
+    const third = client.modelCopy('/p/static/assets/c.jpg', '/p/static/assets', 'image/jpeg', 'ghi');
     await new Promise((r) => setImmediate(r));
     workers[0].reply({ id: workers[0].sent[1].id, ok: false, error: 'changed', changed: true });
     expect(await third).toEqual({ ok: false, unreadable: false, changed: true });
+    // Unless it was cancelled once sent: then what the worker said is no one's.
+    const late = new AbortController();
+    const fourth = client.modelCopy('/p/static/assets/d.jpg', '/p/static/assets', 'image/jpeg', 'jkl', undefined, late.signal);
+    await new Promise((r) => setImmediate(r));
+    late.abort();
+    workers[0].reply({ id: workers[0].sent[2].id, ok: false, error: 'x', unreadable: true, changed: true });
+    expect(await fourth).toEqual({ ok: false, unreadable: false });
     client.stop();
   });
 });

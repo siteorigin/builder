@@ -57,6 +57,8 @@ export interface VariantRequest {
   maxEdge?: number;
   /** For a model's copy of a library image: the SHA-256 its bytes must have (its record's). */
   hash?: string;
+  /** For a model's copy of a library image: the real path of the project's static/assets/, which `path` must be in. */
+  folder?: string;
   /** For icons: each one's square size, and the opaque colour behind it when it has one. */
   icons?: IconSpec[];
   /** For icons: the picture is a file of the project's, cleaned here first when it is SVG (see renderSiteIcons). */
@@ -210,11 +212,12 @@ export interface VariantClient {
    */
   edit(buf: Buffer, mime: string, edit: ImageEdit, pixels?: number): Promise<EditResult>;
   /**
-   * A library image's small copy for a model to read (#4262), read from its file (`path`, typed `mime`) in the worker
-   * when its bytes have the SHA-256 `hash`: see renderModelCopy. `signal` cancels a request still waiting for the worker
-   * (one under way finishes, unseen). Never rejects.
+   * A library image's small copy for a model to read (#4262), read from its file (`path`, typed `mime`, directly in
+   * `folder`, the real path of the project's static/assets/) in the worker when its bytes have the SHA-256 `hash`: see
+   * renderModelCopy. `signal` cancels a request still waiting for the worker (one under way finishes, unseen). Never
+   * rejects.
    */
-  modelCopy(path: string, mime: string, hash: string, pixels?: number, signal?: AbortSignal): Promise<ModelCopyResult>;
+  modelCopy(path: string, folder: string, mime: string, hash: string, pixels?: number, signal?: AbortSignal): Promise<ModelCopyResult>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -496,12 +499,15 @@ export function createVariantClient(
           ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } }
           : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
       ),
-    modelCopy: (path, mime, hash, pixels, signal) =>
-      request({ kind: 'model', path, data: new Uint8Array(0), mime, width: 0, hash }, pixels, undefined, signal).then(
+    modelCopy: (path, folder, mime, hash, pixels, signal) =>
+      request({ kind: 'model', path, folder, data: new Uint8Array(0), mime, width: 0, hash }, pixels, undefined, signal).then(
         (r): ModelCopyResult =>
-          r?.ok && r.model && !signal?.aborted
-            ? { ok: true, copy: { ...r.model, data: toBuffer(r.model.data) } }
-            : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && r.changed ? { changed: true as const } : {}) }
+          // A cancelled request's answer, whatever it is, is no one's.
+          signal?.aborted || !r
+            ? { ok: false, unreadable: false }
+            : r.ok && r.model
+              ? { ok: true, copy: { ...r.model, data: toBuffer(r.model.data) } }
+              : { ok: false, unreadable: !r.ok && !!r.unreadable, ...(!r.ok && r.changed ? { changed: true as const } : {}) }
       ),
     opaque: (buf, mime, pixels) =>
       request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>

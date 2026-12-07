@@ -37,17 +37,21 @@ export interface DescribeTarget {
   nearbyText?: string;
 }
 
-export interface DescriberDeps {
+/** What the service needs, `L` being the local server as one reading of Settings names it (the address, key and model). */
+export interface DescriberDeps<L = unknown> {
   /** Whether AI features are on: read at once, so a request asked for after they go off is never admitted. */
   aiOn(): boolean;
-  /** One reading of the AI setup. */
-  facts(): Promise<DescriberFacts>;
+  /**
+   * One reading of the AI setup, and the local server as that reading names it: a local model is opened on that very
+   * server, so a server chosen meanwhile is never sent a picture meant for another.
+   */
+  facts(): Promise<{ facts: DescriberFacts; local: L }>;
   /** The provider's key, or null when it has none. Rejects when the saved keys can't be read. */
   key(provider: FrontierProvider): Promise<string | null>;
   /** A provider's adapter for `model`, or why it can't be made (its SDK failing to load). */
   openHosted(provider: FrontierProvider, key: string, model: string): Promise<{ adapter: AgentModelAdapter } | { error: string }>;
-  /** The local server's adapter for `model` ('' for its first) once it has answered, or why it can't be reached. */
-  openLocal(model: string, signal: AbortSignal): Promise<{ adapter: AgentModelAdapter; model: string } | { error: string }>;
+  /** `local`'s adapter for `model` ('' for its first) once the server has answered, or why it can't be reached. */
+  openLocal(model: string, local: L, signal: AbortSignal): Promise<{ adapter: AgentModelAdapter; model: string } | { error: string }>;
   /** The picture's small copy, made in the media worker (assets.ts modelCopyOfLibraryImage). */
   copy(dir: string, asset: AssetRecord, signal: AbortSignal): Promise<ModelCopyResult>;
   /** Null when a request may go to a model now, or why it may not (a test's request cap): asked just before each one. */
@@ -94,23 +98,35 @@ export function describeTarget(state: ProjectState, dir: string, raw: unknown): 
 
 export type ImageDescriber = ReturnType<typeof createImageDescriber>;
 
-export function createImageDescriber(deps: DescriberDeps) {
+export function createImageDescriber<L>(deps: DescriberDeps<L>) {
   /** Descriptions under way, each with the provider it has reached for (null before it has chosen). */
   const running = new Map<AbortController, { provider: ProviderId | null }>();
   /** The editor's requests under way, by their IDs. */
   const byRequest = new Map<string, AbortController>();
   /** Providers whose key is being removed: none of their keys is read meanwhile. */
   const removing = new Map<ProviderId, number>();
-  /** How many times each provider's key has been removed: a key read before a removal is not used after it. */
-  const removals = new Map<ProviderId, number>();
+  /**
+   * How many times each provider has been withdrawn (its key removed, a local server's permission taken back): what a
+   * description read of it before then (a key, a server's address) is never used after.
+   */
+  const revoked = new Map<ProviderId, number>();
 
   const stopWhere = (match: (provider: ProviderId | null) => boolean) => {
     for (const [ctl, at] of running) if (match(at.provider)) ctl.abort();
   };
 
-  async function run(target: DescribeTarget, ctl: AbortController, at: { provider: ProviderId | null }, current: () => boolean) {
+  async function run(
+    target: DescribeTarget,
+    ctl: AbortController,
+    at: { provider: ProviderId | null },
+    current: () => boolean,
+    revokedAt: ReadonlyMap<ProviderId, number>
+  ) {
     const signal = ctl.signal;
-    const facts = await deps.facts();
+    /** Whether `provider` has been withdrawn since this description was asked for, or its key is being removed now. */
+    const withdrawn = (provider: ProviderId) =>
+      (removing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
+    const { facts, local } = await deps.facts();
     if (signal.aborted) return CANCELLED;
     const plan = describerPlan(facts, deps.profiles);
     if ('unavailable' in plan) return { ok: false as const, reason: 'unavailable' as const, ...plan };
@@ -121,10 +137,10 @@ export function createImageDescriber(deps: DescriberDeps) {
     for (const t of plan.tries) {
       at.provider = t.provider;
       let opened: { adapter: AgentModelAdapter; model: string };
-      /** Whether the key this model was opened with has been removed since. */
-      let keyRemoved = () => false;
       if (t.provider === 'local') {
-        const made = await deps.openLocal(t.model, signal);
+        // The server, and its key, as Settings were read: never once either has been withdrawn since.
+        if (withdrawn('local')) return CANCELLED;
+        const made = await deps.openLocal(t.model, local, signal);
         if (signal.aborted) return CANCELLED;
         if ('error' in made) {
           last = { unavailable: 'local-unavailable', message: made.error };
@@ -137,18 +153,16 @@ export function createImageDescriber(deps: DescriberDeps) {
         opened = made;
       } else {
         const provider = t.provider;
-        const removed = removals.get(provider) ?? 0;
-        keyRemoved = () => (removing.get(provider) ?? 0) > 0 || (removals.get(provider) ?? 0) !== removed;
         let key: string | null;
         try {
-          key = keyRemoved() ? null : await deps.key(provider);
+          key = withdrawn(provider) ? null : await deps.key(provider);
         } catch (e) {
           if (signal.aborted) return CANCELLED;
           last = { unavailable: 'keys-unreadable', message: e instanceof Error ? e.message : String(e) };
           continue;
         }
         if (signal.aborted) return CANCELLED;
-        if (!key || keyRemoved()) {
+        if (!key || withdrawn(provider)) {
           last = { unavailable: 'no-key', message: unavailableMessages.noKey(provider) };
           continue;
         }
@@ -170,7 +184,7 @@ export function createImageDescriber(deps: DescriberDeps) {
               : 'This image’s file could not be read, so it wasn’t described.'
         };
       // The last moment anything can stop it: after this the request is sent.
-      if (keyRemoved() || !current()) return CANCELLED;
+      if (withdrawn(t.provider) || !current()) return CANCELLED;
       const refused = deps.admit();
       if (refused) return { ok: false as const, reason: 'failed' as const, message: refused };
       const reading = await readImage(
@@ -189,7 +203,8 @@ export function createImageDescriber(deps: DescriberDeps) {
       if (!parsed.ok) return { ok: false as const, reason: 'failed' as const, message: parsed.message };
       return { ok: true as const, description: parsed.description, by: { provider: t.provider, model: opened.model } };
     }
-    return { ok: false as const, reason: 'unavailable' as const, ...last! };
+    // The author's own provider's reason says what to change; otherwise, why the last model tried could not describe it.
+    return { ok: false as const, reason: 'unavailable' as const, ...(plan.otherwise ?? last!) };
   }
 
   return {
@@ -206,12 +221,13 @@ export function createImageDescriber(deps: DescriberDeps) {
       const ctl = new AbortController();
       const at = { provider: null as ProviderId | null };
       running.set(ctl, at);
+      const revokedAt = new Map(revoked);
       if (requestId !== undefined) byRequest.set(requestId, ctl);
       const stop = () => ctl.abort();
       if (opts.signal?.aborted) ctl.abort();
       else opts.signal?.addEventListener('abort', stop, { once: true });
       try {
-        return await run(target, ctl, at, opts.current ?? (() => true));
+        return await run(target, ctl, at, opts.current ?? (() => true), revokedAt);
       } catch (e) {
         return ctl.signal.aborted ? CANCELLED : { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
       } finally {
@@ -228,12 +244,16 @@ export function createImageDescriber(deps: DescriberDeps) {
       ctl?.abort();
       return !!ctl;
     },
-    /** Stop every description (AI features turned off, a test's time used up, the project closing). */
+    /** Stop every description (AI features turned off, a test's time used up, the project closing or another opening). */
     stopAll() {
       stopWhere(() => true);
     },
-    /** Stop every description that has reached for `provider` (its server no longer allowed, say). */
+    /**
+     * `provider` is withdrawn (a remote local server no longer allowed, say): every description that reached for it
+     * stops, and none asked for before now reaches for it later with what it read of it then.
+     */
     stopProvider(provider: ProviderId) {
+      revoked.set(provider, (revoked.get(provider) ?? 0) + 1);
       stopWhere((p) => p === provider);
     },
     /**
@@ -242,7 +262,7 @@ export function createImageDescriber(deps: DescriberDeps) {
      */
     removingKey(provider: ProviderId): () => void {
       removing.set(provider, (removing.get(provider) ?? 0) + 1);
-      removals.set(provider, (removals.get(provider) ?? 0) + 1);
+      revoked.set(provider, (revoked.get(provider) ?? 0) + 1);
       stopWhere((p) => p === provider);
       let done = false;
       return () => {

@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import {
   MAX_VARIANT_PIXELS,
@@ -357,11 +358,20 @@ export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL
   let density: number | undefined;
   if (mime === 'image/svg+xml') {
     buf = Buffer.from(sanitizeSvg(buf));
-    const meta = await sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' }).metadata();
-    const edge = Math.max(meta.width ?? 0, meta.height ?? 0);
-    // 72 dpi draws the SVG at its own size; drawn at the copy's size instead, so a small icon is read sharp. librsvg
-    // takes no more than 2400.
-    if (edge > 0) density = Math.min(2400, Math.max(1, (72 * maxEdge) / edge));
+    const svg = buf;
+    const edgeAt = async (d: number) => {
+      const meta = await sharp(svg, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', density: d }).metadata();
+      return Math.max(meta.width ?? 0, meta.height ?? 0);
+    };
+    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp. An
+    // SVG sized in pixels grows with the density, one sized in physical units (inches, centimetres) with its square, so
+    // how it grows is measured first. librsvg takes no more than 2400.
+    const edge = await edgeAt(72);
+    if (edge > 0) {
+      const grown = await edgeAt(144);
+      const power = grown > edge ? Math.log2(grown / edge) : 1;
+      density = Math.min(2400, Math.max(1, 72 * (maxEdge / edge) ** (1 / power)));
+    }
   }
   const open = () =>
     sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0, ...(density ? { density } : {}) });
@@ -681,8 +691,10 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
       // The library file is read here, never by the editor's main process. It may have been replaced outside the app
       // since it was imported, whatever its record says, so its bytes must be the picture its type names before
       // anything decodes them; an SVG is cleaned as it is drawn. Whatever stops the copy after the read is the picture's.
-      const read = await readLibraryPicture(m.path, tally);
-      if (!read) return { id: m.id, ok: false, error: 'The picture’s file could not be read.' };
+      // The folder the file is in is the project's own before and after it is read: never one put in its place meanwhile.
+      const inFolder = async () => !!m.folder && (await fs.realpath(dirname(m.path!)).catch(() => null)) === m.folder;
+      const read = (await inFolder()) ? await readLibraryPicture(m.path, tally) : null;
+      if (!read || !(await inFolder())) return { id: m.id, ok: false, error: 'The picture’s file could not be read.' };
       // Another picture in its file is not the one the library's copies and the record show: never described for it.
       if (createHash('sha256').update(read.buf).digest('hex') !== m.hash)
         return { id: m.id, ok: false, error: 'The picture’s file has changed since it was added.', changed: true };

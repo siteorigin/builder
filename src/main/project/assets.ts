@@ -1807,8 +1807,9 @@ export async function inspectLibraryImage(
 /**
  * A library image's small copy for a model to read (#4262), made in the media worker from its file, which the editor's
  * main process never reads: see renderModelCopy. The record names the file, and the project's documents can be edited
- * by hand, so only an image directly in the project's own static/assets/ is read, never through a linked folder, and
- * only while its bytes are the picture the record names. `signal` cancels it. Never rejects.
+ * by hand, so only an image directly in the project's own static/assets/ is read, never through a linked folder (the
+ * worker checks the folder again around its read), and only while its bytes are the picture the record names.
+ * `signal` cancels it. Never rejects.
  */
 export async function modelCopyOfLibraryImage(dir: string, record: AssetRecord, signal?: AbortSignal): Promise<ModelCopyResult> {
   if (!isLibraryImageFile(record)) return { ok: false, unreadable: false };
@@ -1817,7 +1818,7 @@ export async function modelCopyOfLibraryImage(dir: string, record: AssetRecord, 
     const assets = join(root, 'static', 'assets');
     if ((await fs.realpath(join(dir, 'static', 'assets'))) !== assets) return { ok: false, unreadable: false };
     const pixels = record.width && record.height ? record.width * record.height : undefined;
-    return await mediaWorker.modelCopy(join(assets, basename(record.file)), record.mime, record.hash, pixels, signal);
+    return await mediaWorker.modelCopy(join(assets, basename(record.file)), assets, record.mime, record.hash, pixels, signal);
   } catch {
     return { ok: false, unreadable: false };
   }

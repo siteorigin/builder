@@ -711,7 +711,11 @@ const menuCommands = createMenuCommands<BrowserWindow>({
   opening: () => controller.openingKey,
   send: (w, command) => w.webContents.send('menu:command', command)
 });
-controller.onOpeningChange = () => updateProjectMenu();
+controller.onOpeningChange = () => {
+  // A picture's description belongs to the opening it was asked in: none is sent once that opening has ended.
+  imageDescriber.stopAll();
+  updateProjectMenu();
+};
 controller.onRemoteState = () => updateProjectMenu();
 // The remote shell's canvas loads the host's preview from this computer's loopback server (#766), which serves only
 // requests carrying its secret: the editor's own window is given it, and nothing else on this computer is.
@@ -851,18 +855,21 @@ const imageDescriber = createImageDescriber({
     const s = (await loadSettings()).settings.ai;
     const endpoint = await localEndpoint(s);
     return {
-      on: aiFeaturesOn && s.enabled,
-      routing: s.routing,
-      provider: s.provider,
-      frontier: s.frontier,
-      models: s.models,
-      local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
+      facts: {
+        on: aiFeaturesOn && s.enabled,
+        routing: s.routing,
+        provider: s.provider,
+        frontier: s.frontier,
+        models: s.models,
+        local: { model: endpoint.model, server: localServerKey(endpoint.baseURL) }
+      },
+      local: endpoint
     };
   },
   key: async (provider) => (await getKey(provider))?.key ?? null,
   openHosted: (provider, key, model) => cloudProviders.adapter(provider, key, model),
-  openLocal: async (model, signal) => {
-    const endpoint = { ...(await localEndpoint()), model };
+  openLocal: async (model, local, signal) => {
+    const endpoint = { ...local, model };
     // A named model is opened without asking the server anything: it is asked first whether it serves that model, so a
     // server that is not running is said to be so before the picture is ever made ready.
     if (model) {
