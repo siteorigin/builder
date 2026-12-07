@@ -1284,7 +1284,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       out.push({
         severity: 'warning',
         code: 'ALT_MISSING',
-        message: `${label}: an image has no alternative text.`,
+        message: `${label}: an image has no alt text.`,
         owner,
         nodeId,
         ...withField(contentFieldHolding(state, shownNodes.get(nodeId) ?? tree.nodes[nodeId], (x) => x === v))
@@ -1344,7 +1344,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
           out.push({
             severity: 'warning',
             code: 'ALT_MISSING',
-            message: `${label}: the “${title}” card shows its page’s sharing image, which has no description. Add one to the image in the library, or choose an image for the card.`,
+            message: `${label}: the “${title}” card shows its page’s sharing image, which has no alt text. Add suggested alt text to the image in the library, or choose an image for the card.`,
             owner,
             nodeId: n.id
           });

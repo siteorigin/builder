@@ -294,7 +294,7 @@ await shot('picture-new-window', isPicture, LIGHT, { whole: true });
 const tiles = modal.locator('[role="option"]');
 await tiles.nth(1).click();
 await pause(200);
-const alt = modal.getByLabel(/description/i).first();
+const alt = modal.getByLabel(/alt text/i).first();
 if (!(await alt.inputValue())) await alt.fill('The studio from the door, wheels along the window and shelves of bisqueware');
 await modal.getByLabel(/caption/i).fill('The studio on a Saturday morning.');
 await shot(
@@ -358,7 +358,7 @@ await win.locator('.post-tools [aria-label="Picture"]').click();
 await until(isPicture, 'the picture dialog');
 await tiles.nth(0).click();
 await modal
-  .getByLabel(/description/i)
+  .getByLabel(/alt text/i)
   .first()
   .fill('Celadon bowls on the kiln shelf, just out of the firing');
 await modal.getByRole('button', { name: /Add picture/ }).click();

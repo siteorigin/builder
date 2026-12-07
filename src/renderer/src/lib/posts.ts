@@ -760,13 +760,13 @@ export function publishFindings(
   if (undescribed)
     out.push({
       kind: 'risk',
-      text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no description' : `${undescribed} pictures in the text have no description`}. Describe ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.`
+      text: `Accessibility: ${undescribed === 1 ? '1 picture in the text has no alt text' : `${undescribed} pictures in the text have no alt text`}. Add alt text to ${undescribed === 1 ? 'it' : 'each'}, or mark ${undescribed === 1 ? 'it' : 'them'} decorative.`
     });
   const featured = featuredPicture(state, entry);
   if (featured.assetId && !featured.decorative && !featured.alt.trim())
     out.push({
       kind: 'risk',
-      text: `Accessibility: the featured image has no description. Describe it in ${details}, or mark it decorative.`
+      text: `Accessibility: the featured image has no alt text. Add alt text in ${details}, or mark it decorative.`
     });
   // Where each shows: an entry with no page of its own is never a search result or a shared link.
   // Where each shows: an entry with no page of its own is never a search result or a shared link, and its own search

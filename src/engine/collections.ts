@@ -2794,7 +2794,7 @@ export function bodyImageProblems(
       out.push({
         severity: 'warning',
         code: 'ALT_MISSING',
-        message: `${what}: picture ${n} in its text has no description.`,
+        message: `${what}: picture ${n} in its text has no alt text.`,
         owner,
         site: `body|alt|${n}`
       });
@@ -2856,7 +2856,7 @@ function listCellProblems(
     {
       severity: 'warning',
       code: 'ALT_MISSING',
-      message: `${what} shows a picture with no description. Describe it, or mark it decorative.`,
+      message: `${what} shows a picture with no alt text. Add some, or mark it decorative.`,
       owner,
       site: `${site}|alt`
     }

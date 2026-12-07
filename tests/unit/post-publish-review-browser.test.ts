@@ -118,7 +118,7 @@ function site(patch: Partial<EntryDoc> = {}): ProjectState {
   return made;
 }
 const UNDESCRIBED = { body: [{ type: 'image' as const, assetId: 'img_bowls', alt: '' }] };
-const UNDESCRIBED_LINE = 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.';
+const UNDESCRIBED_LINE = 'Accessibility: 1 picture in the text has no alt text. Add alt text to it, or mark it decorative.';
 const PAGE = [{ type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' }];
 
 describe.skipIf(!browserInstalled)('reviewing a draft article as it is published (#3032)', { timeout: 30_000 }, () => {

@@ -538,7 +538,7 @@ await addToPublish.click();
 // The undescribed image makes this a warning; the missing excerpt is still listed as optional (#3032).
 const review = win.getByRole('dialog', { name: 'Add this post as it is?', exact: true });
 await eventually(async () => assert.equal(await review.isVisible(), true, 'the review reports what is missing'), 20000);
-assert.match(await review.innerText(), /the featured image has no description/);
+assert.match(await review.innerText(), /the featured image has no alt text/);
 assert.match(await review.innerText(), /Optional: add an excerpt/);
 await review.getByRole('button', { name: 'Add anyway', exact: true }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is out of drafts'), 20000);

@@ -161,7 +161,7 @@ assert.match(await seoHeading.innerText(), /^Search & AI readiness\s+7$/);
 assert.equal(await rows.count(), total, 'every finding has its row');
 const expected = {
   technical: [/^warning: No public site URL is set\.$/, /^warning: The Home page asks search engines not to list it\.$/],
-  agentic: [/^warning: Posts: “Spring pottery classes”: picture 2 in its text has no description\.$/],
+  agentic: [/^warning: Posts: “Spring pottery classes”: picture 2 in its text has no alt text\.$/],
   content: [
     /^warning: “Kiln hire” has no description\.$/,
     /^warning: “Spring pottery classes” \(Posts\) has no description\.$/,
@@ -203,7 +203,7 @@ assert.equal(
 );
 assert.equal(await row('“Kiln hire” has no description.').getByRole('button', { name: 'Go to Search & sharing' }).count(), 1);
 assert.equal(await row('“Spring pottery classes” (Posts) has no description.').getByRole('button', { name: 'Open post' }).count(), 1);
-assert.equal(await row('picture 2 in its text has no description').getByRole('button', { name: 'Go to picture' }).count(), 1);
+assert.equal(await row('picture 2 in its text has no alt text').getByRole('button', { name: 'Go to picture' }).count(), 1);
 // A note's way to its fix is there once the notes are opened.
 await notesFold.locator('> summary').click();
 assert.equal(await row('A link says only “Click here!” in the shared header.').getByRole('button', { name: 'Show on page' }).count(), 1);
@@ -224,7 +224,7 @@ assert.equal(
   'Warnings counts the project’s own warnings, not the sample details to review nor a readiness finding'
 );
 // The entry's picture is also one of the project's own warnings, and leads to the same place there.
-const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'picture 2 in its text has no description' });
+const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'picture 2 in its text has no alt text' });
 assert.equal(
   await generalAlt.getByRole('button', { name: 'Go to picture' }).count(),
   1,
@@ -348,7 +348,7 @@ for (const where of ['seo', 'warnings']) {
   await watchPictures();
   const list = where === 'warnings' ? health.locator('[data-group="warnings"]') : health.getByTestId('health-seo');
   await list
-    .locator('.health-row', { hasText: 'picture 2 in its text has no description' })
+    .locator('.health-row', { hasText: 'picture 2 in its text has no alt text' })
     .getByRole('button', { name: 'Go to picture' })
     .click();
   await modal.waitFor({ state: 'detached' });

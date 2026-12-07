@@ -237,7 +237,7 @@ export function treeAccessibilityDiagnostics(
     const subject = self ? `the ${name}` : `a ${c.what === 'card' ? 'card' : c.what} in the ${name}`;
     const message =
       c.what === 'card'
-        ? `${label}: ${subject} links the whole card, but nothing in it names where it goes: no words, no described picture and no accessible name. Add words or a picture description to the card, or give it an accessible name.`
+        ? `${label}: ${subject} links the whole card, but nothing in it names where it goes: no words, no picture with alt text and no accessible name. Add words or a picture with alt text to the card, or give it an accessible name.`
         : c.what === 'button'
           ? `${label}: ${subject} is a button with no words and no accessible name, so screen readers cannot say what it does. Give it a label, or an accessible name.`
           : `${label}: ${subject} is a link with no words and no accessible name, so screen readers cannot say where it goes. Give it a label, or an accessible name that says where it goes.`;

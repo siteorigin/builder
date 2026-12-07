@@ -52,19 +52,19 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     expect(review(s)).toBeNull();
   });
 
-  it('says how many pictures in the text have no description, as accessibility gaps', () => {
+  it('says how many pictures in the text have no alt text, as accessibility gaps', () => {
     const one = site({ body: [...DESCRIBED, { type: 'image', assetId: 'img_plain', alt: '  ' }] });
     expect(findings(one)).toEqual([
-      { kind: 'risk', text: 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.' }
+      { kind: 'risk', text: 'Accessibility: 1 picture in the text has no alt text. Add alt text to it, or mark it decorative.' }
     ]);
     const two = site({
       body: [{ type: 'image', assetId: 'img_plain', alt: '' }, ...DESCRIBED, { type: 'image', assetId: 'img_bowls', alt: '' }]
     });
     expect(findings(two)).toEqual([
-      { kind: 'risk', text: 'Accessibility: 2 pictures in the text have no description. Describe each, or mark them decorative.' }
+      { kind: 'risk', text: 'Accessibility: 2 pictures in the text have no alt text. Add alt text to each, or mark them decorative.' }
     ]);
     const three = site({ body: [0, 1, 2].map(() => ({ type: 'image' as const, assetId: 'img_plain', alt: '' })) });
-    expect(findings(three)[0].text).toContain('3 pictures in the text have no description');
+    expect(findings(three)[0].text).toContain('3 pictures in the text have no alt text');
   });
 
   it('needs no description of a decorative picture, in the text or featured', () => {
@@ -80,12 +80,12 @@ describe('reviewing a draft article before it is published (#3032)', () => {
           ]
         })
       )
-    ).toEqual([{ kind: 'risk', text: 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.' }]);
+    ).toEqual([{ kind: 'risk', text: 'Accessibility: 1 picture in the text has no alt text. Add alt text to it, or mark it decorative.' }]);
   });
 
   it('says a featured image with no description, its own or the library’s', () => {
     expect(findings(site({ featuredImage: 'img_plain' }))).toEqual([
-      { kind: 'risk', text: 'Accessibility: the featured image has no description. Describe it in Post details, or mark it decorative.' }
+      { kind: 'risk', text: 'Accessibility: the featured image has no alt text. Add alt text in Post details, or mark it decorative.' }
     ]);
     // The library's description stands for it, and so does the entry's own.
     expect(findings(site({ featuredImage: 'img_cover' }))).toEqual([]);
@@ -132,7 +132,7 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     expect(q.icon).toBe('warning');
     expect(q.cancelLabel).toBe('Keep as draft');
     expect(q.details).toEqual([
-      { kind: 'risk', text: 'Accessibility: 1 picture in the text has no description. Describe it, or mark it decorative.' },
+      { kind: 'risk', text: 'Accessibility: 1 picture in the text has no alt text. Add alt text to it, or mark it decorative.' },
       { kind: 'note', text: 'Optional: add an excerpt in Post details to show in lists and search results.' }
     ]);
   });
