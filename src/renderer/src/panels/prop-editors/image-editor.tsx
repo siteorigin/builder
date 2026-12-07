@@ -224,7 +224,9 @@ export function ImageEditor({
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
           write(next.value);
-          if (next.carried && !start.decorative && !whyFor.current) return 'Check its description still fits.';
+          // A card no longer shown cannot know the placement's settings now (the name may have been turned off since),
+          // so it still asks.
+          if (next.carried && !start.decorative && !(alive.current && whyFor.current)) return 'Check its description still fits.';
         }
       });
       if (r.kind !== 'placed' || !alive.current) return;
