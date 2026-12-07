@@ -68,7 +68,9 @@ export function DictationSettings() {
   }, []);
 
   const save = (patch: Partial<Settings>) =>
-    void saveSettings({ dictation: patch }).catch((e: unknown) => toast(`Dictation’s setting couldn’t be saved: ${(e as Error)?.message ?? e}`, 'error'));
+    void saveSettings({ dictation: patch }).catch((e: unknown) =>
+      toast(`Dictation’s setting couldn’t be saved: ${(e as Error)?.message ?? e}`, 'error')
+    );
   const chosen = status?.models[dictation.tier];
 
   const remove = async (tier: DictationTier) => {
@@ -207,7 +209,11 @@ export function TierRow({
         </label>
         <div className="dictation-tier-actions">
           {state === 'none' && (
-            <button className="btn" aria-label={`Download the ${info.label} model, ${size}`} onClick={() => void api.dictation.download(tier)}>
+            <button
+              className="btn"
+              aria-label={`Download the ${info.label} model, ${size}`}
+              onClick={() => void api.dictation.download(tier)}
+            >
               Download
             </button>
           )}
@@ -218,7 +224,11 @@ export function TierRow({
           )}
           {state === 'paused' && (
             <>
-              <button className="btn" aria-label={`Resume the ${info.label} model’s download`} onClick={() => void api.dictation.download(tier)}>
+              <button
+                className="btn"
+                aria-label={`Resume the ${info.label} model’s download`}
+                onClick={() => void api.dictation.download(tier)}
+              >
                 Resume
               </button>
               <button className="btn" aria-label={`Delete the ${info.label} model’s partial download`} onClick={onRemove}>

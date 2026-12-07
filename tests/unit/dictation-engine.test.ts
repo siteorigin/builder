@@ -61,7 +61,16 @@ describe('the speech gate', () => {
 
 describe('what Whisper writes that is kept', () => {
   it('drops captions for sounds, credits and sign-offs, keeping what a website’s author would say', () => {
-    for (const made of ['[Music]', '(keyboard clicking)', '♪♪', '*sigh*', ' ', '...', 'Subtitles by the Amara.org community', 'Thanks for watching!'])
+    for (const made of [
+      '[Music]',
+      '(keyboard clicking)',
+      '♪♪',
+      '*sigh*',
+      ' ',
+      '...',
+      'Subtitles by the Amara.org community',
+      'Thanks for watching!'
+    ])
       expect(cleanTranscript(made, 2000, 2000), made).toBe('');
     for (const said of ['Add a subscribe button under the hero.', 'Link it to example.com.', 'Make the heading bigger.'])
       expect(cleanTranscript(said, 2000, 3000), said).toBe(said);
@@ -202,7 +211,11 @@ describe('a dictation session', () => {
       const clock = { t: 0 };
       const { sherpa } = fakeSherpa({ clock, decodeMs });
       const events: DictationEvent[] = [];
-      const engine = new DictationEngine(sherpa, (e) => events.push(e), () => clock.t);
+      const engine = new DictationEngine(
+        sherpa,
+        (e) => events.push(e),
+        () => clock.t
+      );
       start(engine, 7, tier);
       // Two stretches of about 0.9 s and 0.8 s of speech each (the stand-in detector keeps 3 quiet frames after them).
       feed(engine, 7, join(tone(900, -18), tone(300, -70), tone(800, -18), tone(300, -70)));

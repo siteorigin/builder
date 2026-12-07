@@ -185,7 +185,9 @@ describe("the editor's window", () => {
     expect(main).not.toMatch(/did-attach-webview/);
     expect(main).toMatch(/blockWebviews\(win\.webContents\)/);
     // With the microphone granted only while a dictation holds it (#4535).
-    expect(main).toMatch(/hardenEditorSession\(electronSession\.defaultSession, isEditorUrl, \(\) => dictationService\?\.capturing\(\) \?\? false\)/);
+    expect(main).toMatch(
+      /hardenEditorSession\(electronSession\.defaultSession, isEditorUrl, \(\) => dictationService\?\.capturing\(\) \?\? false\)/
+    );
   });
 });
 

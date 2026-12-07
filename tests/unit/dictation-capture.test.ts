@@ -10,8 +10,7 @@ const SESSION = '../../src/renderer/src/lib/dictation/session';
 const FAILURES = '../../src/renderer/src/lib/dictation/failures';
 type Handlers = { onEvent: (e: DictationEvent) => void; onLevel?: (level: number) => void };
 type Started =
-  | { ok: true; session: { id: number; stop(mode?: 'finish' | 'discard'): Promise<void> } }
-  | { ok: false; reason: string; message: string };
+  { ok: true; session: { id: number; stop(mode?: 'finish' | 'discard'): Promise<void> } } | { ok: false; reason: string; message: string };
 type SessionModule = { startDictation(handlers: Handlers, signal?: AbortSignal): Promise<Started> };
 type Constraints = { audio: unknown };
 
@@ -59,9 +58,14 @@ const listening = (channel: string) => h.listeners.get(channel)?.size ?? 0;
 
 /** A microphone, an audio context and a worklet node as the browser gives them, recording what is done with them. */
 function fakeAudio(opts: { refuse?: string; hold?: boolean } = {}) {
-  const tracks = [{ stopped: false, stop() {
-    this.stopped = true;
-  } }];
+  const tracks = [
+    {
+      stopped: false,
+      stop() {
+        this.stopped = true;
+      }
+    }
+  ];
   const asked: Constraints[] = [];
   let release: (() => void) | null = null;
   const nodes: Array<{ port: { onmessage: ((ev: MessageEvent) => void) | null; posted: unknown[]; postMessage(m: unknown): void } }> = [];
@@ -167,7 +171,7 @@ describe('a dictation’s audio on the audio thread', () => {
     expect(posted[0]!.samples).toHaveLength(2048);
     expect(posted[0]!.samples[100]).toBeCloseTo(0.4);
     node.port.onmessage!({ data: 'flush' });
-    expect(posted[0]!.samples.length + posted[1]!.samples.length).toBe(48 * 128 / 3);
+    expect(posted[0]!.samples.length + posted[1]!.samples.length).toBe((48 * 128) / 3);
   });
 
   it('brings 44.1 kHz to 16 kHz too, within a sample a second', async () => {
@@ -245,7 +249,11 @@ describe('a dictation from the editor', () => {
     const audio = fakeAudio();
     h.start = async () => ({ ok: false, reason: 'model', message: 'The Balanced dictation model isn’t downloaded yet.' });
     const { startDictation } = await load();
-    expect(await startDictation({ onEvent: () => {} })).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/isn’t downloaded/) });
+    expect(await startDictation({ onEvent: () => {} })).toEqual({
+      ok: false,
+      reason: 'model',
+      message: expect.stringMatching(/isn’t downloaded/)
+    });
     expect(audio.asked).toEqual([]);
     expect(listening('dictation:event')).toBe(0);
   });
@@ -253,7 +261,11 @@ describe('a dictation from the editor', () => {
   it('gives back the session when the microphone can’t be opened, saying why in words', async () => {
     fakeAudio({ refuse: 'NotFoundError' });
     const { startDictation } = await load();
-    expect(await startDictation({ onEvent: () => {} })).toEqual({ ok: false, reason: 'microphone', message: expect.stringMatching(/^No microphone was found/) });
+    expect(await startDictation({ onEvent: () => {} })).toEqual({
+      ok: false,
+      reason: 'microphone',
+      message: expect.stringMatching(/^No microphone was found/)
+    });
     expect(h.stops).toEqual([[7, 'discard']]);
     expect(listening('dictation:event')).toBe(0);
   });

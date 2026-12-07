@@ -94,14 +94,7 @@ import type {
   ProjectCheckTask
 } from './code-workspace';
 import type { ShortcutSettings } from './shortcuts';
-import type {
-  DictationEvent,
-  DictationModelChange,
-  DictationSettings,
-  DictationStart,
-  DictationStatus,
-  DictationTier
-} from './dictation';
+import type { DictationEvent, DictationModelChange, DictationSettings, DictationStart, DictationStatus, DictationTier } from './dictation';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';

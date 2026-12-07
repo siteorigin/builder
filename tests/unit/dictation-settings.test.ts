@@ -121,7 +121,11 @@ describe('a dictation in the main process', () => {
 
   it('says the model is missing before it asks about the microphone', async () => {
     const { d, asked, workers } = setUp('not-determined');
-    expect(await d.start()).toEqual({ ok: false, reason: 'model', message: expect.stringMatching(/^The Fast dictation model isn’t downloaded yet/) });
+    expect(await d.start()).toEqual({
+      ok: false,
+      reason: 'model',
+      message: expect.stringMatching(/^The Fast dictation model isn’t downloaded yet/)
+    });
     expect(asked).toEqual([]);
     expect(workers).toEqual([]);
   });

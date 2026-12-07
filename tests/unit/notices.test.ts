@@ -336,7 +336,9 @@ describe('the licence text a package carries', () => {
     const modules = join(process.cwd(), 'node_modules');
     const wrapper = notices.readPackage(join(modules, 'sherpa-onnx-node'));
     expect(wrapper.texts.map((t: { file: string }) => t.file)).toContain('sherpa-onnx.LICENSE');
-    expect(wrapper.texts.find((t: { file: string }) => t.file === 'sherpa-onnx.LICENSE')?.text).toMatch(/^Apache License\s+Version 2\.0, January 2004/);
+    expect(wrapper.texts.find((t: { file: string }) => t.file === 'sherpa-onnx.LICENSE')?.text).toMatch(
+      /^Apache License\s+Version 2\.0, January 2004/
+    );
     expect(wrapper.missing).toBe(false);
     // The native build installed for this computer, whichever it is: its module and ONNX Runtime's libraries.
     const builds = readdirSync(modules).filter((n) => /^sherpa-onnx-(darwin|linux|win)-/.test(n));
@@ -345,7 +347,9 @@ describe('the licence text a package carries', () => {
       const build = notices.readPackage(join(modules, name));
       const files = build.texts.map((t: { file: string }) => t.file);
       expect(files, name).toEqual(expect.arrayContaining(['sherpa-onnx.LICENSE', 'onnxruntime.LICENSE']));
-      expect(build.texts.find((t: { file: string }) => t.file === 'onnxruntime.LICENSE')?.text).toMatch(/^MIT License\n\nCopyright \(c\) Microsoft Corporation/);
+      expect(build.texts.find((t: { file: string }) => t.file === 'onnxruntime.LICENSE')?.text).toMatch(
+        /^MIT License\n\nCopyright \(c\) Microsoft Corporation/
+      );
       expect(build.missing, name).toBe(false);
     }
   });

@@ -112,7 +112,13 @@ export class DictationEngine {
         this.vad = {
           model: s.paths.vad,
           v: new this.sherpa.Vad(
-            { sileroVad: { model: s.paths.vad, ...VAD_CONFIG }, sampleRate: DICTATION_SAMPLE_RATE, numThreads: 1, provider: 'cpu', debug: 0 },
+            {
+              sileroVad: { model: s.paths.vad, ...VAD_CONFIG },
+              sampleRate: DICTATION_SAMPLE_RATE,
+              numThreads: 1,
+              provider: 'cpu',
+              debug: 0
+            },
             30
           )
         };

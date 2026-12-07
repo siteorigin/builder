@@ -1420,13 +1420,10 @@ function registerIpc() {
   handle('dictation:pause', (tier: unknown) => dictation().pause(tier));
   handle('dictation:remove', (tier: unknown) => dictation().remove(tier));
   handle('dictation:revealFolder', () => dictation().revealFolder());
-  handle(
-    'dictation:openMicrophoneSettings',
-    async () => {
-      const link = MICROPHONE_SETTINGS[process.platform];
-      if (link) await shell.openExternal(link);
-    }
-  );
+  handle('dictation:openMicrophoneSettings', async () => {
+    const link = MICROPHONE_SETTINGS[process.platform];
+    if (link) await shell.openExternal(link);
+  });
   handle('dictation:check', () => dictation().check());
   handle('dictation:start', () => dictation().start());
   handle('dictation:stop', (session: unknown, mode: unknown) => dictation().stop(session, mode));

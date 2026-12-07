@@ -16,8 +16,14 @@ vi.stubGlobal('window', { builder: { platform: 'darwin' }, addEventListener: () 
 const { TierRow } = await import('../../src/renderer/src/panels/DictationSettings');
 
 const row = (tier: DictationTier, status: DictationModelStatus | undefined, failed?: string) =>
-  renderToStaticMarkup(createElement(TierRow, { tier, selected: tier === 'balanced', status, failed, onSelect: () => {}, onRemove: () => {} }));
-const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  renderToStaticMarkup(
+    createElement(TierRow, { tier, selected: tier === 'balanced', status, failed, onSelect: () => {}, onRemove: () => {} })
+  );
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1]!));
 
 describe('a speech model’s row in Settings › Dictation', () => {
@@ -41,7 +47,9 @@ describe('a speech model’s row in Settings › Dictation', () => {
   it('shows a download’s progress in bytes, with Cancel', () => {
     const html = row('best', { state: 'downloading', received: 50 * 1024 * 1024, total: tierBytes('best') });
     expect(buttons(html)).toEqual(['Cancel']);
-    expect(html).toMatch(/role="progressbar"[^>]*aria-valuemax="377798428"[^>]*aria-valuenow="52428800"[^>]*aria-valuetext="Downloading… 50\.0 MB of 360\.3 MB"/);
+    expect(html).toMatch(
+      /role="progressbar"[^>]*aria-valuemax="377798428"[^>]*aria-valuenow="52428800"[^>]*aria-valuetext="Downloading… 50\.0 MB of 360\.3 MB"/
+    );
     expect(html).toContain('style="width:13%"');
   });
 

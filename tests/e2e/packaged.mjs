@@ -41,7 +41,11 @@ if (process.platform === 'darwin') {
   const plist = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', plistPath], { encoding: 'utf8' }));
   const declared = Object.keys(plist).filter((key) => /^NS(Camera|Microphone|AudioCapture|Bluetooth\w*)UsageDescription$/.test(key));
   // The microphone alone, for on-device dictation (#4535).
-  assert.deepEqual(declared, ['NSMicrophoneUsageDescription'], 'the bundle declares microphone use, and no camera, audio capture or Bluetooth use');
+  assert.deepEqual(
+    declared,
+    ['NSMicrophoneUsageDescription'],
+    'the bundle declares microphone use, and no camera, audio capture or Bluetooth use'
+  );
   assert.equal(plist.LSApplicationCategoryType, 'public.app-category.graphics-design', 'the bundle is in Graphics & Design');
 }
 /**

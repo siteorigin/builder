@@ -161,7 +161,12 @@ const KEPT_LICENCES = [
 /** The licence texts kept in build/licences for package `name` (KEPT_LICENCES), or none. */
 function keptLicences(name) {
   const files = KEPT_LICENCES.find(([pattern]) => pattern.test(name))?.[1] ?? [];
-  return files.map((file) => ({ file, text: readFileSync(join(__dirname, 'licences', file), 'utf8').replace(/\r\n?/g, '\n').trim() }));
+  return files.map((file) => ({
+    file,
+    text: readFileSync(join(__dirname, 'licences', file), 'utf8')
+      .replace(/\r\n?/g, '\n')
+      .trim()
+  }));
 }
 
 /** The licence texts of the package the binding `name`@`version` at `dir` is built from (BINDING_SOURCES), or none. */

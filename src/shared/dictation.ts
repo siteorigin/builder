@@ -13,7 +13,8 @@ export type DictationTier = 'fast' | 'balanced' | 'best';
 /** The tiers, fastest first. */
 export const DICTATION_TIERS: readonly DictationTier[] = ['fast', 'balanced', 'best'];
 
-export const isDictationTier = (v: unknown): v is DictationTier => typeof v === 'string' && (DICTATION_TIERS as readonly string[]).includes(v);
+export const isDictationTier = (v: unknown): v is DictationTier =>
+  typeof v === 'string' && (DICTATION_TIERS as readonly string[]).includes(v);
 
 /** One file a tier needs: where it is fetched from, and the exact size and SHA-256 it must have. */
 export interface DictationFile {
@@ -133,9 +134,7 @@ export interface DictationModelChange {
  * A dictation's start (BuilderApi.dictation.start): its session, whose events come as `dictation:event`, or why it
  * cannot start: the model is not downloaded, the microphone is not allowed, or the engine could not run.
  */
-export type DictationStart =
-  | { ok: true; session: number }
-  | { ok: false; reason: 'model' | 'microphone' | 'engine'; message: string };
+export type DictationStart = { ok: true; session: number } | { ok: false; reason: 'model' | 'microphone' | 'engine'; message: string };
 
 /** The dictation settings: the tier used and the language spoken ('' detects it). */
 export interface DictationSettings {
@@ -252,7 +251,8 @@ export const DICTATION_LANGUAGES: Readonly<Record<string, string>> = {
 };
 
 /** Whether `v` is a language dictation can be set to: '' (Auto-detect) or one of DICTATION_LANGUAGES. */
-export const isDictationLanguage = (v: unknown): v is string => v === '' || (typeof v === 'string' && Object.hasOwn(DICTATION_LANGUAGES, v));
+export const isDictationLanguage = (v: unknown): v is string =>
+  v === '' || (typeof v === 'string' && Object.hasOwn(DICTATION_LANGUAGES, v));
 
 /** The audio dictation takes: mono, at this many samples a second. */
 export const DICTATION_SAMPLE_RATE = 16_000;

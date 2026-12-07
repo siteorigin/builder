@@ -80,9 +80,11 @@ export class DictationService {
   }
 
   /** Reserve a session for `tier`'s model at `paths`, and start the engine listening for it. */
-  async start(s: { tier: DictationTier; language: string; paths: Record<DictationFile['role'], string> }): Promise<
-    { ok: true; session: number } | { ok: false; message: string }
-  > {
+  async start(s: {
+    tier: DictationTier;
+    language: string;
+    paths: Record<DictationFile['role'], string>;
+  }): Promise<{ ok: true; session: number } | { ok: false; message: string }> {
     if (this.session) this.stop(this.session.id, 'discard');
     const id = ++this.sessions;
     this.session = { id, capturing: true };
