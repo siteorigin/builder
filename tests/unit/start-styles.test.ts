@@ -232,6 +232,8 @@ describe('a basic element straight from Insert', () => {
     // It started with a gap of Roomy, since changed to Small: only how it started names Roomy when it is copied.
     let s = structuredClone(inserted);
     nodes(s)[id].startStyles!.base!.gap = { token: roomy };
+    // And a text style the other project lacks, written as its bare ID as a theme's layouts write it.
+    nodes(s)[id].startStyles!.base!.textStyle = 'text.gone';
     s = applyOperations(s, [set(owner, id, 'gap', { token: 'space.sm' })]).state;
     const clip = captureClipboard(s, s.site.homePageId, id);
     s = applyOperations(s, [{ type: 'token.remove', tokenId: roomy }]).state;
