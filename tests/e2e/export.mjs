@@ -719,14 +719,25 @@ for (const id of ['en_hours01', 'en_spring01'])
 await win.getByTestId('template-strip').getByRole('button', { name: /^Done/ }).click();
 await eventually(async () => assert.equal(await win.getByTestId('template-strip').count(), 0, 'Done closes the layout'), 10000);
 
-step('#397: a post feed on Home, the blog index in pages of two, category archives, and a post backdated');
+step('#397: a post feed on Home, the blog index in pages of two, category and author archives, and a post backdated');
 // A third post, the newest, with a picture; then the posts sorted into categories and the index set to two a page.
+// #4333: an author from the project's directory credited on two published posts and the draft, beside the name
+// written out on Opening hours, which gets no archive.
 const feedHome = (await win.evaluate(() => window.builder.project.snapshot())).state.site.homePageId;
 const feedSetup = await win.evaluate(
   ([homeId, picture, heading]) =>
     window.builder.project.apply(
       {
         operations: [
+          {
+            type: 'author.create',
+            authorId: 'au_mara1',
+            name: 'Mara Lind',
+            slug: 'mara',
+            role: 'Studio potter',
+            bio: 'Throws the bowls.\n\nFires the kiln.',
+            url: 'https://mara.example'
+          },
           {
             type: 'collection.update',
             collectionId: 'posts',
@@ -748,11 +759,24 @@ const feedSetup = await win.evaluate(
             excerpt: 'A bigger kiln for bigger pots.',
             featuredImage: picture,
             body: ['It arrives in May.'],
-            terms: { categories: ['news'] }
+            terms: { categories: ['news'] },
+            authors: [{ authorId: 'au_mara1' }]
           },
           { type: 'entry.update', collectionId: 'posts', entryId: 'en_hours01', terms: { categories: ['news'] } },
-          { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring01', terms: { categories: ['craft'] } },
-          { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret01', terms: { categories: ['events'] } },
+          {
+            type: 'entry.update',
+            collectionId: 'posts',
+            entryId: 'en_spring01',
+            terms: { categories: ['craft'] },
+            authors: [{ authorId: 'au_mara1' }]
+          },
+          {
+            type: 'entry.update',
+            collectionId: 'posts',
+            entryId: 'en_secret01',
+            terms: { categories: ['events'] },
+            authors: [{ authorId: 'au_mara1' }]
+          },
           { type: 'node.insert', owner: { kind: 'page', id: homeId }, componentId: 'blog.posts', props: { heading } }
         ]
       },
@@ -914,6 +938,40 @@ function checkBuiltArchives(root, label, base = '') {
   assert.ok(!news.includes('>Spring open studio<'), `${label}: the News archive shows no Craft post anywhere`);
   assert.deepEqual(cards(page('blog', 'category', 'craft')), ['Spring open studio'], `${label}: the Craft archive lists its post`);
   assert.ok(!files(root).some((f) => f.includes('category/events')), `${label}: a category with only a draft has no archive`);
+
+  // #4333: the credited author's archive, introduced by their name, role, bio and profile link, lists their published
+  // posts alone, newest first, and never the draft they are also credited on.
+  const mara = page('blog', 'author', 'mara');
+  const eyebrow = mara.match(/<p class="so-archive__eyebrow[^"]*">([^]*?)<\/p>/)?.[1];
+  assert.ok(eyebrow, `${label}: the author archive has an eyebrow`);
+  assert.match(eyebrow, />\s*Author\s*$/, `${label}: the eyebrow says it is an author's archive: ${eyebrow}`);
+  assert.equal(
+    at(mara, '/blog/author/mara/')(eyebrow.match(/<a [^>]*href="([^"]*)"/)?.[1] ?? ''),
+    `${base}/blog/`,
+    `${label}: the eyebrow leads back to the blog's index`
+  );
+  assert.match(mara, /<h1 class="so-archive__heading[^"]*">Mara Lind<\/h1>/, `${label}: the author archive is headed with the name`);
+  assert.match(mara, /<p class="so-archive__role[^"]*">Studio potter<\/p>/, `${label}: the author archive states the role`);
+  const bio = [...mara.matchAll(/<p class="so-archive__bio[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]);
+  assert.deepEqual(bio, ['Throws the bowls.', 'Fires the kiln.'], `${label}: the bio is a paragraph for each run of text`);
+  assert.match(mara, /<a href="https:\/\/mara\.example\/?" rel="me">mara\.example<\/a>/, `${label}: the profile link is shown`);
+  assert.deepEqual(
+    cards(mara),
+    ['Spring open studio', 'New kiln'],
+    `${label}: the author archive lists the author's published posts, newest first`
+  );
+  assert.ok(!mara.includes('Secret plans') && !mara.includes('>Opening hours<'), `${label}: neither the draft nor another's post`);
+  assert.deepEqual(
+    [
+      ...new Set(
+        files(root)
+          .filter((f) => f.includes('/author/'))
+          .map((f) => f.replace(/\/[^/]*$/, '/'))
+      )
+    ],
+    ['blog/author/mara/'],
+    `${label}: one author archive page, and none for the name written out on a post`
+  );
 }
 
 step('export through the controller');
@@ -1789,12 +1847,22 @@ step('#393: the sitemap under /studio lists each published post with the day it 
   );
   checkBuiltPosts(studioStat.path, 'website export under /studio', '/studio');
   checkBuiltArchives(studioStat.path, 'website export under /studio', '/studio');
-  for (const route of ['blog/', 'blog/page/2/', 'blog/category/news/', 'blog/category/craft/'])
+  for (const route of ['blog/', 'blog/page/2/', 'blog/category/news/', 'blog/category/craft/', 'blog/author/mara/'])
     assert.ok(
       sitemap.includes(`<url><loc>https://example.com/studio/${route}</loc></url>`),
       `the sitemap lists the archive page /${route}: ${sitemap}`
     );
   assert.ok(!sitemap.includes('category/events'), 'the sitemap lists no archive of a category with only a draft');
+  assert.deepEqual(
+    [...sitemap.matchAll(/<loc>([^<]*\/author\/[^<]*)<\/loc>/g)].map((m) => m[1]),
+    ['https://example.com/studio/blog/author/mara/'],
+    'the sitemap lists the author archive once, and no archive for a name written out on a post'
+  );
+  assert.match(
+    readFileSync(join(studioStat.path, 'blog', 'author', 'mara', 'index.html'), 'utf8'),
+    /<link rel="canonical" href="https:\/\/example.com\/studio\/blog\/author\/mara\/"/,
+    'the author archive names its public address'
+  );
   assert.match(
     readFileSync(join(studioStat.path, 'blog', 'opening-times', 'index.html'), 'utf8'),
     /<link rel="canonical" href="https:\/\/example.com\/studio\/blog\/opening-times\/"/,
