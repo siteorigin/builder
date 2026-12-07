@@ -165,8 +165,8 @@ describe('styleProvenance, rules that take part together', () => {
   it('keeps another state’s rule out of the state being edited, and gives the selected rule its own reason', () => {
     const own = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
     expect(summary(trace('opacity', [{ styles: own, strength: OWN }], { state: 'hover' }))).toEqual([
-      '0 base:hover opacity wins current',
       '0 base:focus opacity state',
+      '0 base:hover opacity wins current',
       '0 base opacity beaten:state'
     ]);
     const chosen = trace(
@@ -283,6 +283,20 @@ describe('styleProvenance, rules that take part together', () => {
     const entries = trace('gap', [{ styles: { base: { gap: 'md', customCss: 'row-gap: 24px;' } }, strength: OWN }]);
     expect(summary(entries)).toEqual(['0 base customCss wins side', '0 base gap wins current']);
     expect(entries[1].losesSides).toEqual(['customCss']);
+  });
+
+  it('lets separate Custom CSS rules each take the part they set', () => {
+    const entries = trace('gap', [
+      { styles: { base: { gap: 'md', customCss: 'row-gap: 24px;' }, desktop: { customCss: 'column-gap: 8px;' } }, strength: OWN }
+    ]);
+    expect(summary(entries)).toEqual(['0 desktop customCss wins side', '0 base customCss wins side', '0 base gap wins current']);
+  });
+
+  it('orders rules for other states the same way whatever order they were stored in', () => {
+    const a = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
+    const b = { 'base:focus': { opacity: 0.9 }, 'base:hover': { opacity: 0.7 }, base: { opacity: 0.5 } } as ResponsiveStyles;
+    const order = (styles: ResponsiveStyles) => summary(trace('opacity', [{ styles, strength: OWN }]));
+    expect(order(b)).toEqual(order(a));
   });
 
   it('lists container width rules in the order the stylesheet writes them, strongest first', () => {

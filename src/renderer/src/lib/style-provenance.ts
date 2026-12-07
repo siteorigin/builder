@@ -1,5 +1,5 @@
 import type { ContainerScope, ResponsiveScope, StyleScope, StyleState, StyleValue } from '@shared/types';
-import { isContainerScope, parseStyleScopeKey } from '@shared/types';
+import { STYLE_STATES, isContainerScope, parseStyleScopeKey } from '@shared/types';
 import {
   SPACING_PAIRS,
   SELECTED_STATE_BOOST,
@@ -110,20 +110,10 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
   const channel = new Set([prop, ...cssRivals(prop), ...COMPOSITES_OF(prop)]);
   // For a composite (a spacing pair, Gap), its parts, which can each take their part of the CSS from it.
   const parts = (LONGHANDS[prop] ?? []).filter((p) => !channel.has(p));
-  const values = (p: string) =>
-    layers.flatMap((l) => Object.values(l.styles ?? {}).map((r) => (r as Record<string, StyleValue | undefined> | undefined)?.[p]));
-  const names = [...new Set([prop, ...cssRivals(prop)].flatMap((p) => values(p).flatMap((v) => (v === undefined ? [] : cssNames(p, v)))))];
-  // Custom CSS that sets all of this property's CSS competes with it whole; one that sets only some of it (a row gap,
-  // beside Gap) takes that part, as a composite's parts do.
-  const customSets = (v: StyleValue): 'all' | 'some' | false => {
-    if (!names.length) return false;
-    const custom = cssNames('customCss', v);
-    if (!cssNamesOverlap(custom, names)) return false;
-    return names.every((n) => custom.some((c) => cssCovers(c, n))) ? 'all' : 'some';
-  };
   if (prop !== 'customCss') channel.add('customCss');
   const written = [...channel, ...parts].sort(inRule);
-  type Ranked = ProvenanceEntry & { rank: number[]; partial?: boolean };
+  // `css`: the CSS properties a rule's declarations set, for Custom CSS and the parts it can compete with.
+  type Ranked = ProvenanceEntry & { rank: number[]; partial?: boolean; css?: string[] };
   const all: Ranked[] = [];
   layers.forEach((layer, index) => {
     const raw = layer.styles;
@@ -135,8 +125,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
       for (const p of [...channel, ...parts]) {
         const value = (rules as Record<string, StyleValue | undefined>)[p];
         if (value === undefined) continue;
-        const custom = p === 'customCss' && prop !== 'customCss' ? customSets(value) : 'all';
-        if (!custom) continue;
+        const isCustom = p === 'customCss' && prop !== 'customCss';
         if (at.state && !isStateStyleProp(p, at.state)) continue;
         // A multi-column value for all sizes is written for tablet and up, after the rules for every size.
         const bucket = isContainerScope(at.scope)
@@ -151,7 +140,9 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
           at.state ? 1 : 0,
           bucket,
           index,
-          written.indexOf(p)
+          written.indexOf(p),
+          // Between rules for different states (only one of which can apply), the stylesheet's own order.
+          at.state ? STYLE_STATES.indexOf(at.state) : -1
         ];
         let loss: ProvenanceLoss | undefined;
         if ((columnsWritten as Record<string, Record<string, StyleValue> | undefined>)[key]?.[p] === undefined)
@@ -172,11 +163,24 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
           current: index === ownLayer && at.scope === scope && (at.state ?? null) === state && p === prop,
           ...(loss ? { loss } : {}),
           rank,
-          ...(custom === 'some' ? { partial: true } : {})
+          ...(isCustom ? { css: cssNames(p, value) } : {})
         });
       }
     }
   });
+  // Custom CSS against the CSS this property writes where it applies (any of its rules, when none applies): one that
+  // sets none of it takes no part, one that sets all of it competes whole, and one that sets some of it (a row gap,
+  // beside Gap) takes that part, as a composite's parts do.
+  const ownCss = (list: Ranked[]) => [...new Set(list.filter((e) => e.prop !== 'customCss').flatMap((e) => cssNames(e.prop, e.value)))];
+  const applying = ownCss(all.filter((e) => !e.loss && channel.has(e.prop)));
+  const names = applying.length ? applying : ownCss(all.filter((e) => channel.has(e.prop)));
+  for (let i = all.length - 1; i >= 0; i--) {
+    const e = all[i];
+    if (e.prop !== 'customCss' || prop === 'customCss') continue;
+    const css = e.css ?? [];
+    if (!names.length || !cssNamesOverlap(css, names)) all.splice(i, 1);
+    else if (!names.every((n) => css.some((c) => cssCovers(c, n)))) e.partial = true;
+  }
   const applies = all.filter((e) => !e.loss);
   const strongest = (list: Ranked[]) =>
     list.reduce<Ranked | undefined>((best, e) => (!best || rankAfter(e.rank, best.rank) ? e : best), undefined);
@@ -193,29 +197,32 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     return 'later';
   };
   for (const e of applies) if (e !== winner && whole(e) && winner) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
-  // Each part of a composite (and Custom CSS that sets only part of it): its strongest rule takes its part where it
-  // outranks the composite; every other rule for that part loses to whichever of the two holds it.
-  const groups: Array<[string, Ranked[]]> = [
-    ...parts.map((part): [string, Ranked[]] => [part, applies.filter((e) => e.prop === part)]),
-    ['customCss', applies.filter((e) => e.partial)]
-  ];
-  for (const [part, own] of groups) {
-    const best = strongest(own);
-    if (!best) continue;
-    const takes = !winner || rankAfter(best.rank, winner.rank);
-    const holder = takes ? best : winner!;
-    for (const e of own) if (e !== holder) e.loss = { kind: 'beaten', by: holder, how: how(e, holder) };
-    if (takes) {
-      best.winsSide = true;
-      if (winner) winner.losesSides = [...(winner.losesSides ?? []), part];
+  // Each part of a composite, and each rule of Custom CSS that sets only part of the property: a rule takes its part
+  // where it outranks the composite and every other part-rule that sets the same CSS; otherwise it loses to the
+  // strongest of those.
+  const pieces = applies.filter((e) => parts.includes(e.prop) || e.partial);
+  const cssOf = (e: Ranked) => e.css ?? cssNames(e.prop, e.value);
+  for (const e of pieces) {
+    const over = strongest(pieces.filter((o) => o !== e && cssNamesOverlap(cssOf(o), cssOf(e)) && rankAfter(o.rank, e.rank)));
+    if (over) e.loss = { kind: 'beaten', by: over, how: how(e, over) };
+    else if (winner && !rankAfter(e.rank, winner.rank)) e.loss = { kind: 'beaten', by: winner, how: how(e, winner) };
+    else {
+      e.winsSide = true;
+      if (winner) winner.losesSides = [...new Set([...(winner.losesSides ?? []), e.prop])];
     }
+  }
+  // A part-rule beaten by one that is itself beaten names who holds the part in the end.
+  for (const e of pieces) {
+    let by = e.loss?.kind === 'beaten' ? (e.loss.by as Ranked) : undefined;
+    for (let n = 0; by && !by.winsSide && by !== winner && by.loss?.kind === 'beaten' && n < 8; n++) by = by.loss.by as Ranked;
+    if (by && e.loss?.kind === 'beaten' && by !== e.loss.by) e.loss = { kind: 'beaten', by, how: how(e, by) };
   }
   if (winner) {
     // A composite every part of which is taken by its own rule sets nothing the element shows.
     const taken = new Set(winner.losesSides);
     const allTaken = parts.length > 0 && winner.prop === prop && parts.every((p) => taken.has(p));
     if (allTaken) {
-      const by = strongest(applies.filter((e) => e.winsSide))!;
+      const by = strongest(applies.filter((e) => e.winsSide && parts.includes(e.prop)))!;
       winner.loss = { kind: 'beaten', by, how: 'side' };
       delete winner.losesSides;
     } else winner.wins = true;

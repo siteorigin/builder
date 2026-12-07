@@ -1074,7 +1074,9 @@ export function StyleControls({
       // padding-block-start even where Vertical padding supplies it), else the rival's or composite's that wins.
       const shown = trace.find((e) => e.wins) ?? trace.find((e) => e.winsSide) ?? trace[0];
       const mine =
-        (shown?.prop === p.id ? shown : undefined) ?? trace.find((e) => e.prop === p.id && !e.loss) ?? trace.find((e) => e.prop === p.id);
+        (shown?.prop === p.id ? shown : undefined) ??
+        trace.find((e) => e.prop === p.id && (!e.loss || e.loss.kind === 'beaten')) ??
+        trace.find((e) => e.prop === p.id);
       const own = mine ? cssNames(p.id, mine.value) : [];
       const names = (own.length ? own : shown ? cssNames(shown.prop, shown.value) : []).slice(0, 8);
       setComputed(measured && names.length ? null : { prop: p.id, values: null });
