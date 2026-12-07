@@ -4,8 +4,8 @@ import './jitless';
 
 import type { Brief } from '../../src/shared/editorial/briefs';
 import { MailboxClient } from './api';
-import { CLAIM_ENDS, claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
-import { all, askToPersist, forgetGrant, remove, type ClaimRecord, type GrantRecord } from './db';
+import { claimLink, finishClaim, pendingClaims, type ClaimFailure } from './claim';
+import { all, askToPersist, forgetClaim, forgetGrant, get, type GrantRecord } from './db';
 import { confirmDialog } from './dialogs';
 import { h, icon, ICONS } from './dom';
 import { entryWriter, type WriterView } from './editor';
@@ -110,11 +110,9 @@ async function openLink(fragment: string): Promise<void> {
 /** What this browser holds for the mailbox, when the page opens without a link. */
 async function openHeld(): Promise<void> {
   const nav = begin();
-  const stalled: ClaimRecord[] = [];
-  for (const pending of await pendingClaims(mailboxId)) {
-    const outcome = await finishClaim(client, pending);
-    if (!outcome.ok && !CLAIM_ENDS.has(outcome.reason)) stalled.push(pending);
-  }
+  for (const pending of await pendingClaims(mailboxId)) await finishClaim(client, pending);
+  // What is still under way once each was tried: a claim that finished or cannot finish is no longer stored.
+  const stalled = await pendingClaims(mailboxId);
   const grants = (await all('grants')).filter((g) => g.mailboxId === mailboxId);
   if (!current(nav)) return;
   if (grants.length === 1) return openGrant(grants[0]);
@@ -136,7 +134,14 @@ async function openHeld(): Promise<void> {
               on: {
                 click: async () => {
                   const at = navigation;
-                  for (const pending of stalled) await remove('claims', pending.lookupId);
+                  const confirmed = await confirmDialog(
+                    'Remove this link from this browser?',
+                    'The link may already be bound to this browser, so it may not open anywhere else: ask the site owner for a new one to write.',
+                    'Remove',
+                    true
+                  );
+                  if (!confirmed || !current(at)) return;
+                  for (const pending of stalled) await forgetClaim(pending);
                   if (current(at)) void openHeld();
                 }
               }
@@ -268,21 +273,36 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
 }
 
 async function removeGrant(grant: GrantRecord): Promise<void> {
+  // Taken before asking, so a link opened while the question is up is not replaced by what follows.
+  const nav = begin();
   const confirmed = await confirmDialog(
     'Remove this link from this browser?',
     'Drafts, photos and the encrypted copies of what was sent are deleted from this browser. What was already sent stays with the site owner. The link cannot be opened again anywhere: ask the site owner for a new one to write more.',
     'Remove',
     true
   );
-  if (!confirmed) return;
-  const nav = begin();
+  if (!confirmed || !current(nav)) return;
   stopSync();
   view?.dispose();
   view = null;
   // Anything still running for the link (a photo being kept, a submission being sealed or sent) checks that this
   // browser holds the link before it writes, and stops once it does not.
   await forgetGrant(grant.key);
+  tabs?.postMessage({ removed: grant.key });
   if (current(nav)) show(card('Removed', 'Nothing of this link is left in this browser.'));
+}
+
+/** Other tabs of this page in this browser, told when a link is removed so none keeps showing what it held. */
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('siteorigin-writer') : null;
+tabs?.addEventListener('message', (e: MessageEvent<{ removed?: string }>) => {
+  if (e.data?.removed && syncing?.grant.key === e.data.removed) removedElsewhere();
+});
+
+/** The link this tab shows was removed from the browser in another tab: nothing of it stays on screen. */
+function removedElsewhere(): void {
+  begin();
+  stopSync();
+  show(card('Removed', 'This link was removed from this browser in another tab. Nothing of it is left here.'));
 }
 
 // ---- Keeping up with the mailbox ----
@@ -292,6 +312,11 @@ async function sync(): Promise<void> {
   if (!s || s.running || document.visibilityState === 'hidden') return;
   s.running = true;
   try {
+    // Removed in another tab that could not say so (the channel is not everywhere): checked on every wake-up.
+    if (!(await get('grants', s.grant.key))) {
+      if (syncing === s) removedElsewhere();
+      return;
+    }
     // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is, and the page
     // still moves on with the clock (a submission's last week in the mailbox, the day it leaves).
     if (s.grant.claim.expiresAt > Date.now()) {

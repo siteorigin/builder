@@ -225,16 +225,19 @@ export async function update<S extends StoreName>(
   return next ?? current;
 }
 
+/** Whether the claim stored for a link is the one with this device key, rather than one another tab began since. */
+const sameClaim = (stored: ClaimRecord | undefined, device: DeviceKey) => stored?.device.publicKey === device.publicKey;
+
 /**
- * Store a claimed grant and forget the claim that made it, together, only while the claim is still stored: false when
- * it is not (another tab finished it first, or it was removed from this browser), so a grant removed meanwhile is
- * never stored again.
+ * Store a claimed grant and forget the claim that made it, together, only while that very claim (the same device key)
+ * is still stored: false when it is not (another tab finished it first, it was removed from this browser, or another
+ * claim took its place), so a grant removed meanwhile is never stored again.
  */
 export async function completeClaim(grant: GrantRecord): Promise<boolean> {
   const db = await openDb();
   const tx = db.transaction(['grants', 'claims'], 'readwrite');
-  const pending = await done(tx.objectStore('claims').getKey(grant.lookupId));
-  if (pending === undefined) {
+  const pending = (await done(tx.objectStore('claims').get(grant.lookupId))) as ClaimRecord | undefined;
+  if (!sameClaim(pending, grant.device)) {
     tx.abort();
     await finished(tx).catch(() => {});
     return false;
@@ -243,6 +246,15 @@ export async function completeClaim(grant: GrantRecord): Promise<boolean> {
   tx.objectStore('claims').delete(grant.lookupId);
   await finished(tx);
   return true;
+}
+
+/** Forget a claim, only if the one stored for its link is still this one. */
+export async function forgetClaim(claim: ClaimRecord): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction('claims', 'readwrite');
+  const s = tx.objectStore('claims');
+  if (sameClaim((await done(s.get(claim.lookupId))) as ClaimRecord | undefined, claim.device)) s.delete(claim.lookupId);
+  await finished(tx);
 }
 
 /** What this browser holds for a link's lookup ID, read together: its grant once claimed, or the claim under way. */

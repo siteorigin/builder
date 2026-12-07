@@ -15,7 +15,7 @@ import {
 } from '../../src/shared/editorial/mailbox';
 import { ed25519FromSeed, generateSigningKeyPair, signingKeyId } from '../../src/shared/editorial/signatures';
 import type { Failure, MailboxClient } from './api';
-import { all, claimState, completeClaim, get, insertClaim, put, remove, type ClaimRecord, type GrantRecord } from './db';
+import { all, claimState, completeClaim, forgetClaim, get, insertClaim, put, remove, type ClaimRecord, type GrantRecord } from './db';
 
 /**
  * Claiming a contributor link on this device. The link's fragment yields its lookup ID and keys (bootstrap.ts); the
@@ -38,7 +38,7 @@ export type ClaimOutcome = { ok: true; grant: GrantRecord } | { ok: false; reaso
  * or the mailbox no longer knows it. Any other stop (offline, a busy mailbox, an answer that did not check out) may
  * have come after the mailbox bound this browser's key, so the claim is kept to finish with that key.
  */
-export const CLAIM_ENDS: ReadonlySet<ClaimFailure> = new Set(['used', 'ended', 'unknown']);
+const CLAIM_ENDS: ReadonlySet<ClaimFailure> = new Set(['used', 'ended', 'unknown']);
 
 /** The grant this browser already holds for a link's lookup ID, if it claimed it before. */
 async function heldGrant(lookupId: string): Promise<GrantRecord | undefined> {
@@ -151,7 +151,7 @@ export async function claimLink(client: MailboxClient, fragment: string): Promis
  */
 export async function finishClaim(client: MailboxClient, pending: ClaimRecord): Promise<ClaimOutcome> {
   const outcome = await attemptClaim(client, pending);
-  if (!outcome.ok && CLAIM_ENDS.has(outcome.reason)) await remove('claims', pending.lookupId);
+  if (!outcome.ok && CLAIM_ENDS.has(outcome.reason)) await forgetClaim(pending);
   return outcome;
 }
 

@@ -227,7 +227,8 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       ]);
       const copy = JSON.parse(readFileSync((await download.path())!, 'utf8'));
       expect(copy).toMatchObject({ format: 'siteorigin-editorial-submission', mailboxId: world.mailboxId, envelope });
-      // Every part of the photo, exactly as the mailbox holds it.
+      // Every part of the body and the photo, exactly as the mailbox holds them.
+      expect(copy.body).toEqual(message.body);
       expect(copy.attachments).toEqual(frames.map((chunks) => chunks.map((f) => toBase64Url(f))));
       expect(JSON.stringify(copy)).not.toContain('Spring open day');
       expect(download.suggestedFilename().toLowerCase()).not.toContain('spring');
@@ -266,7 +267,7 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
     }
   });
 
-  it('opens a link in two tabs of one browser at once, and a stale tab never deletes a photo the newer draft holds', async () => {
+  it('opens a link in two tabs of one browser at once, keeps a stale tab from deleting a photo, and removes the link from both', async () => {
     const world = await makeWorld({ now: Date.now(), certified: true });
     const owner = new Owner(world);
     await owner.create();
@@ -300,6 +301,13 @@ describe.skipIf(!browserInstalled)('the browser writer', { timeout: 120_000 }, (
       await a.page.locator('.rt-figure .rt-figure-img').waitFor();
       expect(await a.page.locator('.photo img').count()).toBe(1);
       expect(await a.page.locator('.photo .picture-missing, .rt-figure-missing').count()).toBe(0);
+
+      // Removing the link in one tab clears it from the other as well: nothing of it stays on screen.
+      await a.page.getByRole('button', { name: 'Remove from this browser' }).click();
+      await a.page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await a.page.getByRole('heading', { name: 'Removed' }).waitFor();
+      await b.page.getByRole('heading', { name: 'Removed' }).waitFor();
+      expect(await b.page.locator('.title-input').count()).toBe(0);
       expect([...a.problems, ...b.problems]).toEqual([]);
     } finally {
       await a.context.close();

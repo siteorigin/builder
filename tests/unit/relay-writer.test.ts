@@ -257,8 +257,9 @@ describe('what the writer is told about a submission', () => {
     });
   });
 
-  it('says one never sent will not be once the link has ended, and leaves one already queued as it is', () => {
-    expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW)).toMatchObject({ label: 'Not sent', urgeDownload: true });
+  it('says one never confirmed will not be once the link has ended, and leaves one already queued as it is', () => {
+    expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW)).toMatchObject({ label: 'Not confirmed', urgeDownload: true });
+    expect(submissionStatus(record(), NOW, NOW - DAY).label).toBe('Not confirmed');
     expect(submissionStatus(record({ state: 'uploading' }), NOW, NOW + DAY).label).toBe('Sending');
     expect(submissionStatus(record({ state: 'queued', receipt: receipt(NOW + 30 * DAY) }), NOW, NOW).label).toBe('Queued for owner');
   });

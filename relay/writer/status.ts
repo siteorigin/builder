@@ -121,10 +121,12 @@ export function submissionStatus(record: StatusInput, now = Date.now(), linkEnds
   }
   if (record.refused) return { label: 'Not sent', tone: 'danger', detail: record.problem ?? 'The mailbox refused it.', urgeDownload: true };
   if (linkEndsAt <= now)
+    // The mailbox may have taken it and its answer been lost: all this browser knows is that it was never confirmed.
     return {
-      label: 'Not sent',
-      tone: 'danger',
-      detail: 'The link ended before this was sent. Download the encrypted copy and send it to the site owner.',
+      label: 'Not confirmed',
+      tone: 'warning',
+      detail:
+        'The link ended before the mailbox confirmed it had this. Download the encrypted copy and send it to the site owner in case it did not arrive.',
       urgeDownload: true
     };
   return {

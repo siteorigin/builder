@@ -511,8 +511,9 @@ export async function entryWriter(client: MailboxClient, grant: GrantRecord, bri
       outcome = error instanceof Error ? error.message : 'The draft could not be sealed.';
     } finally {
       sending = false;
+      updateSend();
     }
-    await refresh();
+    await refresh().catch(() => {});
     // Until the next refresh, when the list of what was sent says where it is.
     if (outcome !== null) progress.textContent = outcome;
   }
