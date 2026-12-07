@@ -81,7 +81,10 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
     // The player is loaded in the iframe, so a click that reached it would be taken by its document.
-    await expect.poll(() => page.frames().filter((f) => f.url() === `${EMBEDDED}/player`).length).toBeGreaterThan(0);
+    for (const until = Date.now() + 10000; !page.frames().some((f) => f.url() === `${EMBEDDED}/player`);) {
+      if (Date.now() > until) throw new Error('The embedded player never loaded');
+      await page.waitForTimeout(50);
+    }
     await inputReachesFrame(page, frame);
   }, 30000);
   afterAll(async () => {
@@ -89,6 +92,9 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
   });
 
   it('selects the component an embedded frame belongs to when it is clicked in Edit', async () => {
+    // From a component without a frame (the setup's pointer rests on the first one), so the hover is news.
+    const from = await centreOf('e');
+    await page.mouse.move(from.x, from.y - 70);
     await page.evaluate(`window.seen = []`);
     const at = await centreOf('v');
     await page.mouse.move(at.x, at.y);
