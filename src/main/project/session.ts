@@ -3235,12 +3235,14 @@ export class ProjectSession extends EventEmitter {
   /**
    * The note changes a change from `before` to `after` makes by ticking off tasks made from notes (#4040): each such
    * note resolved, if it is open. A note already resolved, or gone, is left out, so undoing the tick never opens one the
-   * author resolved themselves; notes not read yet are each resolved, a change that leaves a resolved note as it is.
+   * author resolved themselves. Notes not read yet, or with History's moves of them still to be made, are each resolved:
+   * a change that leaves a resolved note as it is.
    */
   tickResolutions(before: ProjectState, after: ProjectState): Array<Extract<NoteChange, { kind: 'resolve' }>> {
     const ids = notesTickedOff(before, after);
     if (!ids.length) return [];
-    const known = this.notesKnown();
+    // While History's note moves are still being made, the notes as last read are not yet what they will be.
+    const known = this.notesPending().length ? null : this.notesKnown();
     return ids
       .filter((id) => !known || known.some((n) => n.id === id && !n.resolved))
       .map((id) => ({ kind: 'resolve' as const, id, resolved: true }));

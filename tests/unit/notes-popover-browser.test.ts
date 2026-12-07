@@ -577,7 +577,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       expect(await noteMenu('Swap this hero photo'), action).toEqual(['Fix with AI', 'Make a task', 'Make a task for AI', 'Delete note']);
       await page.locator('.notes-row:has-text("Swap this hero photo") .note-more').click();
       await page.getByRole('menu', { name: 'Note actions' }).getByRole('menuitem', { name: action, exact: true }).click();
-      await expect.poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0'), action).toBe(1);
+      await expect
+        .poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0'), { message: action })
+        .toBe(1);
       const [task] = await page.evaluate<Array<Record<string, unknown>>>('window.__store.getState().snapshot.state.tasks.items');
       expect(task, action).toMatchObject({ title: 'Swap this hero photo', done: false, sourceNoteId: 'n1' });
       expect(task.queued, action).toBe(queued ? true : undefined);
@@ -602,13 +604,21 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       await check.focus();
       await page.keyboard.press('Space');
       await expect
-        .poll(() => page.evaluate<unknown[][]>('window.__calls').then((c) => c.filter((x) => x[0] === 'project.apply').at(-1)?.[1]), action)
+        .poll(() => page.evaluate<unknown[][]>('window.__calls').then((c) => c.filter((x) => x[0] === 'project.apply').at(-1)?.[1]), {
+          message: action
+        })
         .toEqual([{ type: 'task.setDone', taskId: task.id, done: true }]);
-      await expect.poll(() => page.locator('.notes-btn .notes-count-total').count(), action).toBe(0);
+      await expect.poll(() => page.locator('.notes-btn .notes-count-total').count(), { message: action }).toBe(0);
       expect(await label(), action).toBe('Notes & tasks, nothing open');
       await page.getByRole('tab', { name: /^Notes/ }).click();
       expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row').count(), action).toBe(0);
       expect(await page.locator('.notes-row.resolved:has-text("Swap this hero photo")').count(), action).toBe(1);
+      // Opened again with its task done, the note is open work of its own again, still not to be made a task twice.
+      if ((await page.getAttribute('.notes-fold', 'open')) === null) await page.click('.notes-fold > summary');
+      await page.getByRole('button', { name: 'Resolved: Swap this hero photo. Open it again' }).click();
+      await expect.poll(() => badge(), { message: action }).toBe('1');
+      expect(await label(), action).toBe('Notes & tasks, 1 note open');
+      expect(await noteMenu('Swap this hero photo'), action).toEqual(['Fix with AI', 'Delete note']);
       await page.context().close();
       expect(errors, action).toEqual([]);
     }

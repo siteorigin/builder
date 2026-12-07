@@ -297,7 +297,7 @@ describe('the to-do list on disk', () => {
           schemaVersion: SCHEMA_VERSION,
           items: [
             { ...item, sourceNoteId: 'n-photo001' },
-            { ...item, id: B, sourceNoteId: 'n-photo001' }
+            { ...item, id: B, done: true, sourceNoteId: 'n-photo001' }
           ]
         },
         /two tasks made from the note n-photo001/
