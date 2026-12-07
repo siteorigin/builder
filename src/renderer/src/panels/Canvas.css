@@ -71,6 +71,81 @@
   .kept-page canvas {
     display: block;
   }
+  /* A project's first page on its way (StartupProgress, #4403): a short bar, then the phase it is in, in the strip above
+     the page's top-left corner, where another page opening says so (frame-status). Placed as the outline places the
+     page (EditorSkeleton.css), over the canvas and the outline, so the frame's geometry and what can be picked never
+     change; the bar comes first, at a fixed width, so a longer phase never moves it. */
+  .startup-progress {
+    --sp-page-w: min(1280px, 100% - 56px);
+    position: absolute;
+    top: 8px;
+    left: max(28px, calc(50% - var(--sp-page-w) / 2));
+    max-width: min(360px, var(--sp-page-w));
+    height: 28px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: var(--z-canvas-bar);
+    pointer-events: none;
+    font-size: 12px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .startup-progress-track {
+    flex: none;
+    position: relative;
+    width: 64px;
+    height: 4px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--border-strong);
+  }
+  .startup-progress-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    transform-origin: 0 50%;
+    transform: scaleX(var(--sp-done, 0));
+    background: var(--accent);
+  }
+  .startup-progress-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The bar takes each phase at once. With motion allowed a soft sheen crosses what is filled, so a long phase reads as
+     moving; with motion reduced it stands still at its phase (reset.css stops any motion as well). */
+  @media (prefers-reduced-motion: no-preference) {
+    .startup-progress-fill::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0.55) 50%, rgb(255 255 255 / 0) 70%);
+      animation: startup-progress-sheen 1800ms linear infinite;
+    }
+  }
+  @keyframes startup-progress-sheen {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+  /* In forced colours the bar keeps an outline and fills with the system's highlight. */
+  @media (forced-colors: active) {
+    .startup-progress-track {
+      border: 1px solid CanvasText;
+    }
+    .startup-progress-fill {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+    .startup-progress-fill::after {
+      display: none;
+    }
+  }
   /* A 24px-wide target (WCAG 2.5.8) around a grip of two short ridges, centred in the gutter beside the page: a
      splitter's grip, not the single long pill of the page's scrollbar thumb beside it. Pointed at or focused it takes
      the accent and grows; held, it grows further, so a drag is drawn apart from a hover. Focus rings the grip itself,

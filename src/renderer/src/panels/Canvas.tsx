@@ -141,10 +141,11 @@ import { PreviewStatus, stoppedAnnouncement, useSlowWait } from './PreviewStatus
 import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { outlinesFirstPage, showsKeptPage } from '../lib/first-page';
+import { outlinesFirstPage, showsKeptPage, startupProgress } from '../lib/first-page';
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
+import { StartupProgress } from './StartupProgress';
 import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
@@ -3497,7 +3498,7 @@ export function Canvas() {
   // something to say takes its card instead: the website tools being set up, a start running long, a stop, a page
   // that failed. Each opening has its first page once; later pages, restarts and retries show as they always have.
   // Not for a project followed from another computer, whose preview is the host's to start or pause.
-  const slowWait = useSlowWait(runtime);
+  const slowWait = useSlowWait(runtime, workspaceKey);
   const [firstPageOf, setFirstPageOf] = useState<string | null>(null);
   // Marked by this opening's own frame: a new opening starts with the frame not ready and no page problem (App's
   // openSnapshot), so nothing the project open before reported can mark it.
@@ -3580,6 +3581,9 @@ export function Canvas() {
   );
   // The outline as drawn: not while the picture stands in its place.
   const outlineDrawn = outlined && !keptShown;
+  // How far the wait has got, over the outline or the picture standing in for the page (#4403): the start's steps as
+  // its process reports them, then the page opening, its first screen under the picture included.
+  const progress = startupProgress(firstWait, runtime.state === 'starting' ? runtime.steps : undefined);
   // The status bar says the preview is starting while the picture stands in, which has no loading sign of its own.
   useLayoutEffect(() => {
     if (getState().keptPageShown !== keptShown) setState({ keptPageShown: keptShown });
@@ -4484,7 +4488,17 @@ export function Canvas() {
           <PreviewStatus runtime={runtime} slow={slowWait} outlined={outlined} />
         </div>
       )}
-      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} />}
+      {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} caption={false} />}
+      {progress && (
+        <StartupProgress
+          progress={progress}
+          viewport={viewport}
+          zoom={zoomSetting}
+          // The frame holding the picture's place is measured; its width label, for a width between the presets, keeps
+          // the strip's right-hand end.
+          at={keptShown && scrollView ? { left: Math.max(0, -scrollView.left), room: frameW - (customWidth ? labelW.note + 12 : 0) } : null}
+        />
+      )}
       {/* Said in the strip above the page (see frame-status below), and here for screen readers. The project's first
           page is part of its opening, which App announces. */}
       <p className="sr-only" role="status">

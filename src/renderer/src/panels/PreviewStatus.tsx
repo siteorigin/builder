@@ -233,18 +233,20 @@ function Stopped({ message, detail }: { message: string; detail?: string }) {
 /**
  * Whether the preview's wait (setting up the tools, or starting) has run past what it usually takes. Timed from when
  * that kind of wait began, so the canvas can keep its outline over a start until it runs long, and the card that takes
- * over then says so at once.
+ * over then says so at once. `opening` names the project's opening (its workspace key): another opening's wait is
+ * timed afresh, so one opened while the last one's start was under way never takes on how long that one had waited.
  */
-export function useSlowWait(runtime: RuntimeState): boolean {
+export function useSlowWait(runtime: RuntimeState, opening?: string | null): boolean {
   // A preview not started yet and one starting are one wait, timed as one: one that never gets going hands back to its
   // card in time. Setting up the website tools is timed on its own.
   const kind = runtime.state === 'preparing' ? 'preparing' : runtime.state === 'starting' || runtime.state === 'idle' ? 'starting' : null;
   // A start that replaces another (a restart) is a wait of its own, timed afresh: its process numbers it (`attempt`).
   // One that takes over from a start no process spoke for yet is the same wait.
   const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
-  const timed = useRef<{ attempt?: number; wait: number }>({ wait: 0 });
+  const timed = useRef<{ opening?: string | null; attempt?: number; wait: number }>({ opening, wait: 0 });
+  if (opening !== timed.current.opening) timed.current = { opening, wait: timed.current.wait + 1 };
   if (attempt !== undefined && attempt !== timed.current.attempt)
-    timed.current = { attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
+    timed.current = { opening, attempt, wait: timed.current.attempt === undefined ? timed.current.wait : timed.current.wait + 1 };
   const waiting = kind && `${kind}:${timed.current.wait}`;
   const [slowFor, setSlowFor] = useState<typeof waiting>(null);
   useEffect(() => {
