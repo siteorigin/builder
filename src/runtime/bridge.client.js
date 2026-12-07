@@ -8,7 +8,7 @@
 import { inkBounds } from './ink-bounds.js';
 import { bridge, measuring, parentWin, sessionId } from './bridge/state.js';
 import { installNavigation, reloadMissingPage, shownPath } from './bridge/navigation.js';
-import { send } from './bridge/dom.js';
+import { MOVE_HIDDEN, send } from './bridge/dom.js';
 import { installGhost } from './bridge/ghost.js';
 import { scheduleRects } from './bridge/rects.js';
 import { installKeepInView } from './bridge/keep-in-view.js';
@@ -24,7 +24,7 @@ import { installForcedStates } from './bridge/forced-states.js';
 import { installReplay, reducedMotion, stopReplay } from './bridge/replay.js';
 import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
-import { endMove, MOVE_HIDDEN, MOVE_INTO, settleMove } from './bridge/move-preview.js';
+import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';

@@ -286,7 +286,10 @@ export function textPreview(el) {
 export function cssEscape(s) {
   return window.CSS && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
 }
-/** On the page's own elements a move dropped on the canvas hides until the page shows it (move-preview.js). */
+/**
+ * On the page's own elements a move dropped on the canvas hides until the page shows it (move-preview.js): the moved
+ * element where it was, and an empty slot's placeholder where it lands.
+ */
 export const MOVE_HIDDEN = 'data-so-move-hidden';
 /** Elements the page shows: not ones a move hides meanwhile, whose copy stands where the move puts them. */
 const notMoved = (els) => (bridge.moving ? els.filter((el) => !Element.prototype.closest.call(el, `[${MOVE_HIDDEN}]`)) : els);

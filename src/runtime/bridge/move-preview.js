@@ -13,8 +13,6 @@ import { scheduleRects } from './rects.js';
  * copy, the bridge's own, shows in its place until the page shows the move itself.
  */
 export const MOVE_COPY = 'data-so-move-copy';
-/** On the page's own elements a move hides meanwhile: the moved element where it was, and an empty slot's placeholder. */
-export { MOVE_HIDDEN };
 /** On an empty container a move lands in: it shows no empty frame while the copy is in it. */
 export const MOVE_INTO = 'data-so-move-into';
 /** How long a move shows at most, its save not handed over (a save that never answers). */
