@@ -352,7 +352,7 @@ function pasteCells(table: TableValue, edit: TableEdit, label: string, cell: Cel
   if (edit.seen === undefined) fail(`${label}: pasteCells comes from the editor's paste, with the table it showed (seen).`);
   if (!Array.isArray(given) || !given.length || !given.every((r) => Array.isArray(r) && r.every((x) => typeof x === 'string')))
     fail(`${label}: there are no cells to paste.`);
-  const width = Math.max(...given.map((r) => r.length));
+  const width = given.reduce((n, r) => Math.max(n, r.length), 0);
   if (!width) fail(`${label}: there are no cells to paste.`);
   const rowsNeeded = at.row + given.length;
   if (rowsNeeded > TABLE_LIMITS.rows)

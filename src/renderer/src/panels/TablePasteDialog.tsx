@@ -106,7 +106,7 @@ export function TablePasteDialog({
     setFailed(true);
   };
 
-  const problem = !ready ? plan.problem : failed ? (refused ?? 'The cells weren’t pasted.') : '';
+  const problem = 'problem' in plan ? plan.problem : failed ? (refused ?? 'The cells weren’t pasted.') : '';
 
   return (
     <Modal

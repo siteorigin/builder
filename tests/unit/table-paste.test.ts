@@ -185,6 +185,9 @@ describe('cells pasted into one cell of a table (#4127)', () => {
     expect(readPastedBlock(`A${'\n'.repeat(200_000)}B`)).toHaveLength(200_001);
     expect(readPastedBlock('A\n'.repeat(150_000))).toHaveLength(150_000);
     expect(readPastedBlock(`"${'x\t'.repeat(100_000)}`)?.[0]).toHaveLength(100_001);
+    // Blank lines around one value, however many, leave it one value.
+    expect(readPastedBlock(`${'\n'.repeat(500_000)}A${'\r\n'.repeat(500_000)}`)).toBeNull();
+    expect(readPastedBlock(`${'\n'.repeat(100_000)}A\tB\n  \n`)).toEqual([['A', 'B']]);
     expect(Date.now() - started).toBeLessThan(2000);
   });
 });

@@ -222,9 +222,19 @@ function readTabCells(src: string): string[][] {
 export function readPastedBlock(text: string): string[][] | null {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   if (!/[\t\r\n]/.test(src)) return null;
-  const block = readTabCells(src).map((r) => r.map(tidy));
-  const blank = (r: string[]) => r.length === 1 && !r[0];
-  while (block.length && blank(block[block.length - 1])) block.pop();
-  while (block.length && blank(block[0])) block.shift();
+  // Blank lines around the block are no rows: left out before reading, so a paste of thousands of them costs nothing.
+  const space = (c: string) => c === ' ' || c === '\r' || c === '\n';
+  let from = 0;
+  for (let i = 0; i < src.length && space(src[i]); i++) if (src[i] === '\n' || src[i] === '\r') from = i + 1;
+  let to = src.length;
+  for (let i = src.length - 1; i >= from && space(src[i]); i--) if (src[i] === '\n' || src[i] === '\r') to = i;
+  const rows = readTabCells(src.slice(from, to));
+  // Lines of nothing but spaces at the edges are blank too, once their spaces are read as one cell.
+  const blank = (r: string[]) => r.length === 1 && !r[0].trim();
+  let lo = 0;
+  let hi = rows.length;
+  while (hi > lo && blank(rows[hi - 1])) hi--;
+  while (lo < hi && blank(rows[lo])) lo++;
+  const block = rows.slice(lo, hi).map((r) => r.map(tidy));
   return block.length > 1 || (block.length === 1 && block[0].length > 1) ? block : null;
 }
