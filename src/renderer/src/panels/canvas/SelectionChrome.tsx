@@ -440,6 +440,8 @@ export function SelectionChip({
         ref={ref}
         className="ov-chip strip editing"
         style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+        // Whose toolbar it is, for focus handed to the selection's (lib/selection-focus).
+        data-selection={key || undefined}
         role="toolbar"
         aria-label={`Editing ${what}`}
         aria-description={hint ? undefined : 'Esc to cancel'}
@@ -470,6 +472,7 @@ export function SelectionChip({
       ref={ref}
       className="ov-chip strip"
       style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+      data-selection={key || undefined}
       role="toolbar"
       // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
       aria-label={`${name}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}

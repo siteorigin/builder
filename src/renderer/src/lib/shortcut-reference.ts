@@ -154,6 +154,16 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
       ]
     },
     {
+      // Pressed with focus on the canvas itself, where F6 takes it, while editing (#4151).
+      title: 'The canvas, while editing',
+      rows: [
+        row('Go to the selection’s toolbar', ['Tab']),
+        row('Select the next or previous section or element', ['↓', '↑']),
+        row('Select the first thing inside the selection', ['→']),
+        row('Select what holds the selection', ['←'])
+      ]
+    },
+    {
       title: 'Pages and Layers',
       rows: [
         row('Rename', ['F2']),

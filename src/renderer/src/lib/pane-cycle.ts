@@ -3,7 +3,8 @@
  * the toolbar, the rail and sidebar, the canvas (or the post writer, SEO view or Site settings over it), the right panel, the AI
  * column (#2895) and the right rail (#2965), then the notices that wait for an answer (#4150) while one shows. Each
  * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
- * hidden or inert is passed over.
+ * hidden or inert is passed over. The Edit canvas is the exception: it takes focus itself (#4151), where its keys are
+ * (Tab to the selection's toolbar, the arrows that move the selection).
  */
 
 export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock' | 'ai' | 'rightRail' | 'notices';
@@ -86,6 +87,12 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
   const editor = doc.querySelector('.editor');
   if (!editor || editor.closest('[inert]')) return null;
   const kept = last.get(doc)?.[pane];
+  if (pane === 'main') {
+    // The Edit canvas, whatever in it had focus last (a notice, the toolbar it had reached): one Tab from it reaches the
+    // selection's toolbar again.
+    const canvas = editor.querySelector<HTMLElement>('.canvas[data-keys="selection"]');
+    if (canFocus(canvas)) return canvas;
+  }
   // Not once its view has closed or been covered (the canvas goes inert under the post writer).
   if (kept && paneOf(kept) === pane && (pane === 'notices' ? tabStop(kept) : canFocus(kept))) return kept;
   if (pane === 'notices') {

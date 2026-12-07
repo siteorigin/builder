@@ -75,7 +75,9 @@ import {
   Scan,
   Percent
 } from 'lucide-react';
-import { useDialogFocus, sendCommand } from '../components/ui';
+import { claimDialogFocus, useDialogFocus, sendCommand } from '../components/ui';
+import { focusSelection } from '../lib/selection-focus';
+import type { ElementRef } from '@shared/types';
 import { closeProject } from '../lib/leave';
 import {
   api,
@@ -196,7 +198,13 @@ interface Cmd {
   locked?: boolean;
   /** An entry not yet published, said with the neutral badge. */
   draft?: boolean;
-  run: () => void;
+  run?: () => void;
+  /**
+   * In place of `run`: selects what it puts on the page or takes the author to, and resolves to that selection (null
+   * when it selected nothing). The menu stays open until it has, so no key pressed meanwhile acts on what was selected
+   * before, then gives the keyboard to the selection (#4151) rather than back to where the menu was opened.
+   */
+  selects?: () => ElementRef | null | Promise<ElementRef | null>;
 }
 
 /** A location: the page (or header or footer) gives way first, then the start of the section and field, so the field at
@@ -577,7 +585,8 @@ export function CommandMenu() {
           icon: e.icon ? <LucideIcon name={e.icon} /> : e.kind === 'Code component' ? <Code /> : <Component />,
           inserts: true,
           ...('where' in at ? { action: `Insert ${at.where}` } : { refused: at.refused }),
-          run: () => void insert(e.spec, e.name)
+          // Resolved once the insert has landed and selected what it made, when it has.
+          selects: async () => ((await insert(e.spec, e.name)) ? useStore.getState().selection : null)
         };
       }),
       { id: 'newpage', label: 'Add page…', keywords: 'new create', action: 'Add a page', group: 'Page', icon: <Plus />, run: openAddPage },
@@ -1260,7 +1269,7 @@ export function CommandMenu() {
           onSite: true,
           group: 'On the site',
           icon: <Component />,
-          run: () => {
+          selects: () => {
             const st = useStore.getState();
             // The header or footer shows on the current page when it has it; else on the first page that does.
             const now = st.snapshot?.state ?? snap.state;
@@ -1270,9 +1279,10 @@ export function CommandMenu() {
                 ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId)
                 : undefined) ??
               null;
-            if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
+            if (!pageId) return (toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info'), null);
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
             revealSection(pageId, x.ref);
+            return x.ref;
           }
         };
       });
@@ -1675,12 +1685,37 @@ export function CommandMenu() {
   const note = 'Type another character to include the words on your pages.';
   const advice = /\s/.test(typed) ? 'Try fewer words or check the spelling.' : 'Check the spelling or try another word.';
   const cur = onlyAi && !chosen ? -1 : Math.min(active, filtered.length - 1);
+  // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
+  const selecting = useRef(false);
+  const shown = useRef(true);
+  useEffect(
+    () => () => {
+      shown.current = false;
+    },
+    []
+  );
   const pick = (c: Cmd | undefined) => {
-    if (!c || unavailable(c)) return;
+    if (!c || unavailable(c) || selecting.current) return;
+    if (c.selects) {
+      const selects = c.selects;
+      selecting.current = true;
+      void new Promise<ElementRef | null>((done) => done(selects()))
+        .catch(() => null)
+        .then((ref) => {
+          selecting.current = false;
+          // Closed meanwhile (Escape): what it selected stays selected, and focus where the menu put it back.
+          if (!shown.current || useStore.getState().modal?.kind !== 'cmdk') return;
+          // Focus goes to the selection, not back to where the menu was opened (see useDialogFocus).
+          if (ref) claimDialogFocus();
+          setState({ modal: null });
+          if (ref) focusSelection(ref);
+        });
+      return;
+    }
     if (!c.stay && useStore.getState().modal?.kind === 'cmdk') setState({ modal: null });
     // What a Show more row opens takes its place; the list follows the highlight in case the row there is taller.
     if (c.stay) follow.current = true;
-    c.run();
+    c.run?.();
   };
   const ref = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);

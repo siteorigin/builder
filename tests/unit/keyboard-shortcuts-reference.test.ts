@@ -192,6 +192,17 @@ describe('the reference', () => {
     expect(rows('win32', 'Mod+Shift+L').get('Hide AI, from inside it')).toBe('Ctrl+Shift+L');
   });
 
+  it('lists the canvas’s own keys, which reach and move the selection (#4151)', () => {
+    for (const platform of ['darwin', 'win32']) {
+      const r = rows(platform);
+      expect(r.get('Go to the selection’s toolbar')).toBe('Tab');
+      expect(r.get('Select the next or previous section or element')).toBe('↓ or ↑');
+      expect(r.get('Select the first thing inside the selection')).toBe('→');
+      expect(r.get('Select what holds the selection')).toBe('←');
+    }
+    expect(shortcutReference('darwin', 'Mod+J').map((g) => g.title)).toContain('The canvas, while editing');
+  });
+
   it('lists each action once in a group, with keys', () => {
     for (const g of shortcutReference('darwin', 'Mod+J')) {
       expect(new Set(g.rows.map((r) => r.action)).size, g.title).toBe(g.rows.length);
