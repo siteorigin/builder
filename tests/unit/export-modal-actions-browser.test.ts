@@ -1107,7 +1107,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await card.getAttribute('aria-disabled')).toBeNull();
     await page.getByRole('switch', { name: 'Published content only' }).click();
     expect(await card.getAttribute('aria-disabled')).toBe('true');
-    expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
+    expect((await card.getAttribute('aria-describedby'))!.split(' ')).toEqual([
+      'export-draft-links-summary',
+      await card.locator('.export-card-body').getAttribute('id')
+    ]);
     expect(await page.locator('#export-draft-links-summary').innerText()).toContain(
       'They stop the editable project with published content only too.'
     );
@@ -1424,7 +1427,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     const site = page.locator('.export-card:not(.secondary)');
     expect(await site.getAttribute('aria-disabled')).toBeNull();
-    expect(await site.getAttribute('aria-describedby')).toBeNull();
+    expect(await site.getAttribute('aria-describedby')).toBe(await site.locator('.export-card-body').getAttribute('id'));
     // They still stop the editable project with published content only, which carries the whole site.
     await page.getByRole('switch', { name: 'Published content only' }).click();
     expect(await page.locator('#export-draft-links-summary').innerText()).toMatch(
@@ -1469,11 +1472,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await box.isChecked()).toBe(false);
     await box.check();
     // The card says it goes with the notes, to whoever can't see the tick.
-    expect(
-      await page.evaluate<string[]>(
-        `document.querySelector('.export-card.secondary').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent)`
-      )
-    ).toEqual(['Include the project brief and to-do list in the editable project']);
+    const described = await page.evaluate<string[]>(
+      `document.querySelector('.export-card.secondary').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent)`
+    );
+    expect(described).toHaveLength(2);
+    expect(described[0]).toMatch(/^Your site’s editable project/);
+    expect(described[1]).toBe('Include the project brief and to-do list in the editable project');
     // The folder chooser cancelled, then an export that fails: the choice stays for another try.
     await exportOnce(1);
     expect(await box.isChecked()).toBe(true);
@@ -1487,7 +1491,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     ]);
     await page.getByRole('button', { name: 'Back to export options' }).click();
     expect(await box.isChecked()).toBe(false);
-    expect(await source.getAttribute('aria-describedby')).toBeNull();
+    // Described by what it holds alone, the notes no longer among it.
+    expect(await source.getAttribute('aria-describedby')).toBe(await source.locator('.export-card-body').getAttribute('id'));
     await exportOnce(4);
     expect((await calls())[3]).toEqual(['folder']);
   });
@@ -1682,7 +1687,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
-    expect(await checks.locator('.publish-checks-go').innerText()).toBe('Review');
+    expect(await review.locator(':scope > .disclosure-mark').count()).toBe(1);
     const samples = box.getByTestId('export-sample-contacts');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBe(0);
     await review.click();
@@ -1762,7 +1767,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
     expect(await health.locator('.export-health-mark').count()).toBe(0);
     expect(await checks.getAttribute('class')).not.toContain('is-advisory');
-    expect(await mark.getAttribute('class')).toContain('lucide-list-checks');
+    expect(await mark.count()).toBe(0);
     await health.getByRole('button', { name: 'Review in Project health' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health' });
     // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
@@ -1862,8 +1867,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await onTop('[data-testid="export-why"] button')).toBe(true);
     // Directly above the card it explains, which keeps its description.
     const card = page.locator('.export-card:not(.secondary)');
-    expect(await page.locator('[data-testid="export-why"] + .export-card:not(.secondary)').count()).toBe(1);
-    expect(await card.getAttribute('aria-describedby')).toBe('export-draft-links-summary');
+    expect(await page.locator('[data-testid="export-why"] + .export-site-group > .export-card:not(.secondary)').count()).toBe(1);
+    expect((await card.getAttribute('aria-describedby'))!.split(' ')[0]).toBe('export-draft-links-summary');
     expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
     const fix = why.getByRole('button', { name: /^Open to fix: \S.* on Home: / });
     await fix.focus();
@@ -1990,7 +1995,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       .toBe(true);
   });
 
-  it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {
+  it('moves focus to Stop keeping them once the last sample detail is kept (#1288)', async () => {
     await open(1100, 700);
     await openChecks(page);
     for (let left = await page.getByRole('button', { name: 'Keep it' }).count(); left > 0; left--) {
@@ -1999,7 +2004,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await expect.poll(() => page.getByRole('button', { name: 'Keep it' }).count()).toBe(left - 1);
     }
     expect(await page.getByTestId('export-visitor-review').count()).toBe(0);
-    await expect.poll(() => page.evaluate<string>(`document.activeElement?.textContent?.trim() ?? ''`)).toBe('Review them again');
+    await expect.poll(() => page.evaluate<string>(`document.activeElement?.textContent?.trim() ?? ''`)).toBe('Stop keeping them');
     expect(await inReach()).toEqual([true, true]);
   });
 
@@ -2013,7 +2018,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       /still setting up the website tools\. The website can be exported once they are ready; the editable project can be exported now\./
     );
     expect(await site.getAttribute('aria-disabled')).toBe('true');
-    expect(await site.getAttribute('aria-describedby')).toBe('export-blocked-tools');
+    expect((await site.getAttribute('aria-describedby'))!.split(' ')[0]).toBe('export-blocked-tools');
     expect(await source.getAttribute('aria-disabled')).toBeNull();
     // The dialog says why as it opens on it.
     expect(await page.getByRole('dialog').getAttribute('aria-describedby')).toBe('export-blocked-tools');
@@ -2252,14 +2257,14 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Every page, under the site's base path, to read or copy.
     const panel = page.getByTestId('export-browser-check');
     expect(await panel.locator('li').count()).toBe(271);
-    await panel.getByRole('button', { name: 'Show the 271 pages' }).click();
-    expect(await panel.getByRole('button', { name: 'Hide the 271 pages' }).count()).toBe(1);
-    // A stop of its own, so the long list scrolls from the keyboard.
-    expect(await panel.locator('ul').getAttribute('tabindex')).toBe('0');
-    expect(await panel.locator('li').last().innerText()).toBe(
-      '/studio/posts/post-600/ Post 600 (not checked: the export ran out of time to open it)'
-    );
-    await panel.getByRole('button', { name: 'Copy page paths' }).click();
+    const fold = panel.getByRole('button', { name: 'The 271 pages' });
+    await fold.click();
+    expect(await fold.getAttribute('aria-expanded')).toBe('true');
+    // A stop of its own, so the long list scrolls from the keyboard, under what its pages mean.
+    expect(await panel.getByRole('group', { name: 'Pages to check' }).getAttribute('tabindex')).toBe('0');
+    expect(await panel.locator('h4').innerText()).toBe('Still to check');
+    expect(await panel.locator('li').last().innerText()).toBe('Post 600 /studio/posts/post-600/ · the export ran out of time to open it');
+    await panel.getByRole('button', { name: 'Copy the 271 paths still to check' }).click();
     await expect.poll(() => panel.getByRole('status').innerText()).toBe('Copied 271 page paths to the clipboard.');
     const copied = (await page.evaluate<string>('window.__copied')).split('\n');
     expect(copied).toHaveLength(271);
@@ -2274,7 +2279,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await panel.getByRole('status').innerText()).toBe('271 pages opened as they should.');
     expect(await panel.getByRole('button').count()).toBe(0);
     expect(await page.evaluate<string>('document.activeElement.dataset.testid')).toBe('export-browser-check');
-    expect(await page.locator('.export-history').innerText()).not.toMatch(/Browser check/);
+    // The export just made is the result, never a Recent exports row too, so its check is said once.
+    expect(await page.locator('.export-history').count()).toBe(0);
+    expect(await page.getByTestId('export-browser-check-status').count()).toBe(1);
   });
 
   it('lists an earlier export’s unchecked pages in its row, with how to check a ZIP file by hand (#1890)', async () => {
@@ -2304,7 +2311,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await row.innerText()).toContain(
       'Unzip the file, serve the unzipped folder from a web server, then open the page’s path after the server’s address in a browser to check that it shows its content.'
     );
-    expect(await row.locator('li').innerText()).toBe('/about/ About (not checked: the page did not finish starting in time)');
+    expect(await row.locator('li').innerText()).toBe('About /about/ · the page did not finish starting in time');
     expect(await row.getByRole('button', { name: /Check/ }).count()).toBe(0);
   });
 
@@ -2332,7 +2339,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(
       'Home (/) at Phone (390 px): Some fonts failed to load: Inter.'
     );
-    expect(await rows.first().innerText()).toContain('2026-11-20T09-00-00Z-0badc0de');
+    // Named by when it was made and what it holds, never by its raw id.
+    expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
+    expect(await rows.first().innerText()).not.toContain('2026-11-20T09-00-00Z-0badc0de');
     const home = page.getByRole('checkbox', { name: /^Home/ });
     expect(await home.isChecked()).toBe(true);
     expect(await page.getByRole('checkbox').count()).toBeGreaterThan(0);
@@ -2380,7 +2389,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect
       .poll(() => page.evaluate(`window.__calls.at(-1)`))
       .toEqual(['capture', { routes: ['/'], widths: DEFAULT_WIDTHS, id: expect.any(String) }]);
-    await expect.poll(() => page.locator('.client-review-hint').innerText()).toContain('Building the website…');
+    await expect.poll(() => page.locator('.client-review-hint').innerText()).toContain('Building the pages for this review…');
     expect(await home.isDisabled()).toBe(true);
     await page.evaluate(
       `window.__settle({ ok: true, path: '/p', message: 'Captured 2 pictures.', edition: { ...window.__edition('2026-11-27T10-00-00Z-1badc0de', new Date().toISOString()), captures: [{ route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: 'a' }, { route: '/', width: 390, status: 'captured', file: 'images/001-390.png', height: 900, sha256: 'a' }] } })`
@@ -2427,30 +2436,49 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await ticked()).toBe(0);
     expect(await capture.getAttribute('aria-disabled')).toBe('true');
     // Every published page and entry, and no draft the author did not tick.
-    await page.getByRole('button', { name: 'Select all published' }).click();
+    const selectAll = page.getByRole('button', { name: 'Select all published' });
+    await selectAll.click();
     expect(await ticked()).toBe(total - 1);
+    // With every published page chosen it has nothing left to do, and says so.
+    expect(await selectAll.getAttribute('aria-disabled')).toBe('true');
     const draft = page.locator('.client-review-pages li', { hasText: '/bridge-plan/' }).getByRole('checkbox');
     expect(await draft.isChecked()).toBe(false);
     // A ticked draft stays ticked.
     await draft.check();
-    await page.getByRole('button', { name: 'Select all published' }).click();
+    await page.getByRole('checkbox', { name: /^Home/ }).uncheck();
+    await selectAll.click();
     expect(await ticked()).toBe(total);
 
     const width = (name: RegExp) => page.getByRole('checkbox', { name });
     const custom = page.getByRole('textbox', { name: 'Custom width' });
+    // What is wrong with the widths is said under them; the hint by Capture points there.
+    const error = page.locator('.client-review-error');
     await width(/^Desktop/).uncheck();
     await width(/^Phone/).uncheck();
-    expect(await hint.innerText()).toBe('Choose at least one width to capture.');
+    expect(await error.innerText()).toBe('Choose at least one width to capture.');
+    expect(await hint.innerText()).toBe('Check the widths above.');
     expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    await width(/^Tablet \(834 px\)/).check();
+    await width(/^Tablet/).check();
     expect(await capture.getAttribute('aria-disabled')).toBeNull();
+    // A short number still being typed is on its way to a width: Capture waits, and the error waits for the field to
+    // be left.
+    await custom.fill('31');
+    expect(await error.count()).toBe(0);
+    expect(await capture.getAttribute('aria-disabled')).toBe('true');
+    await custom.blur();
+    expect(await error.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
+    // Once said, it stays when the field is returned to, until the width changes.
+    await custom.focus();
+    expect(await error.count()).toBe(1);
     for (const bad of ['319', '2561', '12.5', 'wide', '   80000']) {
       await custom.fill(bad);
-      expect(await hint.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
+      await custom.blur();
+      expect(await error.innerText()).toBe('The custom width must be a whole number of pixels from 320 to 2560.');
+      expect(await hint.innerText()).toBe('Check the widths above.');
       expect(await custom.getAttribute('aria-invalid')).toBe('true');
     }
     await custom.fill('834');
-    expect(await hint.innerText()).toBe('834 px is asked for twice.');
+    expect(await error.innerText()).toBe('834 px is asked for twice.');
     await custom.fill('1024');
 
     const round = page.getByRole('textbox', { name: 'Round name (optional)' });
@@ -2493,7 +2521,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.getByRole('button', { name: 'Client review pages' }).click();
     const rows = page.locator('.client-review-editions > ul > li');
     await expect.poll(() => rows.count()).toBe(1);
-    const remove = rows.first().getByRole('button', { name: /^Delete: the edition of / });
+    const remove = rows.first().getByRole('button', { name: /^Delete edition: the edition of / });
     const question = page.getByRole('dialog', { name: 'Delete review edition?' });
     await remove.click();
     await question.getByRole('button', { name: 'Cancel' }).click();
@@ -2517,7 +2545,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   it('takes back the delete question when the project changes under it (#2138)', async () => {
     await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();
-    await page.getByRole('button', { name: /^Delete: the edition of / }).click();
+    await page.getByRole('button', { name: /^Delete edition: the edition of / }).click();
     const question = page.getByRole('dialog', { name: 'Delete review edition?' });
     await question.waitFor();
     await page.evaluate(`window.__setOpening('w2')`);
@@ -2630,9 +2658,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const emit = (p: object) => page.evaluate(`window.__emit('review:progress', ${JSON.stringify({ id, ...p })})`);
     const hint = page.locator('.client-review-hint');
     // The build first, then each picture as it is taken, with the work done so far.
-    await expect.poll(() => hint.innerText()).toBe('Building the website…');
+    await expect.poll(() => hint.innerText()).toBe('Building the pages for this review…');
     await emit({ phase: 'build' });
-    expect(await hint.innerText()).toBe('Building the website…');
+    expect(await hint.innerText()).toBe('Building the pages for this review…');
     await emit({ phase: 'capture', done: 0, total: 4, route: '/', title: 'Home', label: 'Desktop' });
     await expect.poll(() => hint.innerText()).toBe('Picturing Home at Desktop, 0 of 4 done');
     await emit({ phase: 'capture', done: 2, total: 4, route: '/about/', title: 'About', label: 'Desktop' });
@@ -2663,15 +2691,17 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       .toBe(true);
     expect(await page.getByRole('button', { name: 'Stop capture' }).count()).toBe(0);
     expect(await rows.count()).toBe(1);
-    expect(await rows.first().innerText()).toContain('2026-11-20T09-00-00Z-0badc0de');
+    // Named by when it was made and what it holds, never by its raw id.
+    expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
+    expect(await rows.first().innerText()).not.toContain('2026-11-20T09-00-00Z-0badc0de');
     expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(false);
     // A late word from the capture that ended changes nothing, then or in the capture after it.
     await emit({ phase: 'capture', done: 3, total: 4, route: '/about/', title: 'About', label: 'Phone' });
     expect(await hint.innerText()).toBe('');
     await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    await expect.poll(() => hint.innerText()).toBe('Building the website…');
+    await expect.poll(() => hint.innerText()).toBe('Building the pages for this review…');
     await emit({ phase: 'saving', done: 4, total: 4 });
-    expect(await hint.innerText()).toBe('Building the website…');
+    expect(await hint.innerText()).toBe('Building the pages for this review…');
     await expect.poll(() => page.evaluate(`window.__calls.filter((c) => c[0] === 'capture').length`)).toBe(2);
     const second = await page.evaluate<string>(`window.__calls.at(-1)[1].id`);
     expect(second).not.toBe(id);

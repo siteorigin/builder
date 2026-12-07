@@ -4416,9 +4416,9 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/starter-content.mjs',
         kind: 'e2e',
-        step: 'Show where lists each place, and Open goes to that field in the inspector'
+        step: 'Where it appears lists each place, and Open goes to that field in the inspector'
       },
-      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'a kept detail can be reviewed again, and kept again' },
+      { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'a kept detail can be put back under review, and kept again' },
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'the exported Blank website has no editing directions or sample details' }
     ]
   },

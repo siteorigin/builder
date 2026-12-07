@@ -933,7 +933,7 @@ function BrowserCheckPages({
         <span className="export-browser-check-page">
           {p.title && <span>{p.title}</span>} <code>{`${check.basePath}${p.route}`}</code>
         </span>
-        <span className="export-browser-check-why">{p.detail}</span>
+        <span className="export-browser-check-why"> · {p.detail}</span>
         {page && (
           <>
             {' '}

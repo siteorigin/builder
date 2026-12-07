@@ -619,7 +619,8 @@ export function ClientReview({
               ) : (
                 <ul>
                   {editions.map((m) => (
-                    <li key={m.editionId}>
+                    // The edition the outcome above is about.
+                    <li key={m.editionId} className={outcome?.editionId === m.editionId ? 'is-latest' : undefined}>
                       <div className="grow">
                         <strong>
                           {m.round ? <span dir="auto">{m.round}</span> : <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}

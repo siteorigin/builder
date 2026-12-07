@@ -214,10 +214,8 @@ describe('explaining a failed production build', () => {
       ctx
     );
     expect(r.message).toBe('The production build failed while building the Contact page (/contact/).');
-    expect(r.warnings).toEqual([
-      'Error: The hours could not be read',
-      'The build was working in the “Opening hours” component (src/lib/siteorigin/custom/OpeningHours.svelte, line 3).'
-    ]);
+    // The component as the author knows it; its file and line are for the technical details.
+    expect(r.warnings).toEqual(['Error: The hours could not be read', 'It stopped in the “Opening hours” component.']);
     expect(r.details).toContain('File: src/lib/siteorigin/custom/OpeningHours.svelte, line 3 (the “Opening hours” component)');
     // What the author cannot act on is not among the first lines, but the report keeps it.
     expect(r.details).toContain('To suppress or handle this error');
@@ -784,9 +782,7 @@ describe('explaining a failed production build', () => {
     };
     const r = explainBuildFailure(s, { error: 'Prerendering failed', failure: { message: 'Prerendering failed' }, logs }, windows);
     expect(r.message).toBe('The production build failed while building the Contact page (/contact/).');
-    expect(r.warnings).toContain(
-      'The build was working in the “Opening hours” component (src/lib/siteorigin/custom/OpeningHours-jvnuj.svelte, line 3).'
-    );
+    expect(r.warnings).toContain('It stopped in the “Opening hours” component.');
     expect(r.details).toContain('File: src/lib/siteorigin/custom/OpeningHours-jvnuj.svelte, line 3 (the “Opening hours” component)');
     // A module the error names, relative and with backslashes, is read the same way.
     const id = explainBuildFailure(
