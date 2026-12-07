@@ -196,6 +196,23 @@ export function ListEditor({
   }, [openItem?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   const labelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  // The row opened on is brought into view (#4045): the author clicked that item on the page, or one of its parts,
+  // and it may sit far below the section's own fields.
+  const openedOn = useRef(open);
+  useEffect(() => {
+    const id = openedOn.current;
+    if (!id) return;
+    let frame = requestAnimationFrame(
+      () =>
+        (frame = requestAnimationFrame(() => {
+          const root = rootRef.current;
+          const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`);
+          const body = root?.querySelector<HTMLElement>(`#list-item-${CSS.escape(id)}`);
+          if (head && body && !body.hidden) scrollRowIntoView(head, body);
+        }))
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const after = useRef<
     | { kind: 'added'; before: string[] }
     | { kind: 'removed'; focus: string | null }

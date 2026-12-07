@@ -11,7 +11,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ElementRef, ImageValue, InstanceNode, ProjectState } from '@shared/types';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
@@ -37,7 +37,12 @@ const ENTRY = [
   'window.styleState = () => useStore.getState().styleState;',
   // The part the Inspector asks the canvas to mark, and what is selected (#4179).
   'window.marked = () => { const s = useStore.getState(); return { stylePart: s.stylePart, selection: s.selection }; };',
+  `import { holdRevealedItem } from ${renderer('panels/prop-editors/use-revealed-item')};`,
+  // An item held for the section about to be selected, as a click on the page holds it (#4045).
+  'window.hold = (ref, list, itemId) => holdRevealedItem({ ref, list }, itemId);',
+  'window.revealed = () => useStore.getState().revealedItem;',
   "const root = createRoot(document.getElementById('root'));",
+  'window.unmount = () => flushSync(() => root.render(null));',
   'window.show = (state, patch, snap) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', dir: '/project', revision: 1, state, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], ...snap }, pageId: state.site.homePageId, selection: null, leftTab: null, mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
@@ -92,6 +97,28 @@ function project() {
   )!;
   const part = (partId: string): ElementRef => ({ owner, instancePath: [hero.id], nodeId: partId, partId });
   return { state, owner, hero, part };
+}
+
+/** The same project with a Foundation Team added at the top of Home, and the IDs of its people. */
+function teamProject() {
+  const { state: base, owner } = project();
+  const def = getTheme(base.site.themeId).components.find((d) => d.name === 'Team')!;
+  const made = applyOperations(base, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: def.componentId }]);
+  const state = made.state;
+  const team = state.pages[owner.id].nodes[made.results[0].nodeId as string] as InstanceNode;
+  const people = (team.props.people ?? state.components[team.definitionId].properties.people.default) as Array<{
+    id: string;
+    name: string;
+  }>;
+  const placement: ElementRef = { owner, instancePath: [], nodeId: team.id };
+  const part = (partId: string, itemId?: string): ElementRef => ({
+    owner,
+    instancePath: [team.id],
+    nodeId: partId,
+    partId,
+    ...(itemId ? { itemPath: [itemId] } : {})
+  });
+  return { state, team, people, placement, part };
 }
 
 describe.skipIf(!browserInstalled)('a theme section’s picture and button offer their content (#3761)', { timeout: 30_000 }, () => {
@@ -402,5 +429,117 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await show(section, empty, 'content');
     await card.waitFor();
     expect(await card.getByRole('button', { name: 'Adjust framing' }).count()).toBe(0);
+  });
+
+  describe('a repeated part offers its item’s content (#4045)', () => {
+    const team = teamProject();
+    const fields = () =>
+      page
+        .locator('[data-section="part-content"] [data-field]')
+        .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field));
+
+    it('offers a member’s picture on their portrait, and their row in the list', async () => {
+      const person = team.people[1];
+      await show(team.part('portrait', person.id), team.state, 'part-content');
+      // Said to be this one member's, as a managed part's item fields are.
+      expect(await title('part-content')).toBe('ContentThis person only');
+      expect(await fields()).toEqual(['portrait']);
+      const content = page.locator('[data-section="part-content"]');
+      // The picker for the member's own picture: the sample people have none yet.
+      expect(await content.getByRole('button', { name: /^(Change…|Choose image…)$/ }).count()).toBe(1);
+      expect(await content.getByRole('button', { name: 'Show in people list' }).count()).toBe(1);
+      // Above the portrait's crop, in Style.
+      const order = await sections();
+      expect(order.indexOf('part-content')).toBeLessThan(order.indexOf('part-style'));
+    });
+
+    it('offers every field of the member on their card, each saved to that member', async () => {
+      const person = team.people[0];
+      await show(team.part('card', person.id), team.state, 'part-content');
+      expect(await fields()).toEqual(['portrait', 'name', 'role', 'bio', 'link']);
+      const name = page.locator('[data-section="part-content"] [data-field="name"] :is(input, textarea)');
+      expect(await name.inputValue()).toBe(person.name);
+      await name.fill('Ada Lovelace');
+      await name.blur();
+      expect(await sent()).toEqual([
+        {
+          type: 'instance.setProp',
+          owner: team.placement.owner,
+          nodeId: team.team.id,
+          prop: 'people',
+          itemId: person.id,
+          field: 'name',
+          value: 'Ada Lovelace'
+        }
+      ]);
+    });
+
+    it('offers the way to the list for a part shown in every card', async () => {
+      await show(team.part('card'), team.state, 'part-content');
+      expect(await fields()).toEqual([]);
+      const content = page.locator('[data-section="part-content"]');
+      expect(await content.getByRole('button', { name: 'Open people list' }).count()).toBe(1);
+    });
+
+    it('opens the clicked member’s row in the section’s list', async () => {
+      const person = team.people[2];
+      await store({ revealedItem: { owner: 'held', ref: team.placement, list: 'people', itemId: person.id, draft: null } });
+      await show(team.placement, team.state, 'content');
+      const head = (id: string) => page.locator(`[data-list="people"] [id="list-head-${id}"]`);
+      await expect.poll(() => head(person.id).getAttribute('aria-expanded')).toBe('true');
+      for (const other of team.people.filter((p) => p.id !== person.id))
+        expect(await head(other.id).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('goes from a member’s portrait to their open row in the section’s list', async () => {
+      const person = team.people[2];
+      await show(team.part('portrait', person.id), team.state, 'part-content');
+      await page.locator('[data-section="part-content"]').getByRole('button', { name: 'Show in people list' }).click();
+      const head = page.locator(`[data-list="people"] [id="list-head-${person.id}"]`);
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+      expect(await page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection)).toEqual(
+        team.placement
+      );
+    });
+
+    it('holds a clicked member for the section while it stays selected, and only there', async () => {
+      const person = team.people[0];
+      const revealed = () => page.evaluate(() => (globalThis as unknown as { revealed: () => { itemId: string } | null }).revealed());
+      // Held, then the section selected at once, as a click on the page does it.
+      const holdAndSelect = () =>
+        page.evaluate(
+          ([ref, id]) => {
+            const g = globalThis as unknown as { hold: (r: unknown, l: string, i: string) => void; store: (p: unknown) => void };
+            g.hold(ref, 'people', id);
+            g.store({ selection: ref });
+          },
+          [team.placement, person.id] as const
+        );
+      // No list here to take it over: only the hold keeps it.
+      await show(team.placement, team.state, 'content');
+      await page.evaluate(() => (globalThis as unknown as { unmount: () => void }).unmount());
+      // The Inspector closed: the item waits for it, past the second a shown Inspector gets.
+      await store({ dockOpen: false, selection: null });
+      await holdAndSelect();
+      await page.waitForTimeout(1300);
+      expect((await revealed())?.itemId).toBe(person.id);
+      // Another element selected lets go of it at once.
+      await store({ selection: team.part('heading') });
+      expect(await revealed()).toBeNull();
+      // With the Inspector on screen and no list taking it over, it goes after a second.
+      await store({ dockOpen: true, rightTab: 'inspect', selection: null });
+      await holdAndSelect();
+      expect((await revealed())?.itemId).toBe(person.id);
+      await expect.poll(revealed, { timeout: 3000 }).toBeNull();
+    });
+
+    it('opens Content for the clicked member’s row when the author had closed it', async () => {
+      const person = team.people[1];
+      await page.evaluate(() => (globalThis as unknown as { localStorage: Storage }).localStorage.setItem('section:content', '0'));
+      await store({ revealedItem: { owner: 'held', ref: team.placement, list: 'people', itemId: person.id, draft: null } });
+      await show(team.placement, team.state, 'content');
+      const head = page.locator(`[data-list="people"] [id="list-head-${person.id}"]`);
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+    });
   });
 });

@@ -8,8 +8,8 @@ import type { ComponentDefinition, ElementRef, InstanceNode, ProjectState } from
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
-import { codePartImageProps, codePartIsLink, codePartLinkProps } from '@generator/checks';
-import { descOf, selectionFromChain } from '@shared/model';
+import { codePartImageProps, codePartIsLink, codePartItemFields, codePartLinkProps } from '@generator/checks';
+import { clickedListItem, descOf, selectionFromChain } from '@shared/model';
 
 const themeDef = (s: ProjectState, name: string) => getTheme(s.site.themeId).components.find((d) => d.name === name)!;
 
@@ -167,5 +167,106 @@ describe('the content a code part passes whole to a component', () => {
     expect(codePartIsLink(d, 'spread')).toBe(true);
     expect(codePartIsLink(d, 'spreadOnly')).toBe(true);
     expect(codePartIsLink(d, 'plain')).toBe(false);
+  });
+});
+
+describe('a click inside one item of a theme section’s list names that item for the section’s list (#4045)', () => {
+  it('names the card a click selecting the whole Services grid was made in', () => {
+    const { s, node, placement, part, chain } = placed('Services grid');
+    const item = (node.props.items as { id: string }[])[1].id;
+    const title = chain(['cardTitle', 'h3', item], ['card', 'li', item], ['grid', 'ul']);
+    const first = selectionFromChain(s, title, null, false);
+    expect(first).toEqual(placement);
+    expect(clickedListItem(s, title, first)).toEqual({ list: 'items', itemId: item });
+    // A click on the card's own space, outside its title, is in the same item.
+    expect(clickedListItem(s, chain(['card', 'li', item], ['grid', 'ul']), placement)).toEqual({ list: 'items', itemId: item });
+  });
+
+  it('names a Team member and a contact method the same way', () => {
+    const team = placed('Team');
+    const person = (team.node.props.people as { id: string }[])[0].id;
+    expect(
+      clickedListItem(team.s, team.chain(['portrait', 'img', person], ['card', 'li', person], ['grid', 'ul']), team.placement)
+    ).toEqual({ list: 'people', itemId: person });
+    const contact = placed('Contact details');
+    const method = (contact.node.props.items as { id: string }[])[2].id;
+    expect(clickedListItem(contact.s, contact.chain(['method', 'li', method], ['list', 'ul']), contact.placement)).toEqual({
+      list: 'items',
+      itemId: method
+    });
+  });
+
+  it('names nothing outside every item, for a part selected, or for an item the list no longer has', () => {
+    const { s, node, placement, part, chain } = placed('Services grid');
+    const item = (node.props.items as { id: string }[])[0].id;
+    expect(clickedListItem(s, chain(['heading', 'h2']), placement)).toBeNull();
+    expect(clickedListItem(s, chain(['grid', 'ul']), placement)).toBeNull();
+    expect(clickedListItem(s, chain(['card', 'li', item], ['grid', 'ul']), part('card', item))).toBeNull();
+    expect(clickedListItem(s, chain(['card', 'li', item], ['grid', 'ul']), null)).toBeNull();
+    expect(clickedListItem(s, chain(['card', 'li', 'gone'], ['grid', 'ul']), placement)).toBeNull();
+    // A list the placement doesn't keep itself (passed down from further out) is not its list's to open.
+    const bound = structuredClone(s);
+    (bound.pages[placement.owner.id].nodes[node.id] as InstanceNode).props.items = { $prop: 'services' } as never;
+    expect(clickedListItem(bound, chain(['card', 'li', item], ['grid', 'ul']), placement)).toBeNull();
+  });
+});
+
+describe('the item fields a theme section’s repeated part shows (#4045)', () => {
+  it('reads a Team portrait’s picture and nothing for the card around it', () => {
+    const s = createStarterState('business', 'Hero Content', false);
+    const team = themeDef(s, 'Team');
+    expect(codePartItemFields(team, 'portrait')).toEqual(['portrait']);
+    expect(codePartItemFields(team, 'card')).toEqual([]);
+    expect(codePartItemFields(team, 'heading')).toEqual([]);
+    expect(codePartItemFields(themeDef(s, 'Contact details'), 'method')).toEqual([]);
+  });
+
+  it('reads the fields a repeated part marks as text and links to, and only its own list’s', () => {
+    const d = {
+      id: 'c',
+      kind: 'code',
+      name: 'C',
+      source: `{#each people as person (person.id)}<SoLink data-so-text={so_text?.('people.name', person.id)} link={person.link} class={so_o?.name}>{person.name}</SoLink>
+<p data-so-text={so_text?.('people.role', person.id)} class={so_o?.role}>{person.role}</p>
+<p data-so-text={so_text?.('others.role', person.id)} class={so_o?.other}>{person.role}</p>{/each}`,
+      properties: {
+        people: {
+          type: 'list',
+          label: 'People',
+          itemLabel: 'Person',
+          default: [],
+          fields: { name: { type: 'string' }, role: { type: 'string' }, link: { type: 'link' } }
+        }
+      },
+      parts: {
+        name: { nodeId: 'name', label: 'Name', list: 'people' },
+        role: { nodeId: 'role', label: 'Role', list: 'people' },
+        other: { nodeId: 'other', label: 'Other', list: 'people' }
+      }
+    } as unknown as ComponentDefinition;
+    expect(codePartItemFields(d, 'name')).toEqual(['name', 'link']);
+    expect(codePartItemFields(d, 'role')).toEqual(['role']);
+    expect(codePartItemFields(d, 'other')).toEqual([]);
+  });
+
+  it('names no field for a card that is a link around the item’s content', () => {
+    const d = {
+      id: 'c',
+      kind: 'code',
+      name: 'C',
+      source: `{#each cards as card (card.id)}<SoLink link={card.link} class={so_o?.card}><h3 data-so-text={so_text?.('cards.title', card.id)}>{card.title}</h3></SoLink>{/each}`,
+      properties: {
+        cards: {
+          type: 'list',
+          label: 'Cards',
+          itemLabel: 'Card',
+          default: [],
+          fields: { title: { type: 'string' }, link: { type: 'link' } }
+        }
+      },
+      parts: { card: { nodeId: 'card', label: 'Card', list: 'cards' } }
+    } as unknown as ComponentDefinition;
+    // The Inspector then offers every field of the card.
+    expect(codePartItemFields(d, 'card')).toEqual([]);
   });
 });

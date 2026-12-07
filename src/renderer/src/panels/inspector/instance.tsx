@@ -29,7 +29,7 @@ import type {
   StyleValue,
   StyleState
 } from '@shared/types';
-import { isBinding, styleScopeKey } from '@shared/types';
+import { isBinding, refKey, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
@@ -349,6 +349,13 @@ export function InstanceInspector({
     return () => window.removeEventListener(SHOW_OWN_STYLE_EVENT, own);
   }, [node.id]);
   const reveal = useFieldReveal(selection);
+  // An item of one of its lists held for it (one a click on the page was made in, or one of its parts was showing)
+  // opens in its list, so Content opens for it even when the author had closed it (#4045).
+  const selKey = refKey(selection);
+  useEffect(() => {
+    const r = getState().revealedItem;
+    if (r && refKey(r.ref) === selKey) openSection('content', { scroll: false });
+  }, [selKey]);
   // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
   const styleItems = useStyleCopyItems(selection, !!plan?.several);
   const visibility = useVisibilityMenu(state, selection, !!plan?.several);

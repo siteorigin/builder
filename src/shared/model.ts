@@ -818,6 +818,41 @@ export function selectionFromChain(state: ProjectState, chain: BridgeDesc[], cur
   return levels[0];
 }
 
+/**
+ * The item of a placement's own list that a click selecting the whole placement was made in (a Team member's card, a
+ * contact method, an FAQ question): the innermost element under the pointer that one item of the placement's list
+ * shows (#4045). The section's Inspector opens that item's row in the list, so the author lands on what they clicked.
+ * Null when the selection is not a placement, the click was outside every item, or the list's items are not the
+ * placement's to edit there (filled from a collection's entries, or worked out from them).
+ */
+export function clickedListItem(
+  state: ProjectState,
+  chain: BridgeDesc[],
+  selected: ElementRef | null
+): { list: string; itemId: string } | null {
+  if (!selected || selected.instancePath.length || selected.partId || selected.slot !== undefined) return null;
+  const inst = nodeAt(state, selected);
+  if (inst?.kind !== 'instance') return null;
+  const def = own(state.components, inst.definitionId);
+  if (!def) return null;
+  for (const d of chain) {
+    if (d.slot !== undefined) continue;
+    const r = refFromDesc(state, d);
+    if (!r || r.owner.kind !== selected.owner.kind || r.owner.id !== selected.owner.id) continue;
+    if (r.instancePath.length !== 1 || r.instancePath[0] !== selected.nodeId || r.itemPath?.length !== 1) continue;
+    const list = r.partId && def.kind === 'code' ? repeatedPartList(def, r.partId) : listPropFor(def, r.nodeId);
+    const schema = list ? own(def.properties, list) : undefined;
+    // An element no list of the placement repeats: the item may be named further out.
+    if (!list || schema?.type !== 'list') continue;
+    // The placement's own items only: not a list passed down from further out, nor one a collection fills.
+    const placed = own(inst.props as Record<string, unknown>, list);
+    if (schema.feed || Object.hasOwn(inst.listSources ?? {}, list) || (placed !== undefined && !Array.isArray(placed))) return null;
+    const itemId = r.itemPath[0];
+    return placementItems(def, inst, list).some((x) => x.id === itemId) ? { list, itemId } : null;
+  }
+  return null;
+}
+
 export function refLabel(state: ProjectState, ref: ElementRef): string {
   const slot = placedSlot(state, ref);
   if (slot) return slot.label;

@@ -3671,6 +3671,41 @@ export function codePartImageProps(def: ComponentDefinition, partId: string): st
 }
 
 /**
+ * The fields of its list's item that a code component's repeated part shows on its own tags (#4045): the image field
+ * its one SoImage shows (see codePartImage), a field whose text the tag marks (`so_text?.('people.name', person.id)`),
+ * and with either, a field it links to (`<SoLink link={person.link}>`). Empty for a part that shows no picture or text
+ * of the item on its own tags (a card around them, even one that is a link), and for a part not repeated over a list.
+ */
+export function codePartItemFields(def: ComponentDefinition, partId: string): string[] {
+  const list = def.kind === 'code' && def.source && partId !== 'root' ? repeatedPartList(def, partId) : undefined;
+  const schema = list ? def.properties[list] : undefined;
+  if (!list || schema?.type !== 'list' || !def.source) return [];
+  const fields = schema.fields ?? {};
+  const out: string[] = [];
+  let shows = false;
+  const add = (f: string, own = true) => {
+    if (!Object.hasOwn(fields, f)) return;
+    if (own) shows = true;
+    if (!out.includes(f)) out.push(f);
+  };
+  const image = codePartImage(def, partId);
+  if (image && '$item' in image) add(image.$item);
+  const esc = list.replace(/\$/g, '\\$');
+  // The names its loops give an item, and that no other loop gives one.
+  const loops = [...def.source.matchAll(/\{#each\s+([^}]*?)\s+as\s+([A-Za-z_$][\w$]*)/g)].map((m) => ({ over: m[1].trim(), as: m[2] }));
+  const items = loops.filter((l) => l.over === list && loops.every((o) => o.as !== l.as || o.over === list)).map((l) => l.as);
+  for (const tag of codePartTags(def.source, partId)) {
+    for (const m of tag.matchAll(new RegExp(`so_text\\?\\.\\(\\s*(['"])${esc}\\.([A-Za-z][A-Za-z0-9_]*)\\1`, 'g'))) add(m[2]);
+    const name = /^<[A-Z][\w$]*/.exec(tag);
+    const link = name ? tagAttrs(tag, name[0].length)?.attrs.get('link') : undefined;
+    const at = link && 'expr' in link ? /^([A-Za-z_$][\w$]*)\??\.([A-Za-z_$][\w$]*)$/.exec(link.expr.trim()) : null;
+    if (at && items.includes(at[1])) add(at[2], false);
+  }
+  // A link alone may be a whole card's (`<SoLink link={item.link}>` around its title and picture): it names no one field.
+  return shows ? out : [];
+}
+
+/**
  * Whether a code component's part is a link of its own: a component tag that is the part takes a `link`, whatever it
  * is (`<SoLink link={item.link} card="div">` around a card's picture), or may through a spread. A click inside it
  * reaches it as a step of its own (see layoutPart).
