@@ -51,7 +51,7 @@ import { cellSpans, publishesTable } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
-import { publicUrl } from '@shared/public-url';
+import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { entryFieldLabel } from '@shared/entry-fields';
@@ -74,7 +74,9 @@ import {
 } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
 import { isCalendarDate } from '@shared/dates';
-import type { Diagnostic } from '@shared/api';
+import type { Diagnostic, ExportNote } from '@shared/api';
+import { pageAlternates } from './route-languages';
+import { hasFeedEntries } from '@shared/rss-files';
 import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
@@ -5964,4 +5966,42 @@ function storedLayout(state: ProjectState, collectionId: string): NodeTree | und
   // Read for no entry in particular: its feeds list its own collection's entries, leaving none out.
   if (!entryTrees.has(t)) entryTrees.set(t, { collectionId, entryId: '' });
   return t;
+}
+
+/**
+ * Why the exported site has no canonical links, social image URLs or sitemap (nor the links that tell search engines
+ * about each page's translations, when pages are linked as translations, nor an RSS feed, when it publishes posts): no
+ * public URL is set, or the one saved can't be used (saved by hand or by an earlier version). Null when the site has a
+ * public URL it was built from. `before`: said before the export, in the future tense.
+ */
+export function publicUrlWarning(state: ProjectState, before = false): string | null {
+  // A value of another kind (a number written by hand) is a URL that can't be used, not a missing one.
+  const raw: unknown = state.site.baseUrl;
+  const saved = typeof raw === 'string' ? raw.trim() : raw == null ? '' : JSON.stringify(raw);
+  const check = checkSiteUrl(saved);
+  if (check.ok && check.url && !check.url.startsWith('/')) return null;
+  // Search engines read a page's translations only at full addresses, and a feed reader needs each post's, so a site
+  // with translated pages loses those links and a site that publishes posts loses its feed.
+  const live = publishedState(state);
+  const translated = live.site.pageOrder.some((id) => live.pages[id] && pageAlternates(live, live.pages[id]).length > 0);
+  const parts = [
+    'canonical links',
+    'social image URLs',
+    ...(translated ? ['search-engine links between translations'] : []),
+    'the sitemap',
+    ...(hasFeedEntries(state) ? ['the RSS feed'] : [])
+  ];
+  const omitted = `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  if (!check.ok)
+    return `The public site URL “${saved}” can’t be used, so ${before ? `the export will leave out ${omitted}` : `${omitted} were omitted`}. ${check.message} Correct the Public URL in Site settings › Site details.`;
+  // Optional: a site handed over without a domain of its own is still a whole website.
+  if (check.url)
+    return `The public site URL names only the folder ${check.url}, so ${before ? `the export will leave out ${omitted}` : `${omitted} were omitted`}. If the site will have its own address, add it before the folder in Site settings › Site details.`;
+  return `No public site URL is set, so ${before ? `the export will leave out ${omitted}` : `${omitted} were omitted`}. If the site will have its own address, add it as the Public URL in Site settings › Site details.`;
+}
+
+/** The public URL warning as an export note (`before`: ahead of the export), leading to the Public URL field. */
+export function publicUrlNote(state: ProjectState, before = false): ExportNote | null {
+  const message = publicUrlWarning(state, before);
+  return message ? { message, destination: { kind: 'site', field: 'baseUrl' } } : null;
 }

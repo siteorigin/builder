@@ -22,8 +22,7 @@ import {
 } from '@pipeline/validate';
 import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { generateProject } from '@generator/index';
-import { headingOutline } from '@generator/checks';
-import { publicUrlNote, publicUrlWarning } from '../../src/main/export';
+import { headingOutline, publicUrlNote, publicUrlWarning } from '@generator/checks';
 import { destinationForDiagnostic, destinationLabel, formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);

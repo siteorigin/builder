@@ -29,7 +29,7 @@ import {
   TriangleAlert,
   Upload
 } from 'lucide-react';
-import { describeDraftLink, expiredHeaderNotices, publicationIds, type DraftLink } from '@generator/checks';
+import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import {
@@ -1219,6 +1219,9 @@ export function ExportModal() {
   // Code component properties that use a local address (#3042), each leading to its field: none while the holding
   // page is all the website shows.
   const localUrlNotes = (!readiness?.held && readiness?.localUrlNotes) || NO_NOTES;
+  // What the website files will leave out with no usable Public URL (#4214), said before they are exported: the same
+  // words as the note after the export, leading to the Public URL field. Not while the holding page is all there is.
+  const publicUrlBefore = useMemo(() => (state && !readiness?.held ? publicUrlNote(state, true) : null), [state, readiness?.held]);
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
@@ -1758,6 +1761,7 @@ export function ExportModal() {
     localUrls: localUrlNotes.length,
     notices: noticeNotes.length,
     sourceSyncs: sourceSyncs.length,
+    publicUrl: tab === 'files' && !!publicUrlBefore,
     tasks: openTasks,
     problems: health?.problems ?? 0,
     warnings: health?.warnings ?? 0,
@@ -2730,6 +2734,14 @@ export function ExportModal() {
               flat
             />
             <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
+            <ReviewNotes
+              notes={tab === 'files' && publicUrlBefore ? [publicUrlBefore] : NO_NOTES}
+              heading="The website files will leave out what needs a Public URL"
+              testId="export-public-url-review"
+              noteTestId="export-public-url-note"
+              disabled={locked}
+              flat
+            />
             {openTasks > 0 && (
               <p className="export-health" data-testid="export-tasks-summary">
                 <span id="export-tasks-line">

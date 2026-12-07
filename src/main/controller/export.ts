@@ -78,7 +78,7 @@ import {
 import { EXPORT_HISTORY_FILE, keptExports, writeExportHistory, type ExportHistory, type WebsiteBaseline } from '../export-history';
 import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
-import { placeholderImageCount } from '@generator/checks';
+import { placeholderImageCount, publicUrlNote } from '@generator/checks';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
 import { ownServerHook } from '../project/server-hook';
@@ -159,7 +159,6 @@ import {
   deliverVercelConfig,
   hostRulesStop,
   pageLanguageWarning,
-  publicUrlNote,
   cleanBuiltSite,
   cleanWebsiteMedia,
   cleanWebsitePhotos,
