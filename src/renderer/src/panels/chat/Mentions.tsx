@@ -181,7 +181,13 @@ export function useMentionBox(draft: string, conversationId: string | null | und
    * Words being composed with an input method: the draft and the box's text when it began, and the stretch it replaces.
    * Each step of it is read as that stretch rewritten, never by where its letters happen to match a name beside it.
    */
-  const composing = useRef<{ draft: string; shown: string; start: number; end: number } | null>(null);
+  const composing = useRef<{
+    conversationId: string | null | undefined;
+    draft: string;
+    shown: string;
+    start: number;
+    end: number;
+  } | null>(null);
 
   /** The box's history from `prev`, the draft it holds now. */
   const history = (prev: string) => {
@@ -190,7 +196,6 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       h.conversationId = conversationId;
       h.drafts = [prev];
       h.at = 0;
-      composing.current = null;
     }
     return h;
   };
@@ -227,7 +232,7 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       h.at = i;
       return { draft: h.drafts[i], shown: s, caret };
     }
-    const c = composing.current;
+    const c = composing.current?.conversationId === conversationId ? composing.current : null;
     const tail = c ? c.shown.length - c.end : 0;
     const composed =
       !k && c && value.length >= c.start + tail && value.startsWith(c.shown.slice(0, c.start)) && value.endsWith(c.shown.slice(c.end))
@@ -284,7 +289,8 @@ export function useMentionBox(draft: string, conversationId: string | null | und
     /** Input method words begin over what is selected (or at the caret). */
     compositionStart(e: CompositionEvent<HTMLTextAreaElement>) {
       const box = e.currentTarget;
-      composing.current = box.value === shown.text ? { draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd } : null;
+      composing.current =
+        box.value === shown.text ? { conversationId, draft, shown: shown.text, start: box.selectionStart, end: box.selectionEnd } : null;
     },
     /** A copy or cut of words holding a mention carries its token beside them, for a paste back into the box: with the
      *  project it names items in, so a paste into another project's composer never points at an item of its own. */

@@ -439,7 +439,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     // Words copied in another project paste as the plain words they show: their IDs name that project's items.
     await page.evaluate("so.project('another')");
     await paste(0, 0, cut.data);
-    await expect.poll(shownBox).toBe(`@Roof install@Roof install Use  here`);
+    await expect.poll(shownBox).toBe('@Roof install@Roof install Use  here@Roof install');
     expect(await draft()).toBe(`@Roof install@Roof install Use  here${roof}`);
   });
 
@@ -501,7 +501,9 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     const roof1 = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
     const roof2 = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
     await mount('Use @roo here');
-    await caretTo('Use @roo'.length);
+    await box().click();
+    await box().press('End');
+    for (let i = 0; i < ' here'.length; i++) await box().press('ArrowLeft');
     await menu().waitFor();
     await menu()
       .getByRole('option', { name: /a_roof1/ })
