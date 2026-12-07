@@ -93,8 +93,9 @@ function reader() {
       let s = styles.get(el);
       if (!s) {
         styles.set(el, (s = getComputedStyle(el)));
-        // Margin trimming takes margins away though the computed margins still say them: the walk says nothing near it.
-        if (s.marginTrim && s.marginTrim !== 'none') r.unknown = true;
+        // Margin trimming takes margins away though the computed margins still say them, and a scroll marker group is
+        // a box the page never shows the walk: it says nothing near either.
+        if ((s.marginTrim && s.marginTrim !== 'none') || (s.scrollMarkerGroup && s.scrollMarkerGroup !== 'none')) r.unknown = true;
       }
       return s;
     },
@@ -128,8 +129,8 @@ function layoutParent(r, el) {
   return p;
 }
 
-/** A content value that replaces the element itself with an image. */
-const REPLACING = /^(url\(|(-webkit-)?image-set\(|(repeating-)?(linear|radial|conic)-gradient\()/;
+/** A content value that may replace the element itself with an image: anything but none, normal or plain text. */
+const replacing = (c) => !!c && c !== 'normal' && c !== 'none' && !/^"/.test(c);
 
 /** Whether a box's margins meet its children's, as far as what it is goes: no new block formatting context. */
 function sharesContext(r, el) {
@@ -137,7 +138,7 @@ function sharesContext(r, el) {
   const s = r.style(el);
   // Replaced by an image of its own (content: url(…)), like an img: what it holds is never laid out. Text in content
   // does nothing on an element itself.
-  if (REPLACING.test(s.content || '')) return false;
+  if (replacing(s.content)) return false;
   if (OWN_CONTEXT.has(s.display) || !FLOW_CONTAINER.has(s.display)) return false;
   if (s.float !== 'none' || /^(absolute|fixed)$/.test(s.position)) return false;
   if (!/^(visible|clip)$/.test(s.overflowX) || !/^(visible|clip)$/.test(s.overflowY)) return false;

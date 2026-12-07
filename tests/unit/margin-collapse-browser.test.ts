@@ -133,6 +133,18 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<main style="display:flow-root;margin-top:-12px"><section id="sel" style="width:100px;height:60px;margin-top:12px;content:url(&quot;${svg}&quot;)"><div style="height:20px;margin-top:40px">Fallback</div></section><div>Below</div></main>`
       )
     ).toBeNull();
+    // Nor by any other image, a cross-fade among them.
+    expect(
+      await read(
+        `<main style="display:flow-root;margin-top:-12px"><section id="sel" style="width:100px;height:60px;margin-top:12px;content:-webkit-cross-fade(url(&quot;${svg}&quot;), url(&quot;${svg}&quot;), 50%)"><div style="height:20px;margin-top:40px">Fallback</div></section><div>Below</div></main>`
+      )
+    ).toBeNull();
+    // A carousel's scroll marker group is a box laid out before it that the walk never sees.
+    expect(
+      await read(
+        `<style>#sel::scroll-marker-group{display:block;height:24px;margin:0 0 -36px}#sel>div::scroll-marker{content:'';width:8px;height:8px}</style><main style="display:flow-root"><h2 style="margin:0 0 40px">H</h2><div id="sel" style="overflow:auto;height:60px;margin-top:12px;scroll-marker-group:before"><div style="height:100px">a</div></div></main>`
+      )
+    ).toBeNull();
     // A fieldset's legend sits apart from the content beside it, which scrolls on its own.
     expect(
       await read(
