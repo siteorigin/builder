@@ -78,16 +78,14 @@ export function parseEmbedUrl(raw) {
 	return src === null ? null : { src, host: u.hostname.replace(/^www\./, '') };
 }
 
-const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show']);
+const SPOTIFY_PAGE = /^\/(?:intl-[a-z]+(?:-[a-z]+)?\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)\/?$/i;
+const SPOTIFY_PLAYER = /^\/(?:embed\/(?:track|album|playlist|episode|show|artist)|embed-podcast\/(?:episode|show))\/[A-Za-z0-9]+\/?$/;
 
-/** Spotify lets other sites frame only its /embed/ pages: a track, album, playlist, episode or show page becomes its embed. */
+/** Spotify lets other sites frame only its players: a track, album, playlist, episode or show page becomes its player. */
 function spotifyEmbed(u) {
-	if (u.hostname !== 'open.spotify.com') return u.href;
-	const parts = u.pathname.split('/').filter(Boolean);
-	if (/^intl-[a-z-]+$/i.test(parts[0] ?? '')) parts.shift();
-	if (parts[0] === 'embed' || parts[0] === 'embed-podcast') return u.href;
-	if (parts.length === 2 && SPOTIFY_KINDS.has(parts[0]) && /^[a-z0-9]+$/i.test(parts[1])) return 'https://open.spotify.com/embed/' + parts[0] + '/' + parts[1];
-	return null;
+	if (u.hostname !== 'open.spotify.com' || SPOTIFY_PLAYER.test(u.pathname)) return u.href;
+	const page = SPOTIFY_PAGE.exec(u.pathname);
+	return page ? 'https://open.spotify.com/embed/' + page[1].toLowerCase() + '/' + page[2] : null;
 }
 
 /** The frame's CSS size: its aspect ratio, or for a fixed size its height in pixels within the allowed range. */

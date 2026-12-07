@@ -294,6 +294,20 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
   });
 
+  it('frames a pasted Spotify track page as Spotify’s player, which Spotify lets other sites frame', async () => {
+    const player = 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC';
+    const spotify = await open({ kind: 'embed', url: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=abc123', title: 'Song' });
+    try {
+      await settle(spotify.site);
+      await spotify.site.getByRole('button', { name: /Show content\s*Song\s*Loads from open\.spotify\.com/ }).click();
+      await expect.poll(() => frames(spotify.site)).toBe(1);
+      expect(await spotify.site.locator('iframe').getAttribute('src')).toBe(player);
+      await expect.poll(() => spotify.hosts).toEqual([player]);
+    } finally {
+      await spotify.page.close();
+    }
+  });
+
   it('gives content from the page’s own site no origin of its own, so it cannot reach the page', async () => {
     const own = await open({ kind: 'embed', url: `${ORIGIN}/booking/`, title: 'Book', clickToLoad: false });
     try {

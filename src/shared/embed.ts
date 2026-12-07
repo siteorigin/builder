@@ -136,22 +136,20 @@ export function checkEmbedUrl(raw: unknown): EmbedCheck {
   return { status: 'ok', source: { src, host: u.hostname.replace(/^www\./, '') } };
 }
 
-const SPOTIFY_KINDS = new Set(['track', 'album', 'playlist', 'episode', 'show']);
+/** A Spotify page of one track, album, playlist, episode or show, maybe for one language (/intl-de/track/…). */
+const SPOTIFY_PAGE = /^\/(?:intl-[a-z]+(?:-[a-z]+)?\/)?(track|album|playlist|episode|show)\/([A-Za-z0-9]+)\/?$/i;
+/** Spotify's own players, as its embed code names them. */
+const SPOTIFY_PLAYER = /^\/(?:embed\/(?:track|album|playlist|episode|show|artist)|embed-podcast\/(?:episode|show))\/[A-Za-z0-9]+\/?$/;
 
 /**
- * The frame address for a Spotify address: Spotify lets other sites frame only its /embed/ pages, so a track, album,
- * playlist, episode or show page becomes its embed, and any other page of open.spotify.com is null. Another site's
+ * The frame address for a Spotify address: Spotify lets other sites frame only its players, so a track, album,
+ * playlist, episode or show page becomes its player, and any other page of open.spotify.com is null. Another site's
  * address stays as it is. The site's copy (EMBED_JS) reads Spotify the same way.
  */
 function spotifyEmbed(u: URL): string | null {
-  if (u.hostname !== 'open.spotify.com') return u.href;
-  const parts = u.pathname.split('/').filter(Boolean);
-  // A page for one language: /intl-de/track/….
-  if (/^intl-[a-z-]+$/i.test(parts[0] ?? '')) parts.shift();
-  if (parts[0] === 'embed' || parts[0] === 'embed-podcast') return u.href;
-  if (parts.length === 2 && SPOTIFY_KINDS.has(parts[0]) && /^[a-z0-9]+$/i.test(parts[1]))
-    return `https://open.spotify.com/embed/${parts[0]}/${parts[1]}`;
-  return null;
+  if (u.hostname !== 'open.spotify.com' || SPOTIFY_PLAYER.test(u.pathname)) return u.href;
+  const page = SPOTIFY_PAGE.exec(u.pathname);
+  return page ? `https://open.spotify.com/embed/${page[1].toLowerCase()}/${page[2]}` : null;
 }
 
 /** The content a paste names, or null for anything an embed cannot show. */
