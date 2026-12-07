@@ -4,9 +4,11 @@
  * rows and counts are the Content sidebar's own (lib/posts postRows, postCounts), so both lists find the same entries.
  */
 import type { Collection, ProjectState } from '@shared/types';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { postCounts, postRows, type PostRow, type PostSort, type PostStatus } from './posts';
 import { entriesCount, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
+import { sourceOfCollection } from '@shared/sources';
+import { importOffer } from '@pipeline/content-import';
 
 /** What the list shows for a find and a status filter. */
 export interface EntryListView {
@@ -167,3 +169,29 @@ export function emptyCollectionNote(
     ? `Write articles, news and updates. Each ${entryNounLower(collection)} gets a page of its own on the site.`
     : null;
 }
+
+/**
+ * Whether an empty collection offers Import… among its first steps, in the sidebar's empty state and the main list's
+ * alike: only where something can come in. Never for a guest or a project open read-only (the files are this
+ * computer's), nor for a collection a source fills; one that takes nothing says why in its options instead.
+ */
+export function offersEmptyImport(
+  state: ProjectState,
+  collection: Collection,
+  { guest, readOnlyProject }: { guest: boolean; readOnlyProject: boolean }
+): boolean {
+  const id = collection.settings.id;
+  return (
+    !guest &&
+    !readOnlyProject &&
+    !isReadOnlyCollection(collection) &&
+    !sourceOfCollection(state, id) &&
+    !importOffer(state, { collectionId: id }).refused
+  );
+}
+
+/** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
+export const importHint = (c: Collection | null | undefined) =>
+  collectionKind(c?.settings) === 'structured'
+    ? 'A spreadsheet (.csv) or JSON file, a row for each entry'
+    : 'A WordPress export, database dump or backup, or a folder of Markdown posts';

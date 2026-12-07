@@ -87,6 +87,7 @@ import {
 import { AddCollection } from './AddCollection';
 import { SourceSyncNote } from './SourceSyncNote';
 import { exportCollectionCsv } from './RecordImportDialog';
+import { importHint, offersEmptyImport } from '../lib/entry-list';
 import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
@@ -537,12 +538,6 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
 }
 
 /** True while the button's own label shows whole (the header drops it to an icon when narrow), so a tooltip would repeat it. */
-/** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
-const importHint = (c: Collection | null | undefined) =>
-  collectionKind(c?.settings) === 'structured'
-    ? 'A spreadsheet (.csv) or JSON file, a row for each entry'
-    : 'A WordPress export, database dump or backup, or a folder of Markdown posts';
-
 const labelFits = (el: HTMLElement) => {
   const label = el.querySelector<HTMLElement>('.posts-head-label');
   return !!label && label.offsetParent !== null && untruncated(label);
@@ -2480,7 +2475,7 @@ export function PostsPanel() {
               </button>
             )}
             {/* Offered only where something can come in: the options' Import… says why when nothing can. */}
-            {canImport && !readOnly && !connectedUnsynced && !offer?.refused && (
+            {offersEmptyImport(state, collection, { guest, readOnlyProject: !!snap.readOnly }) && (
               <Tooltip state={importHint(collection)}>
                 <button
                   className="btn btn-sm"
