@@ -13,7 +13,7 @@ import { unlinkedButtonWarnings } from '../../src/main/export';
 import { pageDetail, projectSummary } from '@agent/context';
 import { readField } from '@shared/held';
 import { changeTarget } from '../../src/renderer/src/lib/result';
-import { placementsOn, shellPageNames, shellReach } from '@shared/model';
+import { collectionReachText, placementsOn, shellCollections, shellPageNames, shellReach } from '@shared/model';
 import { contentTarget, findContent } from '@shared/find-content';
 import { sectionOptions } from '../../src/renderer/src/lib/sections';
 import { withPublished } from '@shared/published';
@@ -316,6 +316,43 @@ describe('choosing the shared header and footer per page', () => {
     const hidden = applyOperations(s, [{ type: 'page.update', pageId: home, showFooter: false }]).state;
     expect(shellReach(hidden, 'footer', home)).toEqual({ pages: 1, here: false });
     expect(shellReach(hidden, 'footer', null)).toEqual({ pages: 1, here: false });
+  });
+
+  it("says a selected header or footer shows on a collection's index and entry pages too", () => {
+    const { s } = site();
+    expect(shellCollections(s, 'header')).toEqual([]);
+    let withEvents = applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'events',
+        name: 'Events',
+        kind: 'structured',
+        fields: { place: { type: 'string', label: 'Place' } }
+      },
+      ...[1, 2, 3, 4].map((n) => ({
+        type: 'entry.create' as const,
+        collectionId: 'events',
+        entryId: `en_${n}`,
+        title: `Event ${n}`,
+        draft: false,
+        values: { place: 'Hall' }
+      }))
+    ]).state;
+    const events = shellCollections(withEvents, 'footer');
+    expect(events.map((c) => [c.id, c.index, c.entries])).toEqual([['events', true, 4]]);
+    expect(collectionReachText(events[0])).toBe('the Events index and its 4 entries');
+    expect(collectionReachText({ name: 'Team', index: false, entries: 1 })).toBe('the Team 1 entry');
+    expect(collectionReachText({ name: 'Events', index: true, entries: 0 })).toBe('the Events index');
+    // On a collection's own layout the part is on screen, whatever the site's pages show.
+    expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'events' }).here).toBe(true);
+    expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'events', archive: true }).here).toBe(true);
+    expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'nope' }).here).toBe(false);
+    // A data-only collection has no page of its own to show it on.
+    withEvents = applyOperations(withEvents, [
+      { type: 'collection.update', collectionId: 'events', pages: { detail: false, archive: false } }
+    ]).state;
+    expect(shellCollections(withEvents, 'footer')).toEqual([]);
+    expect(shellReach(withEvents, 'footer', null, undefined, { collectionId: 'events' }).here).toBe(false);
   });
 
   it('names the pages a selected header or footer reaches, in site order, marking drafts', () => {
