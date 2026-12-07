@@ -4,7 +4,7 @@
  * consume the mailbox. A copy of that folder reads what it carries and takes nothing; a moved project takes its binding
  * along only when the author says so.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -175,6 +175,26 @@ describe('a copied or moved project folder', () => {
     expect((await store().binding(back)).state).toBe('copied');
   });
 
+  it('takes a backup restored where the bound folder was for a copy put in its place, never the bound one', async () => {
+    const site = project('site');
+    const box = mailbox(await newOwnerKeys());
+    await store().enroll(site, box);
+    const boundDir = canonicalDir(site.dir);
+    cpSync(site.dir, join(root, 'backup'), { recursive: true });
+    // The bound folder moved away, and the older backup put back in its place.
+    const moved = { ...site, dir: join(root, 'moved') };
+    renameSync(site.dir, moved.dir);
+    cpSync(join(root, 'backup'), site.dir, { recursive: true });
+    expect(await store().binding(site)).toEqual({ state: 'moved', mailboxId: box.mailboxId, boundDir });
+    expect(await store().authority(site)).toBeNull();
+    // The folder that was bound may take its binding back; then the backup is a copy of it.
+    expect(await store().binding(moved)).toEqual({ state: 'moved', mailboxId: box.mailboxId, boundDir });
+    await store().rebind(moved);
+    expect((await store().binding(moved)).state).toBe('bound');
+    expect((await store().binding(site)).state).toBe('copied');
+    await expect(store().rebind(site)).rejects.toThrow(/copy of the project/);
+  });
+
   it('counts the bound folder holding another project as moved', async () => {
     const site = project('site');
     const box = mailbox(await newOwnerKeys());
@@ -200,9 +220,8 @@ describe('grants', () => {
       revoked: false
     });
 
-    // Two changes at once both land: the store makes one after the other.
-    const keys = store();
-    await Promise.all([keys.putGrant(site, grant(writer)), keys.putGrant(site, grant(editor))]);
+    // Two changes at once both land, from two stores open on the file as well as one: one is made after the other.
+    await Promise.all([store().putGrant(site, grant(writer)), store().putGrant(site, grant(editor))]);
     expect((await store().authority(site))!.grants.map((g) => g.registration.header.grant.grantId).sort()).toEqual(
       [world.writer.scope.grantId, world.editor.scope.grantId].sort()
     );
@@ -215,6 +234,16 @@ describe('grants', () => {
       deviceKey: world.writer.device.publicKey,
       revoked: true
     });
+    // A revocation is never undone by another change made at the same moment.
+    await Promise.all([
+      store().putGrant(site, { ...grant(writer, world.writer.device.publicKey), revoked: true }),
+      store().putGrant(site, grant(editor, world.editor.device.publicKey))
+    ]);
+    const after = (await store().authority(site))!.grants;
+    expect(after.find((g) => g.registration.header.grant.grantId === world.writer.scope.grantId)?.revoked).toBe(true);
+    expect(after.find((g) => g.registration.header.grant.grantId === world.editor.scope.grantId)?.deviceKey).toBe(
+      world.editor.device.publicKey
+    );
 
     // Never one of another mailbox's, nor one that is not a grant, nor from a copy.
     const elsewhere = { ...writer, header: { ...writer.header, mailboxId: newId() } };

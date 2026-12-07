@@ -14,6 +14,9 @@ import { join } from 'node:path';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { spoolFile } from './protocol';
 
+/** A picture that did not come to the size it said: the sender's fault, where any other failure to write it is this machine's. */
+export class SpoolSizeError extends Error {}
+
 export interface Spool {
   /** The folder, empty when it is made: what the sync's request names. */
   readonly dir: string;
@@ -23,8 +26,8 @@ export interface Spool {
   read(index: number, size: number): Promise<Buffer>;
   /**
    * Write the picture at `index` from `chunks` as they arrive, into a file of this user's alone made new for it, when
-   * they come to exactly `size` bytes. Rejects, and reads no further, as soon as they come to more, and when they end
-   * short; what was written is then removed.
+   * they come to exactly `size` bytes. Rejects with a SpoolSizeError, and reads no further, as soon as they come to
+   * more, and when they end short; what was written is then removed, as it is when `chunks` or the disk fails.
    */
   write(index: number, chunks: AsyncIterable<Uint8Array>, size: number): Promise<void>;
   /** Remove the folder and what is in it. Once is enough; it never rejects. */
@@ -101,12 +104,12 @@ export async function openSpool(root: string): Promise<Spool> {
       let written = 0;
       try {
         for await (const chunk of chunks) {
-          if (written + chunk.byteLength > size) throw new Error('it is larger than it said.');
+          if (written + chunk.byteLength > size) throw new SpoolSizeError('it is larger than it said.');
           // Each piece is on its way to the disk before the next is asked for.
           for (let off = 0; off < chunk.byteLength;) off += (await handle.write(chunk, off, chunk.byteLength - off)).bytesWritten;
           written += chunk.byteLength;
         }
-        if (written !== size) throw new Error('it is smaller than it said.');
+        if (written !== size) throw new SpoolSizeError('it is smaller than it said.');
       } catch (e) {
         await handle.close().catch(() => undefined);
         await fs.rm(at, { force: true }).catch(() => undefined);

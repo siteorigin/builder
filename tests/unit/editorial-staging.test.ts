@@ -246,6 +246,20 @@ describe('what is refused', () => {
     expect(readdirSync(deps.spoolRoot)).toEqual([]);
   });
 
+  it('leaves a delivery whose picture stops coming to be tried again, never refused', async () => {
+    const s = await submission();
+    s.attachments[0].chunks = (async function* () {
+      yield photo.subarray(0, 100);
+      throw new Error('The connection was lost.');
+    })();
+    await expect(stageSubmission(deps, site, s)).rejects.toThrow('The connection was lost.');
+    expect(staged(site.dir)).toEqual([]);
+    expect(readdirSync(deps.spoolRoot)).toEqual([]);
+    // Delivered again, whole, it is taken in.
+    const again = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
+    expect(await stageSubmission(deps, site, again)).toEqual({ status: 'stored', receipt: refOf(s) });
+  });
+
   it('takes nothing into a copy of the project, which still reads what it carries', async () => {
     const s = await submission();
     await stageSubmission(deps, site, s);

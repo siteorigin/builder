@@ -430,6 +430,8 @@ export function previewFsPolicy(dir: string, tools?: string) {
       '.yarnrc.yml',
       '**/.git/**',
       '**/.siteorigin/**',
+      // A sync tool's copy of it (`.siteorigin 2`, `.siteorigin (Someone's conflicted copy)`), staged proposals and all.
+      '**/.siteorigin */**',
       '**/siteorigin/brief.json*',
       '**/siteorigin/.brief.json*',
       '**/siteorigin/#brief.json#',

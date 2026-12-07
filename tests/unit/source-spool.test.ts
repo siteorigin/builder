@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { openSpool, sweepSpools } from '../../src/main/sources/spool';
+import { openSpool, SpoolSizeError, sweepSpools } from '../../src/main/sources/spool';
 import { spoolFile } from '../../src/main/sources/protocol';
 
 const dirs: string[] = [];
@@ -130,9 +130,24 @@ describe('writing a picture as it arrives (#4329)', () => {
         yield Buffer.alloc(4, 1);
       }
     }
-    await expect(spool.write(0, endless(), 10)).rejects.toThrow(/larger than it said/);
+    await expect(spool.write(0, endless(), 10)).rejects.toBeInstanceOf(SpoolSizeError);
     expect(asked).toBe(3);
     await expect(spool.write(1, pieces(Buffer.from('short')), 9)).rejects.toThrow(/smaller than it said/);
+    await expect(spool.write(1, pieces(Buffer.from('short')), 9)).rejects.toBeInstanceOf(SpoolSizeError);
+    expect(readdirSync(spool.dir)).toEqual([]);
+    await spool.release();
+  });
+
+  it('keeps nothing of a picture whose bytes stop coming, and says it was not its size that was wrong', async () => {
+    const spool = await openSpool(join(temp(), 'editorial-spool'));
+    async function* cut() {
+      yield Buffer.from('half a pic');
+      throw new Error('The connection was lost.');
+    }
+    const failed = await spool.write(0, cut(), 20).catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(Error);
+    expect(failed).not.toBeInstanceOf(SpoolSizeError);
+    expect((failed as Error).message).toBe('The connection was lost.');
     expect(readdirSync(spool.dir)).toEqual([]);
     await spool.release();
   });

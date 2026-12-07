@@ -11,7 +11,7 @@
  */
 import type { Brief, SubmissionBody } from '@shared/editorial/briefs';
 import type { SubmissionContext } from '@shared/editorial/wire';
-import { openSpool } from '../sources/spool';
+import { openSpool, SpoolSizeError } from '../sources/spool';
 import { intakeOpen, type EditorialBinding, type EditorialKeyStore, type WorkingCopy } from './keys';
 import type { SanitizeResult } from './picture';
 import { createEditorialStaging, EditorialConflictError, type ReceiptRef, type StagedAttachment } from './staging';
@@ -59,8 +59,9 @@ export interface IntakeDeps {
 }
 
 /**
- * Stage `incoming` in the project in `copy`. Rejects only when it could not be written (the disk, the project's folder):
- * nothing to acknowledge then, and the next delivery tries again.
+ * Stage `incoming` in the project in `copy`. Rejects only when it could not be taken in for a reason of this machine's
+ * (the disk, the project's folder) or a picture's bytes stopped coming: nothing to acknowledge then,
+ * and the next delivery tries again.
  */
 export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incoming: IncomingSubmission): Promise<IntakeResult> {
   const { context, body } = incoming;
@@ -78,17 +79,22 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
   )
     return { status: 'refused', reason: 'The pictures are not the ones the submission names.' };
   const staging = createEditorialStaging(copy.dir);
-  if (await staging.received(receipt)) return { status: 'already', receipt };
+  if (await staging.received(receipt)) {
+    await staging.settle();
+    return { status: 'already', receipt };
+  }
 
   const attachments: StagedAttachment[] = [];
   const spool = await openSpool(deps.spoolRoot);
   try {
     for (const [i, incomingPicture] of incoming.attachments.entries()) {
       const meta = body.attachments[i];
-      // Written as it arrives, so no more than one picture's bytes are ever held here, and never more than it said.
+      // Written as it arrives, so no more than one picture's bytes are ever held here, and never more than it said. Only
+      // a picture of another size than it said is the submission's fault: a full disk, or a download cut off, rejects,
+      // so the delivery is tried again.
       const arrived = await spool.write(i, incomingPicture.chunks, meta.bytes).then(
         () => true,
-        () => false
+        (e: unknown) => (e instanceof SpoolSizeError ? false : Promise.reject(e as Error))
       );
       if (!arrived) return { status: 'refused', reason: `${meta.name} did not arrive whole.` };
       const made = await deps.sanitize(await spool.read(i, meta.bytes), meta.mediaType);

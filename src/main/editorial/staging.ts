@@ -22,7 +22,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
@@ -129,6 +129,9 @@ const KINDS = { media: 'image', proposals: 'proposal.json', receipts: 'receipt.j
 type Kind = keyof typeof KINDS;
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 
+/** Each project's writes, one at a time, however many stagings are open on it: two deliveries never race for a slot. */
+const queues = new Map<string, Promise<unknown>>();
+
 export interface EditorialStaging {
   /** Keep a sanitized picture by its content; its SHA-256 (hex). The same bytes kept again are the same record. */
   putMedia(data: Buffer): Promise<string>;
@@ -141,6 +144,11 @@ export interface EditorialStaging {
   putReceipt(ref: ReceiptRef): Promise<void>;
   /** Whether a delivery is consumed: its receipt, its proposal and every picture there and whole. Never rejects. */
   received(ref: ReceiptRef): Promise<boolean>;
+  /**
+   * Once the writes under way here are done, make what is staged survive a power cut: every folder's entries are
+   * synced. A delivery found consumed is acknowledged only after this, as it may have been written moments before.
+   */
+  settle(): Promise<void>;
   /** A staged proposal, or null when there is none (or none that can be read). */
   proposal(ref: SubmissionRef): Promise<StagedProposal | null>;
   /** Every staged proposal that can be read, oldest first. Writes nothing: a project with none has no folder for them. */
@@ -168,7 +176,12 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       let st = await fs.lstat(at).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
       if (!st && !make) return false;
       if (!st) {
-        await fs.mkdir(at).catch((e: unknown) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? undefined : Promise.reject(e as Error)));
+        const made = await fs.mkdir(at).then(
+          () => true,
+          (e: unknown) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? false : Promise.reject(e as Error))
+        );
+        // Recorded in its parent before anything is kept in it, or a power cut could lose the folder and all it holds.
+        if (made) await syncDir(dirname(at));
         st = await fs.lstat(at);
       }
       if (st.isSymbolicLink() || !st.isDirectory())
@@ -267,11 +280,17 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return kept.proposal;
   };
 
-  // One write at a time: two deliveries of one submission at once never race for its slots.
-  let queue: Promise<unknown> = Promise.resolve();
+  const queueKey = resolve(root);
   const serial = <T>(f: () => Promise<T>): Promise<T> => {
-    const run = queue.then(f);
-    queue = run.catch(() => undefined);
+    const run = (queues.get(queueKey) ?? Promise.resolve()).then(f);
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    queues.set(queueKey, tail);
+    void tail.then(() => {
+      if (queues.get(queueKey) === tail) queues.delete(queueKey);
+    });
     return run;
   };
 
@@ -327,6 +346,13 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     },
     async received(ref) {
       return !!(await receivedProposal(ref).catch(() => null));
+    },
+    settle() {
+      return serial(async () => {
+        const kinds = (Object.keys(KINDS) as Kind[]).map(folderOf);
+        for (const at of [dir, join(dir, '.siteorigin'), root, ...kinds])
+          await syncDir(at).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+      });
     },
     async proposal(ref) {
       if (!refOk({ mailboxId: ref.mailboxId, submissionId: ref.submissionId })) return null;

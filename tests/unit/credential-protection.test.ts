@@ -120,7 +120,8 @@ const free = () =>
     fetch: () => Promise.reject(new Error('Nothing is sent.'))
   });
 const editorial = () => createEditorialKeyStore(() => at('editorial-keys.json'));
-const workingCopy = { projectId: 'p1', dir: '/site' };
+/** The project's folder, a real one: the binding records which folder it is. */
+const workingCopy = () => ({ projectId: 'p1', dir: env.userData });
 const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
 const remoteOwner = { projectId: 'p1', dir: '/site', url: 'https://github.com/me/site.git', branch: 'main' };
 
@@ -132,7 +133,7 @@ async function saveAll() {
   await web().set(BINDING, webOwner, { password: PASSWORD });
   await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
   await writeCredentialFile(at('siteorigin-ai-session.json'), JSON.stringify({ installations: { 'https://ai.siteorigin.com': SID } }));
-  await editorial().enroll(workingCopy, { mailboxId: MAILBOX, relay: 'https://siteorigin.link', admin: ADMIN, owner: OWNER });
+  await editorial().enroll(workingCopy(), { mailboxId: MAILBOX, relay: 'https://siteorigin.link', admin: ADMIN, owner: OWNER });
 }
 /** Every credential, read as the app reads each. */
 async function readAll() {
@@ -143,7 +144,7 @@ async function readAll() {
     web: (await web().resolve(BINDING, webOwner))?.password,
     git: (await remote().resolve(REMOTE, remoteOwner))?.token,
     free: (await free().secrets())[0],
-    editorial: (await editorial().authority(workingCopy))?.admin
+    editorial: (await editorial().authority(workingCopy()))?.admin
   };
 }
 const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT, free: SID, editorial: ADMIN };

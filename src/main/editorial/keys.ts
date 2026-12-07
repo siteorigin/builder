@@ -80,7 +80,11 @@ const MAILBOX_SCHEMA = z
       .refine((s) => !/[\s\u0000-\u001f\u007f]/.test(s), 'Not a credential.'),
     owner: OWNER_KEYS_SCHEMA,
     /** The one working copy that consumes the mailbox: the project, and its folder's real path. */
-    workingCopy: z.strictObject({ projectId: z.string().min(1).max(200), dir: z.string().min(1).max(4096) }),
+    workingCopy: z.strictObject({
+      projectId: z.string().min(1).max(200),
+      dir: z.string().min(1).max(4096),
+      folder: z.string().regex(/^[0-9]{1,40}$/)
+    }),
     grants: z.array(GRANT_SCHEMA).max(MAX_GRANTS)
   })
   .refine((m) => new Set(m.grants.map(grantIdOf)).size === m.grants.length, 'A grant is kept twice.')
@@ -95,9 +99,10 @@ type EditorialKeysFile = z.infer<typeof FILE_SCHEMA>;
 
 /**
  * Where a project opened in a folder stands with its mailbox. `bound`: this folder consumes it. `moved`: the bound
- * folder no longer holds the project, so this one may take the binding over, but only when the author says so
- * (`rebind`). `copied`: the bound folder still holds it (or cannot be read), so this is a copy, which never consumes it.
- * Only `bound` takes anything from the relay; the others read what the folder carries, and take nothing in.
+ * folder no longer holds the project, or another folder has been put in its place (a backup restored there), so this
+ * one may take the binding over, but only when the author says so (`rebind`). `copied`: the bound folder still holds
+ * it (or cannot be read), so this is a copy, which never consumes it. Only `bound` takes anything from the relay; the
+ * others read what the folder carries, and take nothing in.
  */
 export type EditorialBinding =
   { state: 'unenrolled' } | { state: 'bound'; mailboxId: string } | { state: 'moved' | 'copied'; mailboxId: string; boundDir: string };
@@ -203,9 +208,30 @@ async function holdsProject(dir: string, projectId: string): Promise<'yes' | 'no
   }
 }
 
+/**
+ * The identity of the folder at `dir` (its inode; its file index on Windows), which a copy put in its place does not
+ * share: null when it cannot be read. A volume mounted again keeps it, where its device number may change.
+ */
+async function folderIdentity(dir: string): Promise<string | null> {
+  try {
+    return (await fs.stat(dir, { bigint: true })).ino.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** What a binding records of the working copy in `copy`. */
+async function workingCopyOf(copy: WorkingCopy): Promise<MailboxRecord['workingCopy']> {
+  const dir = canonicalDir(copy.dir);
+  const folder = await folderIdentity(dir);
+  if (!folder) throw new EditorialKeyError('This project’s folder could not be read.');
+  return { projectId: copy.projectId, dir, folder };
+}
+
+/** Each key file's writes, one after another, however many stores are open on it: two changes never lose one. */
+const queues = new Map<string, Promise<unknown>>();
+
 export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
-  // Writes go one after another, so two changes at once never lose one of them.
-  let writes: Promise<unknown> = Promise.resolve();
   /**
    * The file as stored. Only a file that is not there is an empty store: one that cannot be read, or is damaged, stops
    * the read, so the next change never writes over every other mailbox's keys.
@@ -228,25 +254,39 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
       );
     return checked.data;
   };
-  const settled = () => writes.then(() => undefined);
+  const settled = () => (queues.get(file()) ?? Promise.resolve()).then(() => undefined);
   const change = <T>(f: (all: EditorialKeysFile) => Promise<T>): Promise<T> => {
-    const write = writes.then(async () => {
+    const path = file();
+    const write = (queues.get(path) ?? Promise.resolve()).then(async () => {
       const all = await read();
       const result = await f(all);
-      await writeCredentialFile(file(), JSON.stringify(all));
+      await writeCredentialFile(path, JSON.stringify(all));
       return result;
     });
-    writes = write.catch(() => undefined);
+    const tail = write.then(
+      () => undefined,
+      () => undefined
+    );
+    queues.set(path, tail);
+    void tail.then(() => {
+      if (queues.get(path) === tail) queues.delete(path);
+    });
     return write;
   };
 
   const recordFor = (all: EditorialKeysFile, projectId: string) => all.mailboxes.find((m) => m.workingCopy.projectId === projectId) ?? null;
   const statusOf = async (m: MailboxRecord | null, copy: WorkingCopy): Promise<EditorialBinding> => {
     if (!m) return { state: 'unenrolled' };
-    const dir = canonicalDir(copy.dir);
-    if (m.workingCopy.dir === dir) return { state: 'bound', mailboxId: m.mailboxId };
-    const there = await holdsProject(m.workingCopy.dir, m.workingCopy.projectId);
-    return { state: there === 'no' ? 'moved' : 'copied', mailboxId: m.mailboxId, boundDir: m.workingCopy.dir };
+    const bound = m.workingCopy;
+    const not = (state: 'moved' | 'copied'): EditorialBinding => ({ state, mailboxId: m.mailboxId, boundDir: bound.dir });
+    // The folder at the bound place is the very one bound, not another put there since: a copy moved in, or an older
+    // backup restored, which lacks what the bound one took in. Unreadable is taken for the same.
+    const id = await folderIdentity(bound.dir);
+    const replaced = id !== null && id !== bound.folder;
+    if (canonicalDir(copy.dir) === bound.dir)
+      return replaced ? not('moved') : id ? { state: 'bound', mailboxId: m.mailboxId } : not('copied');
+    const there = await holdsProject(bound.dir, bound.projectId);
+    return not(there === 'no' || (there === 'yes' && replaced) ? 'moved' : 'copied');
   };
   /** The project's record, when the project in `copy` is the bound working copy; refuses otherwise. */
   const boundRecord = async (all: EditorialKeysFile, copy: WorkingCopy): Promise<MailboxRecord> => {
@@ -267,17 +307,17 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
       await settled();
       return statusOf(recordFor(await read(), copy.projectId), copy);
     },
-    enroll(copy, mailbox) {
+    async enroll(copy, mailbox) {
       const record = MAILBOX_SCHEMA.safeParse({
         mailboxId: mailbox.mailboxId,
         relay: mailbox.relay,
         admin: mailbox.admin,
         owner: mailbox.owner,
-        workingCopy: { projectId: copy.projectId, dir: canonicalDir(copy.dir) },
+        workingCopy: await workingCopyOf(copy),
         grants: []
       });
       // Checked before anything is read or written, so a refused mailbox leaves the file as it was.
-      if (!record.success) return Promise.reject(new EditorialKeyError('That is not a contributor mailbox the app can keep.'));
+      if (!record.success) throw new EditorialKeyError('That is not a contributor mailbox the app can keep.');
       return change(async (all) => {
         // The keys must open before they are kept: a mailbox whose owner cannot read it is no use to anyone.
         await openOwnerKeys(record.data.owner);
@@ -300,7 +340,7 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
                 ? 'This project receives its contributions here already.'
                 : 'This project has no contributor mailbox.'
           );
-        m.workingCopy = { projectId: copy.projectId, dir: canonicalDir(copy.dir) };
+        m.workingCopy = await workingCopyOf(copy);
       });
     },
     putGrant(copy, grant) {
