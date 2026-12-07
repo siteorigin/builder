@@ -1721,15 +1721,13 @@ describe('the host’s AI (#769)', () => {
             ai: { typed: {}, from: 'inline' }
           })
         );
-      for (const role of ['viewer', 'copy-editor'] as const) {
-        await shown({ role });
-        store.setState({ remoteAi: ai('join-1') });
-        expect(session.aiHandoffOffered(store.getState())).toBe(false);
-        // A copy editor writes search text in the SEO view (#2187); a viewer has none.
-        if (role === 'viewer') expect(render()).not.toContain('Open in SEO view');
-        else expect(render()).toContain('Open in SEO view');
-        expect(field()).toBe('');
-      }
+      // A copy editor writes search text in the SEO view (#2187), with no AI. A viewer has no editor of the host's project
+      // to offer either in: it is never sent the project (#4324).
+      await shown({ role: 'copy-editor' });
+      store.setState({ remoteAi: ai('join-1') });
+      expect(session.aiHandoffOffered(store.getState())).toBe(false);
+      expect(render()).toContain('Open in SEO view');
+      expect(field()).toBe('');
       await shown();
       store.setState({ remoteAi: null });
       expect(render()).toContain('Open in SEO view');
@@ -1756,15 +1754,10 @@ describe('the host’s AI (#769)', () => {
       expect(field()).toMatch(/<button(?=[^>]*aria-disabled="true")[^>]*aria-description="You have used all the AI requests/);
     });
 
-    it('opens the SEO view for a guest who writes search text, never a viewer (#2187)', async () => {
+    it('opens the SEO view for a guest who writes search text (#2187)', async () => {
       const actions = await import(/* @vite-ignore */ PATHS.actions);
-      await shown({ role: 'viewer' });
-      reset();
-      expect(actions.openSeoView({ kind: 'page', pageId: home })).toBe(false);
+      // A viewer has no editor to open it in: it is never sent the host's project (#4324).
       let left = 0;
-      expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null })).toBe(false);
-      expect(left).toBe(0);
-      expect(store.getState().leftTab).toBe('pages');
       for (const role of ['collaborator', 'copy-editor'] as const) {
         await shown({ role });
         reset();
