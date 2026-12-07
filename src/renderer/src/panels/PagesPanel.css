@@ -253,6 +253,30 @@
   .pages-list .page-row.solo .page-head > .actions {
     transform: translateY(-50%);
   }
+  /* The page's language, at the end of the title line so the codes line up down the list. The title gives way to it; a
+     long code is cut, and its tooltip names the language. */
+  .page-language.badge {
+    flex: none;
+    height: 16px;
+    margin-inline-start: auto;
+    padding: 0 5px;
+    gap: 3px;
+  }
+  .pages-list .page-language svg {
+    width: 11px;
+    height: 11px;
+    color: inherit;
+  }
+  .page-language-code {
+    max-width: 8ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: ltr;
+  }
+  .pages-list .page-language.found {
+    color: var(--text);
+    font-weight: 700;
+  }
   /* The second line: Draft and Needs review, then the address. It never wraps: the address gives way, down to a few
      characters of its own. */
   .page-meta {
@@ -307,6 +331,10 @@
   }
   .pages-list.finding .page-head > .actions {
     top: 10px;
+  }
+  /* On a wrapped title the mark stays on the first line. */
+  .pages-list.finding .page-language {
+    margin-top: 2px;
   }
   .pages-list.finding .page-meta {
     flex-wrap: wrap;
@@ -477,6 +505,7 @@
   }
   .pages-list .page-row.renaming .page-title,
   .pages-list .page-row.renaming .page-fold-count,
+  .pages-list .page-row.renaming .page-language,
   .pages-list .page-row.renaming .actions,
   .pages-list .page-row.dragging .actions,
   .pages-list .page-row.renaming .page-fold {
@@ -650,6 +679,9 @@
     }
     .pages-panel .pages-list .page-head > .actions {
       top: 10px;
+    }
+    .pages-panel .pages-list .page-language {
+      margin-top: 2px;
     }
     .pages-add-field {
       grid-template-columns: minmax(0, 1fr);

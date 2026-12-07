@@ -848,8 +848,14 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.keyboard.press('ArrowUp');
       await expect.poll(() => page.locator('.list-peek').innerText()).toMatch(/cannot fit on one line of the sidebar/);
       expect(await marcus.getAttribute('aria-label')).toMatch(/draft, left out of the website, translation needs review/);
+      // Marcus is in German, so every row marks its language, at the end of its title line and clear of the … (#4165).
+      const head = (await marcus.locator('.page-head').boundingBox())!;
+      const language = (await marcus.locator('.page-language').boundingBox())!;
+      const actions = (await marcus.locator('.page-head > .actions').boundingBox())!;
+      expect(language.y + language.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
+      expect(language.x + language.width).toBeLessThanOrEqual(actions.x + 0.5);
       // Home says so to a screen reader, with no note to see.
-      expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page');
+      expect(await row(page, 'Home').getAttribute('aria-label')).toBe('Home, home page, English, no linked translations');
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
       // A folded section's count sits on its title line, and the row stays two lines.
@@ -867,11 +873,11 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate(
         `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, pg_extra: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], id: 'pg_extra', title: 'Extra', route: '/extra/' } }, site: { ...s.snapshot.state.site, pageOrder: [...s.snapshot.state.site.pageOrder, 'pg_extra'] } } } }))`
       );
-      await page.getByLabel('Find a page by title or address').fill('very long address');
+      await page.getByLabel('Find a page by title, address or language').fill('very long address');
       expect((await marcus.locator('.page-route').boundingBox())!.height).toBeGreaterThan(20);
       expect(await foldsAt()).toEqual(['About']);
       // A found section has its fold too.
-      await page.getByLabel('Find a page by title or address').fill('about');
+      await page.getByLabel('Find a page by title, address or language').fill('about');
       await row(page, 'Hannah').waitFor();
       expect(await foldsAt()).toEqual(['About', 'Hannah']);
     }));

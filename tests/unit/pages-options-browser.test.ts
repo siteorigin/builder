@@ -128,6 +128,7 @@ const LINKS =
   '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
 
 const IMPORT = /^Import…/;
+const row = (p: Page, id: string) => p.locator(`.pages-list [data-page="${id}"]`);
 const options = (p: Page) => p.getByRole('button', { name: 'Pages options' });
 const headerItem = (p: Page) => p.getByRole('menuitem', { name: /^Edit header menu…/ });
 const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.closest('[data-list="links"]')`);
@@ -236,6 +237,39 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       // With an ID of its own, which names its progress and its Cancel (#3691).
       await expect.poll(() => reads(page)).toEqual([['w1', PAGES, { choose: 'file' }, expect.stringMatching(/^post-read-/)]]);
     }));
+
+  it('marks no page’s language on a one-language site, and finds none by it (#4165)', () =>
+    withPanel(async (page) => {
+      expect(await page.locator('.page-language').count()).toBe(0);
+      expect(await row(page, state.site.homePageId).getAttribute('aria-label')).toBe('Home, home page');
+      await page.getByRole('textbox', { name: 'Find a page by title or address' }).fill('english');
+      await page.getByText('No page has “english” in its title or address.').waitFor();
+    }));
+
+  it('marks each page’s language on a two-language site, tells linked pages apart and finds them by it (#4165)', () =>
+    withPanel(async (page) => {
+      const home = row(page, bilingual.site.homePageId);
+      const inicio = row(page, spanishPage);
+      const other = Object.values(bilingual.pages).find((p) => p.id !== spanishPage && p.id !== bilingual.site.homePageId)!;
+      expect(await page.locator('.page-language').count()).toBe(Object.keys(bilingual.pages).length);
+      expect(await home.locator('.page-language').innerText()).toBe('EN');
+      expect(await inicio.locator('.page-language').innerText()).toBe('ES');
+      expect(await home.getAttribute('aria-label')).toBe('Home, home page, English, also in Spanish');
+      expect(await inicio.getAttribute('aria-label')).toBe('Inicio, Spanish, also in English');
+      expect(await row(page, other.id).getAttribute('aria-label')).toBe(`${other.title}, English, no linked translations`);
+      // The linked pair carries a link; a page with no versions in other languages carries none.
+      expect(await inicio.locator('.page-language svg').count()).toBe(1);
+      expect(await row(page, other.id).locator('.page-language svg').count()).toBe(0);
+      const find = page.getByRole('textbox', { name: 'Find a page by title, address or language' });
+      for (const query of ['Spanish', 'español', 'ES']) {
+        await find.fill('');
+        await find.fill(query);
+        await inicio.locator('.page-language.found').waitFor();
+        expect(await home.count(), query).toBe(0);
+      }
+      await find.fill('klingon');
+      await page.getByText('No page has “klingon” in its title or address, or as its language.').waitFor();
+    }, bilingual));
 
   it('names the Journal starter’s Journal as where an export’s posts go, not Posts (#4200)', () =>
     withPanel(
