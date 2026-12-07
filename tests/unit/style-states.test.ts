@@ -449,12 +449,24 @@ describe.runIf(BROWSER)('the stylesheet in a browser', () => {
         await tab.close();
       }
     };
-    expect(await borders(1200, 'n_link')).toEqual({ resting: 'rgb(17, 34, 51)', hovered: 'rgb(68, 85, 102)', pressed: 'rgb(119, 136, 153)' });
-    expect(await borders(500, 'n_link')).toEqual({ resting: 'rgb(34, 51, 68)', hovered: 'rgb(68, 85, 102)', pressed: 'rgb(119, 136, 153)' });
+    expect(await borders(1200, 'n_link')).toEqual({
+      resting: 'rgb(17, 34, 51)',
+      hovered: 'rgb(68, 85, 102)',
+      pressed: 'rgb(119, 136, 153)'
+    });
+    expect(await borders(500, 'n_link')).toEqual({
+      resting: 'rgb(34, 51, 68)',
+      hovered: 'rgb(68, 85, 102)',
+      pressed: 'rgb(119, 136, 153)'
+    });
     // Without a hover or pressed border of its own, its resting one stays.
     s = set(s, 'base', 'hover', 'border', null, 'n_link');
     s = set(s, 'base', 'active', 'border', null, 'n_link');
-    expect(await borders(1200, 'n_link', sheets(s))).toEqual({ resting: 'rgb(17, 34, 51)', hovered: 'rgb(17, 34, 51)', pressed: 'rgb(17, 34, 51)' });
+    expect(await borders(1200, 'n_link', sheets(s))).toEqual({
+      resting: 'rgb(17, 34, 51)',
+      hovered: 'rgb(17, 34, 51)',
+      pressed: 'rgb(17, 34, 51)'
+    });
     // A button with no border of its own still takes the theme's hover edge.
     const plain = await borders(1200, 'n_plain');
     expect(plain.hovered).not.toBe(plain.resting);

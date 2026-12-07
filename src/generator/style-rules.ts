@@ -380,7 +380,11 @@ const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^bo
 /** The border declarations of a button's rule, under `selector` for a secondary button being hovered, or null. */
 function secondaryHoverRule(selector: string, decls: string[], strong?: boolean): string | null {
   const edge = decls.filter(isBorderDecl);
-  return edge.length ? `${selector} {\n${lastCopies(edge).map((d) => `\t${strong ? important(d) : d};`).join('\n')}\n}` : null;
+  return edge.length
+    ? `${selector} {\n${lastCopies(edge)
+        .map((d) => `\t${strong ? important(d) : d};`)
+        .join('\n')}\n}`
+    : null;
 }
 /** Both shift axes write the same translate: once is enough. Nothing else is touched, so no value can shift onto another. */
 const oneTranslate = (decls: string[]) => decls.filter((d, i) => d !== TRANSLATE_DECL || decls.lastIndexOf(d) === i);
