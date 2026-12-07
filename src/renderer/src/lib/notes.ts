@@ -1,4 +1,4 @@
-import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
@@ -13,8 +13,6 @@ import { previewAddress } from './preview-place';
 import { noteTargetShown as targetShown, placeAtPath } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
-import { refreshNotes } from './notes-feed';
-import { afterOverlaysClose } from '../components/ui';
 
 /**
  * The shown project's pinned notes (#770): short feedback a live session's participants leave on a page or one of its
@@ -136,29 +134,6 @@ export function notePinPage(s: State, ref: ElementRef): string | null {
   const place = notePlaceNow({ ...s, selection: ref });
   // Still on the page as it shows it: not removed, nor in a header or footer the page has stopped showing.
   return place && 'pageId' in place && targetShown(snap.state, place) ? place.pageId : null;
-}
-
-/**
- * Open Notes at its composer with this element selected, so the note typed is pinned to it (#4041). Once the menu that
- * asked has closed: its focus trap would take the composer's focus, which puts the window away. Nothing happens if the
- * project, the page or the element changed meanwhile.
- */
-export function pinNoteOn(ref: ElementRef): void {
-  const asked = getState();
-  const opening = asked.snapshot?.workspaceKey;
-  const pageId = notePinPage(asked, ref);
-  if (!opening || !pageId) return;
-  afterOverlaysClose(() => {
-    const s = getState();
-    if (s.snapshot?.workspaceKey !== opening || notePinPage(s, ref) !== pageId) return;
-    refreshNotes();
-    setState({
-      // As the rest of the element's menu: layers selected with it are let go, so the note is about this one.
-      ...(!sameRef(s.selection, ref) || s.layerSet ? { selection: ref } : {}),
-      notesOpen: true,
-      notesFocusRequest: { opening, target: 'notes' }
-    });
-  });
 }
 
 export async function resolveNote(id: string, resolved: boolean): Promise<boolean> {
