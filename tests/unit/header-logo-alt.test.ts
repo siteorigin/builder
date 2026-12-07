@@ -76,9 +76,11 @@ describe('the shared header’s logo and its description (#4081)', () => {
     const french = headerLogo(s, 'fr')!.id;
     expect(french).not.toBe(english);
     const alone = set(s, french, 'showSiteName', false);
-    expect(validateState(alone).filter((d) => d.code === 'ALT_MISSING' && d.owner?.kind === 'shell').map((d) => d.nodeId)).toEqual([
-      french
-    ]);
+    expect(
+      validateState(alone)
+        .filter((d) => d.code === 'ALT_MISSING' && d.owner?.kind === 'shell')
+        .map((d) => d.nodeId)
+    ).toEqual([french]);
   });
 
   it('asks for one from a header whose code is not Foundation’s as it ships', () => {
