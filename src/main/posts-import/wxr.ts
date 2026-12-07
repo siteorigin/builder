@@ -132,8 +132,7 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
       const parent = childText(c, 'wp:category_parent').trim();
       if (parent) parents.set(t, parent);
       out.push(t);
-    }
-    else if (c.name === 'wp:tag') out.push(term(c, 'post_tag', 'wp:tag_slug', 'wp:tag_name'));
+    } else if (c.name === 'wp:tag') out.push(term(c, 'post_tag', 'wp:tag_slug', 'wp:tag_name'));
     else if (c.name === 'wp:term') {
       const taxonomy = childText(c, 'wp:term_taxonomy').trim();
       if (taxonomy && taxonomy !== 'category' && taxonomy !== 'post_tag') out.push(term(c, taxonomy, 'wp:term_slug', 'wp:term_name'));

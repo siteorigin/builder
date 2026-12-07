@@ -1989,7 +1989,10 @@ export function planPostImport(
     // Each term the posts are filed under (past the most one post keeps, a term is not), by its WordPress ID spelled
     // as an address spells it, with the posts that bring it.
     // A category under another has its parents' slugs in its archive's address too (`path`, `/essen/kuchen/`).
-    const bySlug: Record<TaxonomyId, Map<string, { id: string; keys: string[]; path?: string }>> = { categories: new Map(), tags: new Map() };
+    const bySlug: Record<TaxonomyId, Map<string, { id: string; keys: string[]; path?: string }>> = {
+      categories: new Map(),
+      tags: new Map()
+    };
     // The folders of the old site's archives, as its settings made them (#4103): none for plain addresses.
     const oldFolders = source.wordpressFolders === undefined ? WORDPRESS_FOLDERS : source.wordpressFolders;
     const paths = source.categoryPaths ?? {};
@@ -2000,7 +2003,8 @@ export function planPostImport(
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
           const slug = normalizeRoute(`/${t.slug}/`, { oldAddress: true });
-          const nested = tax === 'categories' && Object.hasOwn(paths, t.slug) ? normalizeRoute(`/${paths[t.slug]}/`, { oldAddress: true }) : '';
+          const nested =
+            tax === 'categories' && Object.hasOwn(paths, t.slug) ? normalizeRoute(`/${paths[t.slug]}/`, { oldAddress: true }) : '';
           const found = bySlug[tax].get(slug) ?? { id, keys: [], ...(nested && nested !== slug ? { path: nested } : {}) };
           // Two terms whose IDs read as one address: the first has it.
           if (found.id !== id) continue;

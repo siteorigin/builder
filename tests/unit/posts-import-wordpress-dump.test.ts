@@ -709,7 +709,13 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     // Addresses through index.php keep it before a base of their own, where no website can answer: each is said to be lost.
     const indexed = await redirectsOf('/index.php/%postname%/', bases);
     expect(indexed.kept).toEqual([]);
-    expect(indexed.lost).toEqual(['/index.php/thema/news/events/', '/index.php/thema/events/', '/index.php/thema/news/', '/index.php/schlagwort/bread/', '/index.php/author/sam/']);
+    expect(indexed.lost).toEqual([
+      '/index.php/thema/news/events/',
+      '/index.php/thema/events/',
+      '/index.php/thema/news/',
+      '/index.php/schlagwort/bread/',
+      '/index.php/author/sam/'
+    ]);
     // Plain addresses (`/?cat=2`) have no archive addresses to keep.
     const plain = await redirectsOf('', bases);
     expect([plain.kept, plain.lost]).toEqual([[], []]);

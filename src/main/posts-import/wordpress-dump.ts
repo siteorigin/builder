@@ -450,7 +450,13 @@ function assemble(
     const term = kept.terms.get(t.termId);
     if (!term || !t.taxonomy) continue;
     const under = t.taxonomy === 'category' && POSITIVE_ID.test(t.parent) ? t.parent : '';
-    const entry: WordPressTerm = { id: t.termId, taxonomy: t.taxonomy, slug: term.slug, name: term.name, ...(under ? { parent: under } : {}) };
+    const entry: WordPressTerm = {
+      id: t.termId,
+      taxonomy: t.taxonomy,
+      slug: term.slug,
+      name: term.name,
+      ...(under ? { parent: under } : {})
+    };
     filedAs.set(ttId, entry);
     terms.push(entry);
     if (t.taxonomy === 'category') categoryParents.set(t.termId, t.parent);
