@@ -14,12 +14,14 @@ const FRAME = `<!doctype html><html><head><style>
 :root{--so-color-accent:rgb(0, 0, 255);--so-text-h3-size:30px}
 body{margin:0;font:16px/20px sans-serif;color:rgb(0, 0, 0)}
 .slow{transition:color 2s linear}
+a.so-btn{color:var(--so-btn-fg, rgb(0, 0, 0))}
 .so-part--motion.so-part--motion.so-part--motion{transition-property:color !important;transition-duration:2s !important}
 </style><style id="site" data-vite-dev-id="/site/src/lib/siteorigin/styles/site.css"></style><style id="global"></style></head><body>
 <div style="display:contents" data-so-ctx="page:p" data-so-node="hero" data-so-code="true">
   <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading so-o-hero-heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
 </div>
 <div id="outer" style="--_so-translate-y: 30px"><div id="box" class="so-n-box" data-so-ctx="page:p" data-so-node="box">Box</div></div>
+<a id="go" class="so-btn so-n-go" data-so-ctx="page:p" data-so-node="go">Go</a>
 <div id="wrap" class="so-n-wrap" data-so-ctx="page:p" data-so-node="wrap"><div id="kid" class="so-n-kid" data-so-ctx="page:p" data-so-node="kid">Kid</div></div>
 <div id="item-a" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="a">A</div><div id="item-b" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="b">B</div>
 <script type="module" src="/bridge.js"></script></body></html>`;
@@ -265,6 +267,14 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
     expect(await css('p', 'color')).toBe('rgb(255, 0, 0)');
     await inFrame(`doc.getElementById('p').classList.remove('so-o-hero-lede');`);
+  });
+
+  it('shows a button’s colour through the variable it paints from, as its saved rule does', async () => {
+    await showOwn('a', 1, 'go', [
+      ['color', 'rgb(255, 0, 0)'],
+      ['--so-btn-fg', 'rgb(255, 0, 0)']
+    ]);
+    expect(await css('go', 'color')).toBe('rgb(255, 0, 0)');
   });
 
   it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {

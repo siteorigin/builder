@@ -242,7 +242,15 @@ function withBox() {
     zoomFrame: true,
     styles: { 'base:hover': { scale: 1.1 } }
   } as unknown as GraphNode;
-  page.rootIds.push('box', 'pic', 'zoomed');
+  // A link drawn as a button, which the stylesheet paints through its variables.
+  page.nodes.go = {
+    id: 'go',
+    kind: 'link',
+    link: { type: 'url', target: 'https://example.com/' },
+    label: 'Go',
+    appearance: 'primary'
+  } as unknown as GraphNode;
+  page.rootIds.push('box', 'pic', 'zoomed', 'go');
   return { state, owner, hero };
 }
 
@@ -298,6 +306,7 @@ describe('style preview: the box’s layout, spacing, size and resting transform
       ['a code placement’s part', state, owner, hero.id, 'heading', 'maxWidth', '20rem', 'desktop'],
       ['every copy of a code placement’s repeated part', r.state, r.owner, r.node.id, r.part, 'paddingBlock', '1rem', 'base'],
       ['a page picture', state, owner, 'pic', undefined, 'width', 'auto', 'base'],
+      ['a page button', state, owner, 'go', undefined, 'color', '#ff0000', 'base'],
       ['a page picture in a frame of its own', state, owner, 'zoomed', undefined, 'width', 'auto', 'base'],
       ['a design’s root', m.state, m.owner, m.hero.id, 'root', 'minHeight', '30rem', 'base'],
       ['a design’s part', m.state, m.owner, m.hero.id, m.part, 'paddingInline', '1rem', 'base']
@@ -602,6 +611,35 @@ describe('style preview: handed to its save', () => {
     expect(shows.length).toBe(3);
     expect(calls.filter((x) => x[0] === 'handoff')).toEqual([['handoff', 'c', shows[2], 9]]);
     first({ ok: true, revision: 4 });
+    await new Promise((r) => setTimeout(r));
+    setStylePreviewSink(null);
+  });
+
+  it('waits for its save while an earlier save of the same CSS at another size, or through another style, is on its way', async () => {
+    const { calls } = sink();
+    const { state, owner } = withBox();
+    const at = (more: Partial<StylePick>) => () =>
+      ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
+    const shows = () => calls.filter((x) => x[0] === 'show').length;
+    let answer: (r: unknown) => void = () => {};
+    savePick('d', at({ value: '500px', scope: 'desktop' }), () => new Promise((r) => (answer = r)));
+    expect(shows()).toBe(1);
+    // All sizes, judged against a project without the Desktop width on its way, which would win over it: waits, and
+    // leaves the Desktop pick showing for its own save.
+    savePick('d', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 3 }));
+    // A style writing the same CSS at the same size: the same.
+    savePick('m', at({ property: 'minWidth', value: '200px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 4 }));
+    expect(shows()).toBe(1);
+    expect(calls.filter((x) => x[0] === 'clear')).toEqual([]);
+    // One writing other CSS shows; and the same control at the same size takes the last one's place, as typing does.
+    savePick('h', at({ property: 'height', value: '10rem', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 5 }));
+    savePick('d', at({ value: '520px', scope: 'desktop' }), () => Promise.resolve({ ok: true, revision: 6 }));
+    expect(shows()).toBe(3);
+    answer({ ok: true, revision: 2 });
+    await new Promise((r) => setTimeout(r));
+    // Every save answered: picks show again.
+    savePick('d', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 7 }));
+    expect(shows()).toBe(4);
     await new Promise((r) => setTimeout(r));
     setStylePreviewSink(null);
   });

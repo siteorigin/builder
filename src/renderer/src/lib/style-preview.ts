@@ -28,7 +28,7 @@ import {
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
-import { framedDecls, overrideWeight, ruleFrame } from '@generator/style-rules';
+import { overrideWeight, restingDecls, ruleFrame } from '@generator/style-rules';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { treeFor } from '@shared/model';
 import { sendingHeldPicks } from './pick-gate';
@@ -175,6 +175,8 @@ interface Target {
   code?: ReturnType<typeof codeAt>;
   /** How the stylesheet frames the element's box, which rewrites an auto width (see framedDecls): read only for one. */
   frame: () => ReturnType<typeof ruleFrame>;
+  /** A link or button, which the stylesheet paints through its variables (see restingDecls). */
+  link: boolean;
 }
 
 function previewTarget(p: StylePick): Target | null {
@@ -192,7 +194,8 @@ function previewTarget(p: StylePick): Target | null {
       times: 1,
       important: false,
       cls: pageNodeClass(node.id),
-      frame: () => ruleFrame(p.state, undefined, node)
+      frame: () => ruleFrame(p.state, undefined, node),
+      link: node.kind === 'link'
     };
   }
   const partId = p.partId;
@@ -219,7 +222,8 @@ function previewTarget(p: StylePick): Target | null {
           important,
           cls: overrideClass(node.id, partId),
           code: def,
-          frame: () => ruleFrame(p.state, def, undefined, node, partId)
+          frame: () => ruleFrame(p.state, def, undefined, node, partId),
+          link: false
         }
       : null;
   }
@@ -235,7 +239,8 @@ function previewTarget(p: StylePick): Target | null {
     important,
     cls: overrideClass(node.id, partId),
     code: important ? codeAt(p.state, at) : undefined,
-    frame: () => ruleFrame(p.state, def, at, node, partId)
+    frame: () => ruleFrame(p.state, def, at, node, partId),
+    link: at.kind === 'link'
   };
 }
 
@@ -265,8 +270,8 @@ export function stylePreview(p: StylePick): StyleShow | null {
   if (wideOnlyStyle(p.property, value, true) || (fallback.length && !shift) || styleReducedMotionCss(p.property, value).length) return null;
   // As the stylesheet writes them for the element's box: a picture in a frame of its own is laid out at its content's
   // width where it would be auto (see framedDecls).
-  const css = styleToCss(p.property, value);
-  const decls = (css.includes('width: auto') ? framedDecls(t.frame(), css) : css).map(split);
+  const frame = styleToCss(p.property, value).includes('width: auto') ? t.frame() : undefined;
+  const decls = restingDecls(frame, t.link, p.property, value).map(split);
   const base = fallback.map(split);
   if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d) || base.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
@@ -418,10 +423,45 @@ export function previewPick(id: string, pick: StyleShow | null, media: string, f
   return (saved) => handOver(id, n, saved);
 }
 
+/**
+ * The Inspector's saves of styles still on their way to the project: the styles each changes, where (size and state),
+ * the style, and the CSS it writes (null: any, for a style cleared). A pick is judged against the project as it was
+ * before them, so one they could still change the outcome of (the same CSS at another size, or through another style)
+ * waits for its save.
+ */
+const onTheWay = new Set<{ target: string; at: string; property: string; props: Set<string> | null }>();
+function wayOf(p: StylePick) {
+  const out = p.value === null ? null : writes(p.property, p.value);
+  return {
+    target: `${p.owner.kind}:${p.owner.id}/${p.nodeId}/${p.partId ?? ''}`,
+    at: styleScopeKey(p.scope, p.inState),
+    property: p.property,
+    props: out ? new Set(out.flatMap(([k]) => longhands(k))) : null
+  };
+}
+function awaited(p: StylePick): boolean {
+  const way = wayOf(p);
+  return [...onTheWay].some(
+    (o) =>
+      o.target === way.target &&
+      !(o.at === way.at && o.property === way.property) &&
+      (!o.props || !way.props || [...o.props].some((k) => way.props!.has(k)))
+  );
+}
+
 /** Show a pick on the canvas now if it can be, at the size it was judged at (see previewPick). */
 export function showPick(id: string, p: StylePick | null, forSave = false): ((saved: unknown) => void) | null {
-  const pick = p ? stylePreview(p) : null;
+  const pick = p && !awaited(p) ? stylePreview(p) : null;
   return p && pick ? previewPick(id, pick, MEDIA_QUERIES[p.size], forSave) : null;
+}
+
+/** Note a save on its way until it is answered (see onTheWay). */
+function onItsWay(p: StylePick | null, saved: unknown): void {
+  if (!p) return;
+  const way = wayOf(p);
+  onTheWay.add(way);
+  const done = () => void onTheWay.delete(way);
+  void Promise.resolve(saved).then(done, done);
 }
 
 /** Set while a style chosen in the Inspector is being saved: a held step it sends ahead of it shows nothing over it. */
@@ -438,11 +478,15 @@ export function savePick(id: string, pick: () => StylePick | null, save: () => u
   // for, its own pick already showing (see pick-gate).
   if (sending || sendingHeldPicks()) {
     const held = save();
+    onItsWay(pick(), held);
     handOverShown(id, held);
     return held;
   }
-  const handOn = showPick(id, pick(), true);
-  if (!handOn) endPick(id);
+  const p = pick();
+  // One waiting on another save leaves the control's last pick showing: that one is its own save's, on its way.
+  const waits = !!p && awaited(p);
+  const handOn = waits ? null : showPick(id, p, true);
+  if (!handOn && !waits) endPick(id);
   sending = true;
   let saved: unknown;
   try {
@@ -450,6 +494,7 @@ export function savePick(id: string, pick: () => StylePick | null, save: () => u
   } finally {
     sending = false;
   }
+  onItsWay(p, saved);
   handOn?.(saved);
   return saved;
 }

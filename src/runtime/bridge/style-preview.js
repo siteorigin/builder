@@ -60,7 +60,9 @@ const STYLE_PREVIEW_PROPS = new Set([
   '--_so-translate-y',
   'translate',
   'scale',
-  'rotate'
+  'rotate',
+  // A link's or button's colour, which it paints from (the generator's restingDecls).
+  '--so-btn-fg'
 ]);
 /** The starting values a shift's rule has beneath every rule (styleFallbackCss): both axes at zero. */
 const STYLE_BASE_PROPS = new Set(['--_so-translate-x', '--_so-translate-y']);

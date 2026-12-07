@@ -351,6 +351,26 @@ function addBackgroundImage(
   }
 }
 
+/**
+ * A resting rule's declarations for one style, as the element takes them: in its frame (see framedDecls), and for a
+ * link or button through the variables it paints from (the editor's early preview writes the same, lib/style-preview).
+ */
+export function restingDecls(frame: ParallaxFrame | undefined, link: boolean | undefined, k: string, v: StyleValue): string[] {
+  const out = framedDecls(frame, styleToCss(k, v));
+  // Links and buttons paint from --so-btn-bg / --so-btn-fg, so a styled button keeps its hover state
+  // whatever the specificity of the rule that styles it.
+  // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
+  if (link && k === 'background' && out.length)
+    out.splice(
+      0,
+      out.length,
+      ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
+      `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
+    );
+  if (link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+  return out;
+}
+
 /** A framed node's declarations for one style (see RuleOpts.frame). */
 export function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
   return frame === 'image' ? decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d)) : decls;
@@ -485,20 +505,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
-      // Links and buttons paint from --so-btn-bg / --so-btn-fg, so a styled button keeps its hover state
-      // whatever the specificity of the rule that styles it.
-      // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
-      if (opts.link && k === 'background' && out.length) {
-        const v = props[k];
-        out.splice(
-          0,
-          out.length,
-          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
-          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
-        );
-      }
-      if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+      const out = restingDecls(opts.frame, opts.link, k, props[k]);
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
@@ -574,17 +581,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
-      if (opts.link && k === 'background' && out.length) {
-        const v = props[k];
-        out.splice(
-          0,
-          out.length,
-          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
-          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
-        );
-      }
-      if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+      const out = restingDecls(opts.frame, opts.link, k, props[k]);
       const safe = out.filter(safeDecl);
       decls.push(...safe);
       if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k])));
