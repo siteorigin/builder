@@ -3224,7 +3224,7 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     }
     setState({
       modal: null,
-      definitionMode: { definitionId: defId, returnPageId: getState().pageId! },
+      definitionMode: { definitionId: defId, returnPageId: getState().pageId!, returnSelection: { ...target } },
       selection: { owner: target.owner, instancePath: [node.id], nodeId: def.tree!.rootIds[0] },
       rightTab: 'inspect'
     });
