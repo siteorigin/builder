@@ -123,14 +123,14 @@
   .table-import-scroll :is(th, td) {
     max-width: 220px;
     padding: 5px 8px;
-    text-align: left;
+    text-align: start;
     vertical-align: top;
   }
   .table-import-scroll :is(th, td).is-center {
     text-align: center;
   }
   .table-import-scroll :is(th, td).is-end {
-    text-align: right;
+    text-align: end;
   }
   /* A long value wraps to two lines, as it does in the editor's grid. */
   .table-import-scroll td > span {
@@ -175,7 +175,7 @@
   .table-import-line > svg {
     width: 12px;
     height: 12px;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     vertical-align: -2px;
   }
   .table-import-scroll th.is-extra {

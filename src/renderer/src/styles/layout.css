@@ -20,12 +20,12 @@
     gap: 6px;
     padding: 5px 0 8px;
     background: var(--panel);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
   }
   /* The right rail (#2965), at the window's right edge: the left rail's match, its rule on the side facing the panels. */
   .rail-right {
-    border-right: 0;
-    border-left: 1px solid var(--border);
+    border-inline-end: 0;
+    border-inline-start: 1px solid var(--border);
   }
   /* Past the panels' minimums (a high app zoom in a small window) the right side's panels give way, never the rail. */
   .workspace > :is(.dock, .ai-column) {
@@ -96,7 +96,7 @@
     flex-direction: column;
     min-height: 0;
     background: var(--panel);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
     position: relative;
   }
   .dock {
@@ -105,7 +105,7 @@
     flex-direction: column;
     min-height: 0;
     background: var(--panel);
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
     position: relative;
   }
   /* The AI column (#2895), at the window's right edge, beside the right panel or in its place. */
@@ -115,25 +115,25 @@
     flex-direction: column;
     min-height: 0;
     background: var(--panel);
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
     position: relative;
   }
   /* In dark the panels and the recessed canvas are close in tone, so the seams that face the canvas take the
      stronger divider. */
   :where(:root[data-appearance='dark']) {
     .side-panel {
-      border-right-color: var(--border-strong);
+      border-inline-end-color: var(--border-strong);
     }
     .dock,
     .ai-column {
-      border-left-color: var(--border-strong);
+      border-inline-start-color: var(--border-strong);
     }
     .editor.no-sidebar .rail:not(.rail-right) {
-      border-right-color: var(--border-strong);
+      border-inline-end-color: var(--border-strong);
     }
     /* Only where the rail faces the canvas: beside an open panel it is a rule between two panels' tones. */
     .editor.no-right .rail-right {
-      border-left-color: var(--border-strong);
+      border-inline-start-color: var(--border-strong);
     }
   }
   /* A panel's seam (Editor.tsx Seam) sits on the edge between the panel and the canvas, outside the panel, so it
@@ -166,16 +166,16 @@
     transition: background 120ms;
   }
   .seam.left .resizer {
-    left: -2px;
+    inset-inline-start: -2px;
   }
   .seam.left .resizer::before {
-    left: 1px;
+    inset-inline-start: 1px;
   }
   .seam.right .resizer {
-    left: -8px;
+    inset-inline-start: -8px;
   }
   .seam.right .resizer::before {
-    left: 7px;
+    inset-inline-start: 7px;
   }
   .resizer:hover::before,
   .seam:has(.split-grip:hover) .resizer::before {
@@ -214,16 +214,16 @@
     transition: background 120ms;
   }
   .seam.left .split-grip {
-    left: -6px;
+    inset-inline-start: -6px;
   }
   .seam.left .split-grip::before {
-    left: 4px;
+    inset-inline-start: 4px;
   }
   .seam.right .split-grip {
-    left: -22px;
+    inset-inline-start: -22px;
   }
   .seam.right .split-grip::before {
-    left: 20px;
+    inset-inline-start: 20px;
   }
   .split-grip:hover::before,
   .resizer:hover ~ .split-grip::before {
@@ -244,7 +244,7 @@
     cursor: default;
   }
   .seam.collapsed.right .resizer {
-    left: -10px;
+    inset-inline-start: -10px;
   }
   .seam.collapsed .resizer:focus-visible::before {
     background: var(--focus);
@@ -262,10 +262,10 @@
     outline-offset: 2px;
   }
   .seam.collapsed.left .resizer:focus-visible::after {
-    left: 0;
+    inset-inline-start: 0;
   }
   .seam.collapsed.right .resizer:focus-visible::after {
-    left: 6px;
+    inset-inline-start: 6px;
   }
   /* While a splitter is dragged (or its menu is open) the preview page takes no pointer events, so a fast drag over
      it stays with the splitter (the frame is a separate process, which would otherwise get the moves before capture
@@ -279,7 +279,8 @@
     align-items: center;
     gap: 6px;
     height: 44px;
-    padding: 0 10px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 10px;
     flex: none;
   }
   /* The sidebar's head is ruled off like the dock's tab strip, so both panels frame the canvas with one top band,
@@ -306,7 +307,7 @@
   }
   /* Plain trailing text ends on the same 14px inset as the title starts on (the head's 10px right edge is for buttons). */
   .panel-head .context:last-child {
-    padding-right: 4px;
+    padding-inline-end: 4px;
   }
   /* Forced colours drop fills and shadows: the open views and a selected tab keep a system-colour mark. */
   @media (forced-colors: active) {
@@ -404,7 +405,8 @@
     align-items: center;
     gap: 6px;
     height: 44px;
-    padding: 0 10px 0 14px;
+    padding-block: 0;
+    padding-inline: 14px 10px;
     border-bottom: 1px solid var(--border);
     flex: none;
   }
@@ -424,7 +426,7 @@
     outline-offset: 2px;
   }
   .col-head > .icon-btn:last-child {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* The AI's run in words beside its name: what the rail's mark stands for, said in full where there is room. */
   .col-status {
@@ -432,7 +434,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
@@ -456,12 +458,12 @@
     height: 10px;
     border-radius: 50%;
     border: 2px solid var(--accent-fill);
-    border-right-color: transparent;
+    border-inline-end-color: transparent;
     animation: ai-run-turn 0.9s linear infinite;
   }
   .rail-ai .ai-run-mark {
     position: absolute;
-    right: 1px;
+    inset-inline-end: 1px;
     bottom: 1px;
     width: 12px;
     height: 12px;
@@ -490,7 +492,7 @@
   }
   .rail .rail-ai svg.ai-run-ask {
     position: absolute;
-    right: -1px;
+    inset-inline-end: -1px;
     bottom: -1px;
     width: 18px;
     height: 18px;
@@ -503,7 +505,7 @@
   @media (forced-colors: active) {
     .ai-run-mark {
       border-color: Highlight;
-      border-right-color: transparent;
+      border-inline-end-color: transparent;
       forced-color-adjust: none;
     }
     .rail-ai .ai-run-mark {
@@ -534,11 +536,11 @@
     color: var(--accent-text);
   }
   .ai-column-head .icon-btn {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   /* Only the first of the head's buttons takes the free room: the rest stand beside it. */
   .ai-column-head .icon-btn ~ .icon-btn {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .ai-column-body {
     flex: 1;
@@ -547,7 +549,7 @@
     flex-direction: column;
   }
   .dock-tabs .spacer + .icon-btn {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   /* ---------- Lists (pages, layers, assets) ---------- */
@@ -563,11 +565,12 @@
     align-items: center;
     gap: 8px;
     min-height: 30px;
-    padding: 0 4px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 4px;
     border-radius: var(--r-sm);
     border: 0;
     background: transparent;
-    text-align: left;
+    text-align: start;
     color: var(--text);
     width: 100%;
     outline-offset: -2px;
@@ -753,7 +756,8 @@
   .tree-toggle {
     width: 24px;
     height: 24px;
-    margin: 0 -6px 0 -8px;
+    margin-block: 0;
+    margin-inline: -8px -6px;
     display: grid;
     place-items: center;
     border: 0;
@@ -820,26 +824,26 @@
   /* The field's own magnifier only: a clear button's X inside the field keeps its place (.search-clear). */
   .search > svg {
     position: absolute;
-    left: 9px;
+    inset-inline-start: 9px;
     top: 8px;
     width: 14px;
     height: 14px;
     color: var(--text-3);
   }
   .search.has-query .input {
-    padding-right: 30px;
+    padding-inline-end: 30px;
   }
   /* A field with a clear button of its own: Chromium's own clear mark (a search field's, once it has words) would draw
      a second X over it, and the words run under neither. */
   .search:has(.search-clear) .input {
-    padding-right: 30px;
+    padding-inline-end: 30px;
   }
   .search:has(.search-clear) .input::-webkit-search-cancel-button {
     display: none;
   }
   .search .search-clear {
     position: absolute;
-    right: 3px;
+    inset-inline-end: 3px;
     top: 3px;
     color: var(--text-3);
   }
@@ -855,7 +859,7 @@
     height: 30px;
   }
   .search .input {
-    padding-left: 28px;
+    padding-inline-start: 28px;
   }
   /* Insert panel: its own rules are in the "Insert panel" block further down. */
 

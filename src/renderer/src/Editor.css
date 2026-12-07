@@ -9,7 +9,8 @@
     column-gap: 12px;
     row-gap: 6px;
     min-height: 40px;
-    padding: 6px 10px 6px 14px;
+    padding-block: 6px;
+    padding-inline: 14px 10px;
     background: color-mix(in srgb, var(--plum) 11%, var(--panel));
     border-bottom: 1px solid color-mix(in srgb, var(--plum) 40%, transparent);
     color: var(--text);
@@ -19,7 +20,7 @@
     flex: 1 1 320px;
     min-width: 0;
     margin: 0;
-    padding-left: 24px;
+    padding-inline-start: 24px;
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
@@ -31,7 +32,8 @@
     align-self: center;
     width: 16px;
     height: 16px;
-    margin: 0 -2px 0 -24px;
+    margin-block: 0;
+    margin-inline: -24px -2px;
     color: var(--plum);
     flex: none;
   }
@@ -94,8 +96,10 @@
   }
   .studio-controls {
     flex: 0 0 calc(100% + 24px);
-    margin: 0 -10px 0 -14px;
-    padding: 6px 10px 0 38px;
+    margin-block: 0 0;
+    margin-inline: -14px -10px;
+    padding-block: 6px 0;
+    padding-inline: 38px 10px;
     border-top: 1px solid color-mix(in srgb, var(--plum) 22%, transparent);
     display: flex;
     flex-wrap: nowrap;
@@ -143,7 +147,7 @@
   .studio-row > .studio-group + .studio-group::before {
     content: '';
     position: absolute;
-    left: -11px;
+    inset-inline-start: -11px;
     top: 4px;
     bottom: 4px;
     width: 1px;
@@ -243,7 +247,7 @@
   .studio-reset {
     position: relative;
     display: inline-flex;
-    padding-left: 1px;
+    padding-inline-start: 1px;
   }
   .studio-reset::before {
     content: '';

@@ -23,7 +23,7 @@
     height: auto;
     min-height: 30px;
     padding-block: 4px;
-    text-align: left;
+    text-align: start;
   }
   .shopify-binding-text {
     display: flex;
@@ -99,7 +99,7 @@
     color: var(--text);
     font-size: 12px;
     line-height: 17px;
-    text-align: left;
+    text-align: start;
     overflow-wrap: anywhere;
   }
   .shopify-catalog-item:hover:enabled {

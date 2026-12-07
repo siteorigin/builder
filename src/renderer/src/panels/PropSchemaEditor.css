@@ -111,7 +111,8 @@
     align-items: center;
     gap: 8px;
     min-height: 34px;
-    padding: 3px 4px 3px 12px;
+    padding-block: 3px;
+    padding-inline: 12px 4px;
     border: 1px solid var(--border-strong);
     border-radius: var(--r-sm);
     background: var(--panel-2);
@@ -129,7 +130,8 @@
     column-gap: 10px;
   }
   .schema-cols {
-    padding: 0 calc(1px + 6px + 50px + 4px + 8px) 0 calc(1px + 4px + 6px);
+    padding-block: 0 0;
+    padding-inline: calc(1px + 4px + 6px) calc(1px + 6px + 50px + 4px + 8px);
     font-size: 12px;
     font-weight: 500;
     line-height: 18px;
@@ -137,7 +139,8 @@
   }
   /* A list's item fields are rows with no edge of their own, so their head starts 1px further out. */
   .schema-field-cols {
-    padding: 0 calc(6px + 50px + 4px + 8px) 6px calc(4px + 6px);
+    padding-block: 0 6px;
+    padding-inline: calc(4px + 6px) calc(6px + 50px + 4px + 8px);
   }
   .schema-rows {
     display: flex;
@@ -433,7 +436,7 @@
   .schema-type > svg {
     position: absolute;
     top: 50%;
-    left: 10px;
+    inset-inline-start: 10px;
     z-index: 1;
     width: 14px;
     height: 14px;
@@ -443,7 +446,7 @@
   }
   .schema-type .select {
     width: 100%;
-    padding-left: 31px;
+    padding-inline-start: 31px;
   }
   /* The fix for a code name, under its message: the shared small button, with the name it would use in code. */
   .schema-name-field {
@@ -457,7 +460,7 @@
   }
   /* Under its message, where the message's words start. */
   .schema-fix {
-    margin-left: 18px;
+    margin-inline-start: 18px;
     color: var(--text);
   }
   .schema-fix code {

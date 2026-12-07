@@ -260,6 +260,7 @@ export function EndpointTester({
           <input
             ref={address}
             className="input code ep-path"
+            dir="ltr"
             aria-label="Address and query"
             value={path}
             spellCheck={false}

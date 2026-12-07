@@ -39,6 +39,17 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     for (const file of ['src/pipeline/apply.ts', 'src/pipeline/validate.ts']) expect(files).not.toContain(file);
   });
 
+  it('reads the editor’s English with no fetch, and no other language’s messages until something shows them (#4564)', () => {
+    const catalogs = files.filter((f) => f.startsWith('src/shared/i18n/catalogs/')).sort();
+    expect(catalogs).toEqual([
+      'src/shared/i18n/catalogs/en/app.ts',
+      'src/shared/i18n/catalogs/en/settings.ts',
+      'src/shared/i18n/catalogs/en/welcome.ts'
+    ]);
+    expect(files).toContain('src/shared/i18n/catalogs.ts');
+    expect(files).toContain('src/renderer/src/lib/i18n.tsx');
+  });
+
   it('only the icons Welcome draws, never Lucide’s whole set', () => {
     const lucide = packages.get('lucide-react');
     expect(lucide?.size).toBeGreaterThan(0);

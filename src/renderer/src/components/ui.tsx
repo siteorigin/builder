@@ -95,6 +95,8 @@ import {
 } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
+import { useEditorDirection } from '../lib/i18n';
+import { rowStep } from '../lib/row-keys';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
 import type { PropSchema } from '@shared/types';
@@ -505,6 +507,8 @@ export function Menu({
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
+  // Its submenus open, and its arrow keys move, the way the editor reads (#4564).
+  const direction = useEditorDirection();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
   const opener = useRef<HTMLElement | null>(
     (typeof returnTo === 'function' ? trigger : returnTo) ?? (document.activeElement as HTMLElement | null)
@@ -702,7 +706,7 @@ export function Menu({
   // A sidebar menu is wider than the room beside its button: it shifts out over the canvas, never over the rail.
   const sidebar = trigger?.closest('.side-panel')?.getBoundingClientRect();
   return (
-    <DropdownMenu.Root open modal onOpenChange={(o) => !o && closeRef.current()}>
+    <DropdownMenu.Root open modal dir={direction} onOpenChange={(o) => !o && closeRef.current()}>
       {createPortal(
         <DropdownMenu.Trigger asChild>
           <span
@@ -723,11 +727,22 @@ export function Menu({
           aria-label={label}
           aria-labelledby={undefined}
           aria-describedby={described || undefined}
-          // Beside: past the sidebar's edge, level with what opened it, using the window's height (a row's menu).
-          side={beside ? 'right' : above ? 'top' : 'bottom'}
+          // Beside: past the sidebar's edge, level with what opened it, using the window's height (a row's menu). The sidebar
+          // is at the window's right as the editor reads right to left, so the menu opens to its left (#4564).
+          side={beside ? (direction === 'rtl' ? 'left' : 'right') : above ? 'top' : 'bottom'}
           align={alignEnd && !beside ? 'end' : 'start'}
-          sideOffset={beside && trigger && sidebar ? Math.max(4, sidebar.right + 6 - anchor.left - anchor.width) : trigger ? 4 : 0}
-          collisionPadding={{ top: 8, right: 8, bottom: 8, left: (sidebar?.left ?? 0) + 8 }}
+          sideOffset={
+            beside && trigger && sidebar
+              ? Math.max(4, direction === 'rtl' ? anchor.left - sidebar.left + 6 : sidebar.right + 6 - anchor.left - anchor.width)
+              : trigger
+                ? 4
+                : 0
+          }
+          collisionPadding={
+            direction === 'rtl'
+              ? { top: 8, right: (sidebar ? innerWidth - sidebar.right : 0) + 8, bottom: 8, left: 8 }
+              : { top: 8, right: 8, bottom: 8, left: (sidebar?.left ?? 0) + 8 }
+          }
           loop
           // Focus goes back to the opener in the cleanup above, and only when nothing else claimed it.
           onCloseAutoFocus={(e) => e.preventDefault()}
@@ -949,8 +964,8 @@ export function Tabs<T extends string>({
   const move = (e: React.KeyboardEvent) => {
     if (disabled) return;
     const i = options.findIndex((o) => o.value === value);
-    const n =
-      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
+    const step = rowStep(e.key, e.currentTarget);
+    const n = step ? i + step : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
     if (n === null) return;
     e.preventDefault();
     const next = options[(n + options.length) % options.length];
@@ -1525,8 +1540,7 @@ export function Segmented<T extends string>({
       next = (e.key === 'Home' ? order : order.reverse()).find((i) => !options[i].disabled) ?? -1;
     } else {
       // A horizontal tab list leaves Up and Down to the page.
-      const step =
-        e.key === 'ArrowRight' || (!tabs && e.key === 'ArrowDown') ? 1 : e.key === 'ArrowLeft' || (!tabs && e.key === 'ArrowUp') ? -1 : 0;
+      const step = rowStep(e.key, e.currentTarget) || (tabs ? 0 : e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0);
       if (!step || !options.length) return;
       next = start;
       for (let n = 0; n < options.length; n++) {
@@ -2021,7 +2035,8 @@ function CodeFrame({
       onMouseDown={press}
       onScrollCapture={follow}
     >
-      <span className="code-body">
+      {/* The numbers and the code read left to right whichever way the editor does; the foot is the editor's (#4564). */}
+      <span className="code-body" dir="ltr">
         {marked > 0 && <span className="code-band" ref={band} style={at(marked)} aria-hidden="true" />}
         <span className="code-gutter" aria-hidden="true">
           <span className="code-gutter-lines" ref={gutter}>
@@ -2261,7 +2276,8 @@ function DraftField({
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
-  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
+  // Code reads left to right whichever way the editor does (#4564).
+  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : code ? 'ltr' : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   const autosaving = useContext(AutosaveFieldsContext);
   // How the field is shown when it is out of sight: its own way (a section of Site settings), else its panel's.
@@ -4064,8 +4080,9 @@ export function gridKeys(e: React.KeyboardEvent<HTMLElement>) {
   const cur = boxes[i];
   const sameRow = (b: DOMRect) => Math.abs(b.top - cur.top) < cur.height / 2;
   let n = i;
-  if (e.key === 'ArrowLeft') n = Math.max(0, i - 1);
-  else if (e.key === 'ArrowRight') n = Math.min(cells.length - 1, i + 1);
+  // Left and Right go the way the cells are drawn: Left goes on as the grid reads right to left (#4564).
+  const step = rowStep(e.key, grid);
+  if (step) n = Math.max(0, Math.min(cells.length - 1, i + step));
   else if (e.key === 'Home') n = e.ctrlKey ? 0 : boxes.findIndex(sameRow);
   else if (e.key === 'End') n = e.ctrlKey ? cells.length - 1 : boxes.length - 1 - [...boxes].reverse().findIndex(sameRow);
   else {

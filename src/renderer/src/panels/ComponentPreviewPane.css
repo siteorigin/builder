@@ -20,7 +20,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px 12px 10px 16px;
+    padding-block: 10px;
+    padding-inline: 16px 12px;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
   }
@@ -52,7 +53,7 @@
     color: var(--text-2);
   }
   .cmp-preview-actions {
-    margin-left: auto;
+    margin-inline-start: auto;
     display: inline-flex;
     align-items: flex-start;
     flex-wrap: wrap;
@@ -75,7 +76,7 @@
     font-size: 12px;
     line-height: 16px;
     color: var(--text-2);
-    text-align: right;
+    text-align: end;
     overflow-wrap: anywhere;
   }
   .cmp-preview-note:empty {
@@ -104,7 +105,7 @@
     overflow-wrap: anywhere;
   }
   .cmp-preview-size {
-    margin-left: auto;
+    margin-inline-start: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -115,15 +116,15 @@
   /* The way back leads the bar, its arrow lined up with the words under it, and a hairline parts it from the title. */
   .cmp-preview-close {
     flex: none;
-    margin-left: -8px;
+    margin-inline-start: -8px;
   }
   .cmp-preview-close svg {
     width: 14px;
     height: 14px;
   }
   .cmp-preview-head > .cmp-preview-close + .cmp-preview-title {
-    padding-left: 12px;
-    border-left: 1px solid var(--border);
+    padding-inline-start: 12px;
+    border-inline-start: 1px solid var(--border);
   }
   /* Centred in the room when smaller than it; from the top left, and scrolling, when it is larger. */
   .cmp-preview-body {
@@ -181,7 +182,7 @@
   .cmp-preview-frame iframe {
     position: absolute;
     top: 0;
-    left: 0;
+    inset-inline-start: 0;
     display: block;
     border: 0;
     background: white;

@@ -46,7 +46,7 @@
   .post-opening {
     position: absolute;
     top: 56px;
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     z-index: 4;
     display: flex;
     flex-direction: column;
@@ -111,7 +111,8 @@
     align-items: center;
     gap: 6px 8px;
     min-height: 44px;
-    padding: 7px 12px 7px 16px;
+    padding-block: 7px;
+    padding-inline: 16px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
     flex: none;
@@ -205,7 +206,7 @@
     text-overflow: ellipsis;
   }
   .post-crumbs li:first-child .post-crumb {
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
   .post-crumb-sep.lucide {
     flex: none;
@@ -219,7 +220,8 @@
     align-self: center;
     width: 1px;
     height: 16px;
-    margin: 0 4px 0 8px;
+    margin-block: 0;
+    margin-inline: 8px 4px;
     background: var(--border-strong);
   }
   /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. */
@@ -231,7 +233,7 @@
     align-items: stretch;
     justify-content: flex-end;
     gap: 6px;
-    margin-left: auto;
+    margin-inline-start: auto;
     max-width: 100%;
   }
   /* One height for every button in a line (#2986): they grow with a Publish label that wraps. */
@@ -247,7 +249,7 @@
     padding: 0;
   }
   .post-bar-actions .post-bar-more {
-    margin-left: -2px;
+    margin-inline-start: -2px;
   }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
   .post-bar-actions [data-testid='post-publish'] {
@@ -295,7 +297,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
     align-self: center;
   }
   /* Scrolling to a line or a field leaves room for the sticky toolbar above it (WCAG 2.4.11). */
@@ -379,7 +381,7 @@
     margin-bottom: 0;
   }
   .post-sections .section > .row {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .post-sections .section-head {
     height: 34px;
@@ -400,7 +402,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    text-align: right;
+    text-align: end;
     font-weight: 400;
   }
   .post-sections .section-body {
@@ -450,7 +452,7 @@
   /* What belongs to a picture (its description, Decorative) hangs under it, aligned with its name and buttons. */
   .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
   .post-image-field > :is(.switch-row, .post-image-hint) {
-    margin-left: 82px;
+    margin-inline-start: 82px;
   }
   .post-image-hint {
     margin-top: -4px;
@@ -496,7 +498,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 2px;
-    padding: 6px 14px 7px 10px;
+    padding-block: 6px 7px;
+    padding-inline: 10px 14px;
     margin: 0 -18px 8px;
     background:
       linear-gradient(var(--border), var(--border)) 18px 100% / calc(100% - 36px) 1px no-repeat,
@@ -515,12 +518,12 @@
   }
   /* A hairline between groups, in the space they already keep apart. */
   .post-tools-group + .post-tools-group {
-    margin-left: 6px;
+    margin-inline-start: 6px;
   }
   .post-tools-group + .post-tools-group::before {
     content: '';
     position: absolute;
-    left: -5px;
+    inset-inline-start: -5px;
     top: 6px;
     bottom: 6px;
     width: 1px;
@@ -535,7 +538,8 @@
     max-width: 100%;
     height: 28px;
     gap: 4px;
-    padding: 0 6px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 6px;
     font-size: 13px;
     font-weight: 500;
   }
@@ -600,8 +604,8 @@
     margin-top: 1em;
   }
   .post-body blockquote {
-    padding-left: 1em;
-    border-left: 3px solid var(--border-strong, rgb(28 39 66 / 0.25));
+    padding-inline-start: 1em;
+    border-inline-start: 3px solid var(--border-strong, rgb(28 39 66 / 0.25));
     color: var(--text-2);
     font-style: italic;
   }
@@ -611,11 +615,11 @@
   }
   .post-body ul,
   .post-body ol {
-    padding-left: 1.4em;
+    padding-inline-start: 1.4em;
   }
   .post-body ul.so-rich--check {
     list-style: none;
-    padding-left: 1.6em;
+    padding-inline-start: 1.6em;
   }
   .post-body ul.so-rich--check > li {
     position: relative;
@@ -623,7 +627,7 @@
   .post-body ul.so-rich--check > li::before {
     content: '☐';
     position: absolute;
-    left: -1.4em;
+    inset-inline-start: -1.4em;
     color: var(--text-3);
   }
   .post-body a {
@@ -718,7 +722,8 @@
   }
   .post-link-top {
     height: 20px;
-    margin: -2px -6px -2px 0;
+    margin-block: -2px;
+    margin-inline: 0 -6px;
     padding: 0 6px;
     font-size: 12px;
     font-weight: 500;
@@ -768,7 +773,7 @@
     }
     .post-page .insp-image:not([class*='plain-']) > :is(.field, .switch-row, .insp-image-fits, .col),
     .post-image-field > :is(.switch-row, .post-image-hint) {
-      margin-left: 0;
+      margin-inline-start: 0;
     }
     .post-bar {
       padding: 6px 12px;
@@ -812,13 +817,15 @@
     display: flex;
     align-items: center;
     height: 44px;
-    padding: 0 10px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 10px;
     border-bottom: 1px solid var(--border);
   }
   /* The chevron's ink starts on the 14px inset the title and the rows' glyphs share. */
   .posts-back.btn {
     gap: 2px;
-    padding: 0 8px 0 2px;
+    padding-block: 0;
+    padding-inline: 2px 8px;
     color: var(--text-2);
     font-size: 13px;
     font-weight: 500;
@@ -836,12 +843,13 @@
     align-items: center;
     gap: 2px;
     min-height: 40px;
-    padding: 8px 8px 6px 14px;
+    padding-block: 8px 6px;
+    padding-inline: 14px 8px;
   }
   .posts-head-main h3 {
     flex: 1;
     min-width: 0;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     font-size: 15px;
     line-height: 20px;
     letter-spacing: -0.005em;
@@ -854,9 +862,10 @@
   .posts-panel .panel-head .btn.posts-head-add {
     flex: 0 1 auto;
     min-width: 0;
-    margin-left: auto;
+    margin-inline-start: auto;
     gap: 5px;
-    padding: 0 7px 0 5px;
+    padding-block: 0;
+    padding-inline: 5px 7px;
     font-size: 12px;
   }
   .posts-panel .panel-head .btn.posts-head-add:not(:disabled, [aria-disabled='true']) {
@@ -887,7 +896,8 @@
     align-items: flex-start;
     gap: 8px;
     min-height: 42px;
-    padding: 3px 6px 3px 8px;
+    padding-block: 3px;
+    padding-inline: 8px 6px;
     font-size: 13px;
     cursor: default;
   }
@@ -907,7 +917,7 @@
   }
   /* A collection's counts wrap under its name rather than run into the chevron; no row menu needs their end. */
   .content-collection .post-meta {
-    padding-right: 0;
+    padding-inline-end: 0;
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -981,7 +991,7 @@
     flex: 1 1 calc(100% - 28px);
   }
   .posts-source-note.is-failed > .posts-source-sync {
-    margin-left: 21px;
+    margin-inline-start: 21px;
     align-self: flex-start;
   }
   /* Add a collection (AddCollection), in the sidebar and, larger, in the centre. A starter is a card: identified by its
@@ -1042,7 +1052,7 @@
     border: 0;
     border-radius: var(--r-md);
     color: var(--text);
-    text-align: left;
+    text-align: start;
     font-size: 13px;
   }
   .content-starter {
@@ -1469,13 +1479,13 @@
     outline-offset: -2px;
   }
   .entry-ref-more {
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-size: 12px;
     font-weight: 400;
     color: var(--text-3);
   }
   .entry-ref-chips .entry-ref-more {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .entry-refs.many {
     height: 222px;
@@ -1496,7 +1506,7 @@
   }
   /* Read-only: a chip with no Remove keeps the same space on both sides of its name. */
   .entry-ref-chips .post-term-chip:not(:has(button)) {
-    padding-right: 9px;
+    padding-inline-end: 9px;
   }
   /* Read-only: what it names, flat, with no face of a control. */
   fieldset:disabled .entry-ref-chips .post-term-chip {
@@ -1660,12 +1670,13 @@
   /* A 3px thumb, 2px clear of a row's ring beside it. */
   .posts-panel > .panel-body::-webkit-scrollbar-thumb {
     border: solid transparent;
-    border-width: 1px 1px 1px 2px;
+    border-block-width: 1px;
+    border-inline-width: 2px 1px;
     border-radius: 3px;
     background: var(--border-control) padding-box;
   }
   .posts-panel :is(.posts-list, .content-collections).list {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   /* A category filter takes its own line when the status filter leaves it too little room. */
   .posts-filters {
@@ -1749,7 +1760,7 @@
     padding-block: 3px;
     white-space: normal;
     overflow-wrap: anywhere;
-    text-align: left;
+    text-align: start;
     line-height: 18px;
   }
   .posts-none {
@@ -1783,7 +1794,8 @@
     align-items: flex-start;
     gap: 8px;
     min-height: 30px;
-    padding: 5px 4px 5px 8px;
+    padding-block: 5px;
+    padding-inline: 8px 4px;
     cursor: default;
   }
   /* 2px more under the Draft and date line than over the title: the badge fills its line, the title's leading doesn't,
@@ -1896,7 +1908,7 @@
     overflow: hidden;
     overflow-wrap: break-word;
     line-height: 20px;
-    padding-right: 4px;
+    padding-inline-end: 4px;
   }
   /* Draft and the date on one line, with room kept at its end for the row's …, which never takes the title's width. */
   .post-meta {
@@ -1906,7 +1918,7 @@
     align-items: center;
     gap: 0 5px;
     min-width: 0;
-    padding-right: 26px;
+    padding-inline-end: 26px;
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
@@ -1916,7 +1928,7 @@
   .post-meta > .actions {
     position: absolute;
     top: 50%;
-    right: -2px;
+    inset-inline-end: -2px;
     transform: translateY(-50%);
   }
   .post-meta time {
@@ -2034,7 +2046,8 @@
     align-items: center;
     gap: 6px;
     margin: 8px 10px 4px;
-    padding: 4px 4px 4px 10px;
+    padding-block: 4px;
+    padding-inline: 10px 4px;
     border-radius: var(--r-sm);
     background: var(--accent-soft);
     color: var(--accent-text);
@@ -2042,7 +2055,7 @@
     font-variant-numeric: tabular-nums;
   }
   .posts-picked-count {
-    margin-right: auto;
+    margin-inline-end: auto;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -2198,7 +2211,7 @@
   }
   .post-picker-find > svg {
     position: absolute;
-    left: 17px;
+    inset-inline-start: 17px;
     top: calc(50% + 4px);
     width: 14px;
     height: 14px;
@@ -2207,7 +2220,7 @@
     pointer-events: none;
   }
   .post-picker-find .input.with-icon {
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   .post-picker-grid {
     display: grid;
@@ -2320,7 +2333,8 @@
     gap: 12px;
     max-height: min(460px, 56vh);
     margin: 0;
-    padding: 0 2px 2px 0;
+    padding-block: 0 2px;
+    padding-inline: 0 2px;
     overflow-y: auto;
     list-style: none;
     scrollbar-width: thin;

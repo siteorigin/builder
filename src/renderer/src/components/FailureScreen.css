@@ -97,7 +97,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 16px 12px 18px;
+    padding-block: 12px;
+    padding-inline: 18px 16px;
     border-top: 1px solid var(--border);
     background: var(--panel-2);
   }
@@ -105,8 +106,8 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin-right: auto;
-    margin-left: -9px;
+    margin-inline-end: auto;
+    margin-inline-start: -9px;
   }
   .failure-help .btn {
     color: var(--text-2);
@@ -182,7 +183,7 @@
       flex-wrap: wrap;
     }
     .failure-actions {
-      margin-left: auto;
+      margin-inline-start: auto;
     }
   }
   @media (forced-colors: active) {

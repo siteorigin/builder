@@ -670,6 +670,8 @@ export function CodeEditor({
   return (
     <div
       className={`code-frame${readOnly ? ' readonly' : ''}${focused ? ' focused' : ''}${selecting ? ' selecting' : ''}`}
+      // Code reads left to right whichever way the editor does (#4564).
+      dir="ltr"
       style={{ height }}
       aria-busy={locked || undefined}
     >

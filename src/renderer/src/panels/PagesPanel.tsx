@@ -207,7 +207,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
   // A relative address ("…/team/") has no folders of its own to shorten.
   if (cut <= (shown.startsWith('…') ? 1 : 0) || folderOnly)
     return (
-      <span className="page-route" style={sized}>
+      <span className="page-route" dir="ltr" style={sized}>
         <span className="page-route-leaf">
           <bdi dir="ltr">
             <Runs chars={chars} hit={hit} />
@@ -216,7 +216,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
       </span>
     );
   return (
-    <span className="page-route" style={sized}>
+    <span className="page-route" dir="ltr" style={sized}>
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
@@ -517,7 +517,10 @@ export function PagesPanel() {
     const t = row?.querySelector('.page-title')?.getBoundingClientRect();
     const r = row?.getBoundingClientRect();
     if (!wrap || !t || !r) return;
-    const box = { top: t.top - wrap.top - 2, left: t.left - wrap.left - 4, width: r.right - 6 - t.left + 4 };
+    // From the title to the row's far end, clear of its glyph: the row's right end, or its left reading right to left.
+    const box = row!.matches(':dir(rtl)')
+      ? { top: t.top - wrap.top - 2, left: r.left + 6 - wrap.left, width: t.right + 4 - (r.left + 6) }
+      : { top: t.top - wrap.top - 2, left: t.left - wrap.left - 4, width: r.right - 6 - t.left + 4 };
     setRenameBox((was) => (was && was.top === box.top && was.left === box.left && was.width === box.width ? was : box));
   };
   // A page that leaves the list while it is being renamed: removed (by the AI, an Undo), the rename ends; no longer

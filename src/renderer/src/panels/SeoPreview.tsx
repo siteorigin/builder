@@ -209,8 +209,10 @@ function ScaledPage({
             </span>
           )}
         </span>
+        {/* A results page reads left to right, and is scaled from its top left: its slot places it the same way (#4564). */}
         <div
           className="serp-slot"
+          dir="ltr"
           style={compact ? { width: size.room } : { width: width * scale, height: size.height ? size.height * scale : undefined }}
         >
           <div

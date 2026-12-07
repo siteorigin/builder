@@ -12,7 +12,8 @@
   .toolbar .remote-pill {
     --live-edge: 80%;
     height: 28px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
     gap: 5px;
     max-width: 260px;
     min-width: 0;
@@ -56,7 +57,7 @@
     align-items: center;
     gap: 2px;
     flex: none;
-    margin-left: 2px;
+    margin-inline-start: 2px;
     color: var(--text-2);
     font-size: 12px;
   }
@@ -136,6 +137,6 @@
   .join-wait .scope-note {
     align-self: stretch;
     margin-top: 6px;
-    text-align: left;
+    text-align: start;
   }
 }

@@ -913,7 +913,7 @@ export function LayersPanel() {
   // A row keyboard focus lands on (arrows, Cmd/Ctrl+arrows, or Tab into the tree) whose name is cut short shows its
   // full name and place in a card beside the sidebar, level with the row (as Pages does), so the rows the next arrow
   // goes to stay in view. It follows the row as the tree scrolls; Esc, a click or focus leaving takes it away.
-  const [peek, setPeek] = useState<{ lines: string[]; x: number; top: number } | null>(null);
+  const [peek, setPeek] = useState<{ lines: string[]; x: number; top: number; rtl?: boolean } | null>(null);
   const peekRef = useRef<HTMLDivElement>(null);
   const followRef = useRef<() => void>(() => {});
   // The row whose label Esc closed: it stays closed while focus stays there, through scrolling and resizing.
@@ -962,9 +962,11 @@ export function LayersPanel() {
       const all = (label.dataset.peek || label.textContent || '').split('\n');
       const lines = [...all.slice(0, 2), ...(custom && !all.slice(0, 2).includes(MADE_HERE) ? [MADE_HERE] : [])];
       if (entrance && !lines.includes(entrance)) lines.push(entrance);
-      // Beside the sidebar (past its resize seam), its top level with the row's.
-      const side = el.closest('.side-panel')?.getBoundingClientRect().right ?? box.right;
-      setPeek({ lines, x: side + 10, top: r.top - 2 });
+      // Beside the sidebar (past its resize seam), its top level with the row's: past its left edge as the editor reads
+      // right to left, where x is the card's right edge (#4564).
+      const panel = el.closest('.side-panel')?.getBoundingClientRect() ?? box;
+      const rtl = el.matches(':dir(rtl)');
+      setPeek({ lines, x: rtl ? panel.left - 10 : panel.right + 10, top: r.top - 2, rtl });
     };
     const show = (e: FocusEvent) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
@@ -1926,7 +1928,12 @@ export function LayersPanel() {
         </div>
       )}
       {peek && !outline && (
-        <div ref={peekRef} className="layers-peek" aria-hidden="true" style={{ left: peek.x, top: peek.top }}>
+        <div
+          ref={peekRef}
+          className="layers-peek"
+          aria-hidden="true"
+          style={peek.rtl ? { right: document.documentElement.clientWidth - peek.x, top: peek.top } : { left: peek.x, top: peek.top }}
+        >
           {peek.lines.map((l, i) => (
             <span key={i} className={i ? 'layers-peek-path' : undefined}>
               {l}
@@ -1948,8 +1955,9 @@ type Anchor = { x: number; y: number; beside?: boolean };
  */
 function besideRow(el: HTMLElement): Anchor {
   const r = (el.closest<HTMLElement>('.layer-row, .layers-picked') ?? el).getBoundingClientRect();
-  const side = el.closest('.side-panel')?.getBoundingClientRect().right ?? r.right;
-  return { x: side + 6, y: r.top, beside: true };
+  const panel = el.closest('.side-panel')?.getBoundingClientRect() ?? r;
+  // The sidebar's canvas-side edge: its left as the editor reads right to left (#4564).
+  return el.matches(':dir(rtl)') ? { x: panel.left - 6, y: r.top, beside: true } : { x: panel.right + 6, y: r.top, beside: true };
 }
 
 /** Menu groups in order, a separator between each two that have items. */

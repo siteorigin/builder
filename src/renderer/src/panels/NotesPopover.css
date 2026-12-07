@@ -11,7 +11,8 @@
     width: auto;
     min-width: 28px;
     gap: 4px;
-    padding: 0 8px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 8px;
   }
   .notes-btn .notes-count-total {
     font-size: 12px;
@@ -26,7 +27,7 @@
   .notes-btn .notes-dot {
     position: absolute;
     top: 4px;
-    right: 4px;
+    inset-inline-end: 4px;
     width: 7px;
     height: 7px;
     border-radius: 50%;
@@ -62,7 +63,8 @@
     align-items: center;
     gap: 10px;
     height: 56px;
-    padding: 0 8px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 8px;
   }
   .notes-popover .notes-app-tile {
     flex: none;
@@ -219,12 +221,13 @@
     align-items: center;
     gap: 2px;
     height: 36px;
-    padding: 0 6px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 6px;
     font-size: 12px;
     cursor: default;
   }
   .notes-popover .notes-composer-foot > .notes-composer-count {
-    margin-left: auto;
+    margin-inline-start: auto;
     padding: 0 6px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -237,11 +240,11 @@
   .notes-popover .notes-composer-submit {
     flex: none;
     height: 26px;
-    margin-left: auto;
+    margin-inline-start: auto;
     padding: 0 12px;
   }
   .notes-popover .notes-composer-count + .sr-only + .notes-composer-submit {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .notes-popover .notes-where {
     flex: 0 1 auto;
@@ -275,8 +278,8 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    margin-left: auto;
-    padding-right: 4px;
+    margin-inline-start: auto;
+    padding-inline-end: 4px;
     font-size: 11px;
     white-space: nowrap;
     color: var(--text-3);
@@ -294,7 +297,7 @@
     color: var(--text-2);
   }
   .notes-popover .notes-keys .kbd.gap {
-    margin-left: 8px;
+    margin-inline-start: 8px;
   }
 
   /* A composer's chips, the chat's target chips in miniature: quiet words with an icon until chosen, then a tinted
@@ -305,7 +308,8 @@
     align-items: center;
     gap: 5px;
     height: 26px;
-    padding: 0 8px 0 6px;
+    padding-block: 0;
+    padding-inline: 6px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -339,7 +343,7 @@
     min-width: 0;
     gap: 0;
     padding: 0;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     background: var(--active);
     color: var(--text);
     cursor: default;
@@ -359,7 +363,8 @@
   .notes-popover .composer-chip-main {
     min-width: 0;
     max-width: 170px;
-    padding: 0 3px 0 7px;
+    padding-block: 0;
+    padding-inline: 7px 3px;
   }
   .notes-popover .composer-chip-main > span {
     min-width: 0;
@@ -397,7 +402,8 @@
     flex-direction: column;
     gap: 10px;
     overflow-y: auto;
-    padding: 0 2px 14px 12px;
+    padding-block: 0 14px;
+    padding-inline: 12px 2px;
     scrollbar-gutter: stable;
     scroll-padding-block: 12px;
     overscroll-behavior: contain;
@@ -438,7 +444,8 @@
     align-items: center;
     gap: 6px;
     height: 32px;
-    padding: 0 8px 0 24px;
+    padding-block: 0;
+    padding-inline: 24px 8px;
   }
   .notes-popover .notes-lane-head h3 {
     margin: 0;
@@ -450,7 +457,7 @@
   }
   .notes-popover .notes-lane-head > svg {
     position: absolute;
-    left: 6px;
+    inset-inline-start: 6px;
     top: 9px;
     width: 14px;
     height: 14px;
@@ -475,7 +482,8 @@
     gap: 6px;
     width: fit-content;
     height: 30px;
-    padding: 0 8px 0 29px;
+    padding-block: 0;
+    padding-inline: 29px 8px;
     list-style: none;
     cursor: pointer;
     border-radius: var(--r-sm);
@@ -491,7 +499,7 @@
   }
   .notes-popover .notes-fold-mark {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     top: 8px;
     width: 14px;
     height: 14px;
@@ -501,16 +509,16 @@
     transform: rotate(90deg);
   }
   .notes-popover .notes-view:not(:has(.authored)) .notes-fold > summary {
-    padding-left: 19px;
+    padding-inline-start: 19px;
   }
   .notes-popover .notes-view:not(:has(.authored)) .notes-fold-mark {
-    left: 1px;
+    inset-inline-start: 1px;
   }
   .notes-popover .notes-view:has(.authored) .notes-fold > summary {
-    padding-left: 41px;
+    padding-inline-start: 41px;
   }
   .notes-popover .notes-view:has(.authored) .notes-fold-mark {
-    left: 23px;
+    inset-inline-start: 23px;
   }
   .notes-popover .notes-fold > .lane-card {
     margin-top: 4px;
@@ -624,7 +632,8 @@
     align-items: start;
     column-gap: 4px;
     min-height: 32px;
-    padding: 3px 4px 3px 0;
+    padding-block: 3px;
+    padding-inline: 0 4px;
     border-radius: 7px;
   }
   .notes-popover .list-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) {
@@ -654,16 +663,17 @@
   /* A note's words start where the card's head does; a face hangs in that gutter once there is more than one author. */
   .notes-popover .notes-row.list-row {
     grid-template-columns: 8px minmax(0, 1fr) auto;
-    padding: 5px 4px 5px 0;
+    padding-block: 5px;
+    padding-inline: 0 4px;
   }
   .notes-popover .notes-row.authored.list-row {
     grid-template-columns: 30px minmax(0, 1fr) auto;
   }
   .notes-popover .notes-card .notes-lane-head {
-    padding-left: 14px;
+    padding-inline-start: 14px;
   }
   .notes-popover .notes-card:has(.authored) .notes-lane-head {
-    padding-left: 36px;
+    padding-inline-start: 36px;
   }
   .notes-popover .notes-row > .notes-jump {
     grid-column: 2;
@@ -680,12 +690,12 @@
     content: '';
     position: absolute;
     top: 0;
-    left: 14px;
-    right: 6px;
+    inset-inline-start: 14px;
+    inset-inline-end: 6px;
     border-top: 1px solid var(--border);
   }
   .notes-popover .notes-row.authored + .notes-row::before {
-    left: 36px;
+    inset-inline-start: 36px;
   }
   .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true']))::before,
   .notes-popover .notes-row:is(:hover, :has(:focus-visible, [aria-expanded='true'])) + .notes-row::before {
@@ -714,12 +724,13 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 2px 4px 2px 2px;
+    padding-block: 2px;
+    padding-inline: 2px 4px;
     border: 0;
     background: none;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     border-radius: var(--r-xs);
   }
@@ -829,7 +840,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    margin-right: auto;
+    margin-inline-end: auto;
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
@@ -842,10 +853,10 @@
     height: 12px;
   }
   .notes-popover .notes-foot .notes-keys {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .notes-popover .notes-foot:has(.notes-foot-menu) {
-    padding-right: 6px;
+    padding-inline-end: 6px;
   }
   .notes-popover .notes-foot-note.filtering {
     color: var(--text);
@@ -864,7 +875,7 @@
   .notes-popover .notes-foot-link {
     flex: none;
     height: 24px;
-    margin-left: 2px;
+    margin-inline-start: 2px;
     padding: 0 6px;
     border: 0;
     border-radius: var(--r-xs);
@@ -879,7 +890,8 @@
   }
   .notes-popover .notes-empty-line {
     margin: 0;
-    padding: 8px 12px 8px 29px;
+    padding-block: 8px;
+    padding-inline: 29px 12px;
     font-size: 12px;
     color: var(--text-2);
   }

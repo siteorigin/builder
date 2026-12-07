@@ -767,6 +767,8 @@ function Area({
   return (
     <div
       className="color-pop-area"
+      // Saturation runs left to right and the pointer is read that way, whichever way the editor reads (#4564).
+      dir="ltr"
       style={{ '--hue': hueCss } as CSSProperties}
       onPointerDown={(e) => drag(e, (x, y) => onChange({ ...hsv, s: x, v: 1 - y }, 'press'), onEnd, 'input')}
     >
@@ -827,6 +829,7 @@ function Track({
   return (
     <div
       className={`color-pop-track ${kind}`}
+      dir="ltr"
       role="slider"
       tabIndex={0}
       aria-label={label}

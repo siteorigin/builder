@@ -54,7 +54,7 @@
     color: var(--text-3);
     min-width: 6ch;
     flex-shrink: 4;
-    margin-right: 6px;
+    margin-inline-end: 6px;
   }
   .seo-title {
     flex-shrink: 1;
@@ -74,7 +74,7 @@
     background: var(--panel-2);
     font-size: 11px;
     color: var(--text-2);
-    margin-right: 6px;
+    margin-inline-end: 6px;
   }
   /* A project open read-only says so where its settings are, with the reason, before anything is typed. */
   .seo-locked {
@@ -370,18 +370,18 @@
   }
 
   .seo-leave {
-    margin-left: auto;
+    margin-inline-start: auto;
     flex: none;
   }
   .seo-edit,
   .seo-visibility {
-    margin-left: auto;
+    margin-inline-start: auto;
     flex: none;
   }
   .seo-edit + .seo-visibility,
   .seo-visibility + .seo-leave,
   .seo-edit + .seo-leave {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   /* With the open button beside Close, a narrow view gives the document's name the room: what it is goes first, then
      its address (the list shows it) and Close's words, which stay its name. */
@@ -404,10 +404,10 @@
     }
   }
   .seo-back {
-    margin-left: -6px;
+    margin-inline-start: -6px;
     flex: none;
     gap: 4px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
   }
   .seo-back svg {
     width: 15px;
@@ -527,7 +527,7 @@
     top: 0;
     z-index: 1;
     background: var(--raised);
-    text-align: left;
+    text-align: start;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-2);
@@ -564,7 +564,7 @@
     padding: 11px 10px;
     vertical-align: top;
     border-bottom: 1px solid var(--border);
-    text-align: left;
+    text-align: start;
     font-weight: 400;
     min-width: 0;
     overflow-wrap: break-word;
@@ -588,7 +588,7 @@
     padding: 0;
     border: 0;
     background: transparent;
-    text-align: left;
+    text-align: start;
     color: var(--text);
     cursor: pointer;
     border-radius: var(--r-sm);
@@ -826,7 +826,7 @@
     padding: 6px 8px;
     border: 0;
     background: transparent;
-    text-align: left;
+    text-align: start;
     color: var(--text);
     border-radius: var(--r-sm);
   }
@@ -847,7 +847,7 @@
   /* A row's state in words with its glyph, at the end of its second line: the address gives way to it. */
   .seo-row-state {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     display: inline-flex;
     align-items: center;
     gap: 4px;

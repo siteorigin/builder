@@ -193,7 +193,7 @@
   }
   .import-site-main {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     margin-top: max(0px, calc((1lh - 18px) / 2));
   }
   .import-site-address {

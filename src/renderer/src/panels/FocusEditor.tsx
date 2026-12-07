@@ -397,7 +397,8 @@ export function FocusEditor({
   // Set at this size (or being placed): a solid point. Shown through from elsewhere, or the default: a hollow one.
   const markSet = setHere || !!live;
   const stage = showing && (
-    <div className="focus-stage">
+    // The picture and the marks on it are placed by its own left and top, whichever way the editor reads (#4564).
+    <div className="focus-stage" dir="ltr">
       <div
         ref={pad}
         className={`focus-pad${crop ? ' is-cropped' : ''}${draft ? ' is-dragging' : ''}`}

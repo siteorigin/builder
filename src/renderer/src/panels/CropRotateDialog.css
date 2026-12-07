@@ -151,8 +151,8 @@
   }
   .crop-dialog-thirds::before {
     inset: 0 33.333%;
-    border-left-width: 1px;
-    border-right-width: 1px;
+    border-inline-start-width: 1px;
+    border-inline-end-width: 1px;
   }
   .crop-dialog-thirds::after {
     inset: 33.333% 0;
@@ -183,31 +183,31 @@
     height: min(14px, 45%);
   }
   .crop-dialog-mark.m-nw {
-    left: -2px;
+    inset-inline-start: -2px;
     top: -2px;
-    border-left-width: 3px;
+    border-inline-start-width: 3px;
     border-top-width: 3px;
   }
   .crop-dialog-mark.m-ne {
-    right: -2px;
+    inset-inline-end: -2px;
     top: -2px;
-    border-right-width: 3px;
+    border-inline-end-width: 3px;
     border-top-width: 3px;
   }
   .crop-dialog-mark.m-sw {
-    left: -2px;
+    inset-inline-start: -2px;
     bottom: -2px;
-    border-left-width: 3px;
+    border-inline-start-width: 3px;
     border-bottom-width: 3px;
   }
   .crop-dialog-mark.m-se {
-    right: -2px;
+    inset-inline-end: -2px;
     bottom: -2px;
-    border-right-width: 3px;
+    border-inline-end-width: 3px;
     border-bottom-width: 3px;
   }
   .crop-dialog-mark:is(.m-n, .m-s) {
-    left: calc(50% - 9px);
+    inset-inline-start: calc(50% - 9px);
     width: 18px;
     height: 3px;
     background: #fff;
@@ -225,10 +225,10 @@
     background: #fff;
   }
   .crop-dialog-mark.m-e {
-    right: -2px;
+    inset-inline-end: -2px;
   }
   .crop-dialog-mark.m-w {
-    left: -2px;
+    inset-inline-start: -2px;
   }
 
   /* Each handle is a 24px target centred on its corner or edge. On a frame too small for that, the corners' targets
@@ -237,7 +237,8 @@
     position: absolute;
     width: 24px;
     height: 24px;
-    margin: -12px 0 0 -12px;
+    margin-block: -12px 0;
+    margin-inline: -12px 0;
     padding: 0;
     border: 0;
     border-radius: var(--r-xs);
@@ -249,53 +250,55 @@
     box-shadow: 0 0 0 2px #fff;
   }
   .crop-dialog-handle.h-nw {
-    left: 0;
+    inset-inline-start: 0;
     top: 0;
     cursor: nwse-resize;
   }
   .crop-dialog-handle.h-ne {
-    left: 100%;
+    inset-inline-start: 100%;
     top: 0;
     cursor: nesw-resize;
   }
   .crop-dialog-handle.h-sw {
-    left: 0;
+    inset-inline-start: 0;
     top: 100%;
     cursor: nesw-resize;
   }
   .crop-dialog-handle.h-se {
-    left: 100%;
+    inset-inline-start: 100%;
     top: 100%;
     cursor: nwse-resize;
   }
   .crop-dialog-handle.h-n {
-    left: 50%;
+    inset-inline-start: 50%;
     top: 0;
     cursor: ns-resize;
   }
   .crop-dialog-handle.h-s {
-    left: 50%;
+    inset-inline-start: 50%;
     top: 100%;
     cursor: ns-resize;
   }
   .crop-dialog-handle.h-w {
-    left: 0;
+    inset-inline-start: 0;
     top: 50%;
     cursor: ew-resize;
   }
   .crop-dialog-handle.h-e {
-    left: 100%;
+    inset-inline-start: 100%;
     top: 50%;
     cursor: ew-resize;
   }
   .crop-dialog-crop.tight .crop-dialog-handle.h-nw {
-    margin: -24px 0 0 -24px;
+    margin-block: -24px 0;
+    margin-inline: -24px 0;
   }
   .crop-dialog-crop.tight .crop-dialog-handle.h-ne {
     margin: -24px 0 0 0;
   }
   .crop-dialog-crop.tight .crop-dialog-handle.h-sw {
-    margin: 0 0 0 -24px;
+    margin-block: 0;
+    margin-inline: -24px 0;
   }
   .crop-dialog-crop.tight .crop-dialog-handle.h-se {
     margin: 0;
@@ -306,26 +309,26 @@
     height: 12px;
   }
   .crop-dialog-crop.tight .crop-dialog-mark.m-nw {
-    left: -12px;
+    inset-inline-start: -12px;
     top: -12px;
   }
   .crop-dialog-crop.tight .crop-dialog-mark.m-ne {
-    right: -12px;
+    inset-inline-end: -12px;
     top: -12px;
   }
   .crop-dialog-crop.tight .crop-dialog-mark.m-sw {
-    left: -12px;
+    inset-inline-start: -12px;
     bottom: -12px;
   }
   .crop-dialog-crop.tight .crop-dialog-mark.m-se {
-    right: -12px;
+    inset-inline-end: -12px;
     bottom: -12px;
   }
 
   /* The size the crop makes, at the frame while it is dragged. */
   .crop-dialog-chip {
     position: absolute;
-    left: 50%;
+    left: 50%; /* physical: placed in screen coordinates */
     bottom: 16px;
     transform: translateX(-50%);
     padding: 2px 7px;
@@ -391,7 +394,7 @@
     color: var(--text);
     font-size: 12px;
     font-weight: 500;
-    text-align: right;
+    text-align: end;
     font-variant-numeric: tabular-nums;
     outline: none;
     user-select: text;
@@ -417,7 +420,8 @@
     font-size: 12px;
   }
   .crop-dialog-status {
-    margin: 0 0 0 auto;
+    margin-block: 0;
+    margin-inline: auto 0;
     font-size: 12px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;

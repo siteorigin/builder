@@ -350,7 +350,13 @@ function ExportPath({ path, id, compact }: { path: string; id?: string; compact?
   if (compact)
     return (
       <Tooltip label={path}>
-        <span className="export-path is-compact" id={id} style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}>
+        <span
+          className="export-path is-compact"
+          id={id}
+          // A path reads left to right, its file name last, whichever way the editor reads (#4564).
+          dir="ltr"
+          style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}
+        >
           {cut > 0 && (
             <span className="export-path-dir">
               <bdi dir="ltr">{path.slice(0, cut)}</bdi>
@@ -361,7 +367,7 @@ function ExportPath({ path, id, compact }: { path: string; id?: string; compact?
       </Tooltip>
     );
   return (
-    <span className="export-path" id={id}>
+    <span className="export-path" id={id} dir="ltr">
       {path
         .slice(0, cut)
         .split(/(?<=[/\\])/)

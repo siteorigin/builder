@@ -127,7 +127,7 @@
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
     font: inherit;
     outline-offset: -2px;
@@ -251,7 +251,7 @@
     }
     .ep-editor .code-status-hint {
       order: -1;
-      padding-left: 6px;
+      padding-inline-start: 6px;
     }
     .ep-editor .code-status:has(> .code-status-hint) > .code-status-item:first-child {
       display: none;
@@ -364,11 +364,11 @@
   }
   /* The request this answers, which what is typed above may have moved on from. */
   .ep-tester .ep-asked {
-    margin-left: auto;
+    margin-inline-start: auto;
     min-width: 0;
     max-width: 100%;
     color: var(--text-2);
-    text-align: right;
+    text-align: end;
     overflow-wrap: anywhere;
   }
   .ep-answer {
@@ -470,12 +470,12 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin-left: auto;
+    margin-inline-start: auto;
     flex: none;
   }
   /* The text action stands apart from the quiet icon actions, so a press meant for one never lands on the other. */
   .ep-var-actions .btn {
-    margin-right: 6px;
+    margin-inline-end: 6px;
   }
   /* Clear's place on a row with nothing to clear, so the actions of every row line up. */
   .ep-var-slot {

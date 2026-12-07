@@ -608,6 +608,8 @@ export function CropRotateDialog({
           {src && shown !== 'failed' && (
             <div
               className={`crop-dialog-stage${ready ? '' : ' is-loading'}`}
+              // The picture and its crop handles are placed by its own left and top, whichever way the editor reads (#4564).
+              dir="ltr"
               style={{ width: stage.width, height: stage.height }}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerEnd}

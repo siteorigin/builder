@@ -91,7 +91,7 @@
     white-space: nowrap;
     font-size: inherit;
     line-height: 24px;
-    text-align: left;
+    text-align: start;
   }
   .cq-found-more {
     color: var(--text-3);
@@ -149,7 +149,7 @@
     background: var(--panel);
     font-size: 12px;
     line-height: 16px;
-    text-align: left;
+    text-align: start;
     color: var(--text);
     visibility: hidden;
   }
@@ -229,8 +229,8 @@
     content: '';
     position: absolute;
     top: -1px;
-    left: 8px;
-    right: 8px;
+    inset-inline-start: 8px;
+    inset-inline-end: 8px;
     height: 1px;
     background: var(--border);
   }
@@ -244,8 +244,8 @@
     box-shadow: inset 0 0 0 1px var(--border);
   }
   .list-editor-item.cq-filter > .list-editor-head {
-    padding-left: 3px;
-    padding-right: 2px;
+    padding-inline-start: 3px;
+    padding-inline-end: 2px;
   }
   /* The field and the value carry the sentence; the test between them is quieter (below). Open, it is the heading. */
   .cq-sentence {
@@ -359,13 +359,13 @@
   /* What the collection lets visitors use hangs from the switch that turns it on, on the Inspector's guide line. */
   .cq-browse-choices {
     min-width: 0;
-    padding-left: 10px;
-    border-left: 2px solid var(--border);
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--border);
     font-size: 12px;
   }
   /* As in Index settings: the heading is one of the group's rows, under the same gap, and its note is quiet. */
   .cq-browse-choices > .pages-collection-browse > legend {
-    float: left;
+    float: inline-start;
     width: 100%;
     margin: 0;
   }

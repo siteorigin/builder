@@ -21,7 +21,7 @@
   /* "Sent as" sits under its label's text, close enough to read as part of that row. */
   .choices-row > .field-hint {
     margin: 0 0 2px;
-    padding-left: 10px;
+    padding-inline-start: 10px;
     line-height: 1.35;
   }
   .choices-row-controls,
@@ -105,11 +105,12 @@
     gap: 8px;
     width: 100%;
     min-height: 32px;
-    padding: 7px 8px 7px 9px;
+    padding-block: 7px;
+    padding-inline: 9px 8px;
     border: 0;
     background: none;
     color: var(--text);
-    text-align: left;
+    text-align: start;
   }
   .computed-rows.single .computed-row {
     grid-template-columns: minmax(0, 1fr) 14px;
@@ -125,7 +126,7 @@
     line-height: 17px;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
-    text-align: right;
+    text-align: end;
   }
   .computed-row-text {
     display: flex;
@@ -188,7 +189,7 @@
   }
   /* A menu link shown under the link above it, in that link’s submenu. */
   .list-editor-item.nested {
-    margin-left: 18px;
+    margin-inline-start: 18px;
   }
   .list-editor-under {
     flex: none;
@@ -201,8 +202,8 @@
   /* Where a dragged row will land: the accent line with its dot, as Layers draws one, in the 4px between rows. */
   .list-editor-drop {
     position: absolute;
-    left: -3px;
-    right: 0;
+    inset-inline-start: -3px;
+    inset-inline-end: 0;
     height: 8px;
     margin-top: -3px;
     pointer-events: none;
@@ -215,12 +216,13 @@
     align-items: center;
     gap: 6px;
     min-height: 32px;
-    padding: 0 4px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 4px;
   }
   .list-editor-head button.title {
     flex: 1;
     min-width: 0;
-    text-align: left;
+    text-align: start;
     border: 0;
     background: none;
     font-size: 12px;
@@ -249,7 +251,7 @@
   /* Every part of a row sits on its first line, so a title that wraps grows the row downward only. */
   .list-editor-item > .list-editor-head {
     align-items: flex-start;
-    padding-left: 3px;
+    padding-inline-start: 3px;
   }
   .list-editor-item > .list-editor-head > .icon-btn {
     margin-top: 4px;
@@ -331,7 +333,7 @@
   }
   /* Remove stands apart from the move pair, so a quick second click on a move never lands on it. */
   .icon-btn.list-editor-remove {
-    margin-left: 4px;
+    margin-inline-start: 4px;
   }
   .icon-btn.list-editor-remove:hover:not(:disabled):not([aria-disabled='true']) {
     background: var(--red-soft);
@@ -374,13 +376,19 @@
     field-sizing: content;
     overflow-wrap: anywhere;
   }
-  /* Focused, the quiet count takes its room at the right (primitives.css), which the padding above would undo. */
-  .field-counted:not(.box) > .input.input-wrap:focus:has(+ .field-count.quiet) {
-    padding-right: calc(var(--count-ch) * 1ch + 18px);
+  /* The count's room on its side (primitives.css), which the padding above would undo: focused while the count is quiet,
+     and whenever it shows near the limit. */
+  .field-counted:not(.box):dir(ltr)
+    > .input.input-wrap:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .field-counted:not(.box):dir(rtl)
+    > .input.input-wrap:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   /* After a field's name when its component requires a value there (RequiredMark): quiet, at the type floor. */
   .field-required {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     color: var(--text-3);
     font-size: 12px;
     font-weight: 400;

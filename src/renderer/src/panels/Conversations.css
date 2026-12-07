@@ -13,7 +13,7 @@
   }
   .conversation-search > svg {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     width: 14px;
     height: 14px;
     color: var(--text-3);
@@ -22,7 +22,7 @@
   .conversation-search .input {
     flex: 1;
     min-width: 0;
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   .conversation-search ~ .scope-note {
     margin-bottom: 12px;
@@ -44,7 +44,8 @@
     flex-shrink: 0;
     align-items: flex-start;
     min-height: 56px;
-    padding: 8px 8px 8px 12px;
+    padding-block: 8px;
+    padding-inline: 12px 8px;
   }
   /* The open conversation: a fill and a Current badge, as History marks where it stands. */
   .conversation-list li[aria-current='true'] {
@@ -137,7 +138,8 @@
     flex: 1;
     min-width: 0;
     height: 22px;
-    margin: -2px 0 -2px -5px;
+    margin-block: -2px;
+    margin-inline: -5px 0;
     padding: 0 4px;
     font-weight: 500;
   }

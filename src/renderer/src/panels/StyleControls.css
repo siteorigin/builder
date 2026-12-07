@@ -115,7 +115,7 @@
   .style-scope-row .seg-label > .style-scope-dot {
     position: absolute;
     top: -1px;
-    right: -5px;
+    inset-inline-end: -5px;
     width: 5px;
     height: 5px;
   }
@@ -319,7 +319,7 @@
     color: var(--text);
     font-size: 13px;
     font-weight: 600;
-    text-align: left;
+    text-align: start;
   }
   .style-group-toggle:hover {
     background: var(--hover);
@@ -355,14 +355,15 @@
   /* A side of a pair (Padding top under Vertical padding, Border left under Border) sits indented under it with its
      short name, so the group reads as the box it shapes rather than ten peers. */
   .style-row.is-side > .style-label {
-    padding-left: 12px;
+    padding-inline-start: 12px;
   }
   .style-row.is-side > .style-label::before {
     content: '';
     flex: none;
     width: 6px;
     height: 1px;
-    margin: 0 6px 0 -12px;
+    margin-block: 0;
+    margin-inline: -12px 6px;
     background: var(--border-strong);
   }
   .style-row > .style-label {
@@ -387,7 +388,8 @@
   }
   /* The reset sits at the end of the label rail, so every reset lines up whatever the label's length. */
   .style-row .reset-dot {
-    margin: -4px -4px -4px auto;
+    margin-block: -4px;
+    margin-inline: auto -4px;
     border-radius: var(--r-sm);
   }
   .style-control {
@@ -437,14 +439,14 @@
     flex: 1;
   }
   .style-field.has-lead > .select {
-    padding-left: 27px;
+    padding-inline-start: 27px;
   }
   .style-field > .input {
     flex: 1;
   }
   .style-unit {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     top: 50%;
     translate: 0 -50%;
     font-size: 12px;
@@ -466,11 +468,11 @@
     position: relative;
   }
   .style-field.has-takes > .input {
-    padding-right: calc(var(--takes, 3ch) + 16px);
+    padding-inline-end: calc(var(--takes, 3ch) + 16px);
   }
   .style-takes {
     position: absolute;
-    right: 9px;
+    inset-inline-end: 9px;
     top: 50%;
     translate: 0 -50%;
     font-size: 12px;
@@ -499,7 +501,7 @@
   }
   .style-lead {
     position: absolute;
-    left: 8px;
+    inset-inline-start: 8px;
     top: 50%;
     translate: 0 -50%;
     width: 14px;
@@ -573,8 +575,9 @@
   }
   .style-strength .input {
     width: 64px;
-    padding: 0 18px 0 6px;
-    text-align: right;
+    padding-block: 0;
+    padding-inline: 6px 18px;
+    text-align: end;
     font-variant-numeric: tabular-nums;
   }
   /* Background image, once it has a picture, takes the whole row under its label: the picture card, then its options
@@ -723,7 +726,7 @@
   .style-media-label {
     display: flex;
     align-items: center;
-    padding-left: 12px;
+    padding-inline-start: 12px;
   }
   .style-media-options > label::before,
   .style-media-label::before {
@@ -731,7 +734,8 @@
     flex: none;
     width: 6px;
     height: 1px;
-    margin: 0 6px 0 -12px;
+    margin-block: 0;
+    margin-inline: -12px 6px;
     background: var(--border-strong);
   }
   .style-row:has(> .style-control > .style-media > .style-media-options) {
@@ -984,7 +988,8 @@
     z-index: 3;
     width: 16px;
     height: 16px;
-    margin: -8px 0 0 -8px;
+    margin-block: -8px 0;
+    margin-inline: -8px 0;
     border-radius: 50%;
     border: 2px solid var(--sky-1);
     background: transparent;
@@ -1057,13 +1062,14 @@
   }
   .focus-field .input {
     width: 54px;
-    padding: 0 18px 0 6px;
-    text-align: right;
+    padding-block: 0;
+    padding-inline: 6px 18px;
+    text-align: end;
     font-variant-numeric: tabular-nums;
   }
   .focus-unit {
     position: absolute;
-    right: 7px;
+    inset-inline-end: 7px;
     top: 50%;
     translate: 0 -50%;
     font-size: 12px;

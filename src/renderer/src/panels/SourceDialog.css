@@ -93,7 +93,7 @@
     min-height: 26px;
   }
   .sd-pairs-head .btn {
-    margin-right: -9px;
+    margin-inline-end: -9px;
   }
   /* Two columns on the form's own row grid, so a name lines up with the field above it; Remove ends the value's. */
   .sd-pair {
@@ -407,7 +407,7 @@
   }
   .sd-script-ref-list {
     margin: 0;
-    padding-left: 18px;
+    padding-inline-start: 18px;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -416,7 +416,7 @@
   }
   .sd-script-ref-list ul {
     margin: 2px 0 0;
-    padding-left: 16px;
+    padding-inline-start: 16px;
   }
 
   /* The footer's status line. */
@@ -707,7 +707,8 @@
   }
   .sd-fold > summary {
     min-height: 36px;
-    padding: 0 12px 0 10px;
+    padding-block: 0 0;
+    padding-inline: 10px 12px;
     border-radius: 0;
     font-size: 12px;
     font-weight: 600;
@@ -724,8 +725,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-left: auto;
-    padding-left: 12px;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
     font-weight: 500;
     color: var(--text-2);
     white-space: nowrap;
@@ -877,7 +878,7 @@
   .sd-entry th,
   .sd-entry td {
     padding: 5px 8px;
-    text-align: left;
+    text-align: start;
     vertical-align: baseline;
     border-bottom: 1px solid var(--border);
   }
@@ -900,11 +901,11 @@
   }
   .sd-entry th:first-child,
   .sd-entry td:first-child {
-    padding-left: 0;
+    padding-inline-start: 0;
   }
   .sd-entry th:last-child,
   .sd-entry td:last-child {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .sd-entry tbody th {
     font-weight: 400;

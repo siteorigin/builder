@@ -3,7 +3,7 @@
   .cmdk {
     position: fixed;
     top: 14vh;
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     translate: -50% 0;
     width: min(600px, calc(100vw - 40px));
     border-radius: var(--r-lg);
@@ -23,7 +23,7 @@
   }
   .cmdk-search > svg {
     position: absolute;
-    left: 20px;
+    inset-inline-start: 20px;
     top: 22px;
     width: 16px;
     height: 16px;
@@ -33,7 +33,8 @@
   .cmdk input {
     width: 100%;
     height: 40px;
-    padding: 0 38px 0 35px;
+    padding-block: 0;
+    padding-inline: 35px 38px;
     border: 1px solid var(--border-control);
     border-radius: var(--r-sm);
     background: var(--raised);
@@ -45,7 +46,7 @@
   }
   .cmdk-clear {
     position: absolute;
-    right: 16px;
+    inset-inline-end: 16px;
     top: 18px;
     color: var(--text-3);
   }
@@ -115,7 +116,8 @@
     position: relative;
     display: block;
     height: 30px;
-    padding: 9px 8px 5px 36px;
+    padding-block: 9px 5px;
+    padding-inline: 36px 8px;
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;
@@ -152,12 +154,14 @@
     margin-top: 6px;
   }
   .cmdk-more {
-    padding: 8px 8px 4px 36px;
+    padding-block: 8px 4px;
+    padding-inline: 36px 8px;
     font-size: 12px;
     color: var(--text-3);
   }
   .cmdk-hint {
-    padding: 8px 20px 0 46px;
+    padding-block: 8px 0;
+    padding-inline: 46px 20px;
     border-top: 1px solid var(--border);
     background: var(--panel-2);
     font-size: 12px;
@@ -303,7 +307,7 @@
   .cmdk .menu-item .cmdk-place.cmdk-address {
     display: block;
     max-width: none;
-    text-align: left;
+    text-align: start;
   }
   .cmdk .menu-item .cmdk-current {
     flex: none;
@@ -366,7 +370,7 @@
   }
   .cmdk-foot > .cmdk-foot-keys {
     flex: none;
-    margin-left: auto;
+    margin-inline-start: auto;
     gap: 14px;
   }
   .cmdk-foot-keys > span {
@@ -375,7 +379,7 @@
     gap: 4px;
   }
   .cmdk-foot-keys > span .kbd + .kbd {
-    margin-left: -1px;
+    margin-inline-start: -1px;
   }
   .cmdk-foot .kbd {
     display: inline-grid;
@@ -392,7 +396,8 @@
   .cmdk-list {
     max-height: min(494px, max(96px, calc(86vh - 140px - var(--toast-band, 0px))));
     overflow: hidden auto;
-    padding: 0 1px 8px 10px;
+    padding-block: 0 8px;
+    padding-inline: 10px 1px;
     scroll-padding: 38px 0 6px;
     scrollbar-gutter: stable;
   }

@@ -956,10 +956,13 @@ function PathForm({
               >
                 <FilePlus aria-hidden="true" />
                 {/* The folder gives way first; the file's name, which says what it is, stays whole. */}
-                <span className="cw-path-dir">{s.slice(0, s.lastIndexOf('/'))}</span>
-                <span className="cw-path-name">
-                  <span className="cw-path-slash">/</span>
-                  {nameOf(s)}
+                {/* A path reads left to right whichever way the editor does; its icon is the editor's (#4564). */}
+                <span className="cw-path" dir="ltr">
+                  <span className="cw-path-dir">{s.slice(0, s.lastIndexOf('/'))}</span>
+                  <span className="cw-path-name">
+                    <span className="cw-path-slash">/</span>
+                    {nameOf(s)}
+                  </span>
                 </span>
               </button>
             </Tooltip>

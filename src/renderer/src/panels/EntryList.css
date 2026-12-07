@@ -87,7 +87,7 @@
     height: auto;
     min-height: 32px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
   }
 
   /* New <entry>'s form, under the toolbar whose New opened it (#4078): its heading, then the title with Create draft and
@@ -125,7 +125,7 @@
     width: 100%;
     max-width: 30rem;
     margin-top: 4px;
-    text-align: left;
+    text-align: start;
     background: var(--panel-2);
     box-shadow: inset 0 0 0 1px var(--border);
   }
@@ -169,17 +169,17 @@
   /* As the sidebar's status filter: the chosen status holds 3:1 against its tray by an edge, not only by weight, and
      every count is readable text. */
   .entry-list-tools > .entry-list-new {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .entry-list-tools .entry-list-new + .entry-list-new {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   /* A source's list: where its entries are edited, with its Sync now, at the toolbar's end. */
   .entry-list-tools > .entry-list-where {
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .entry-list-where + .entry-list-new {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   /* The tray at the find's and New's 32px, inside it: 26px options, its 2px padding and 1px edge. */
   .entry-list-tools .segmented {
@@ -361,7 +361,7 @@
     background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
   }
   .entry-list-when {
-    text-align: right;
+    text-align: end;
   }
   .entry-list-date {
     font-size: 12px;

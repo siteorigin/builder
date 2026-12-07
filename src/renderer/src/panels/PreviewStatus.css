@@ -134,7 +134,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding: 10px 14px 10px 16px;
+    padding-block: 10px;
+    padding-inline: 16px 14px;
     border-top: 1px solid var(--border);
     background: var(--panel-2);
   }
@@ -142,8 +143,8 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    margin-left: -8px;
-    margin-right: auto;
+    margin-inline-start: -8px;
+    margin-inline-end: auto;
   }
   .status-card-help .btn {
     color: var(--text-2);
@@ -160,7 +161,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   /* The mark inside its progress ring, while the preview is on its way. */

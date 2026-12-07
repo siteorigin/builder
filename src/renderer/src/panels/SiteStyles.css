@@ -379,7 +379,8 @@
     grid-template-columns: 16px 96px minmax(0, 1fr);
     align-items: center;
     gap: 8px;
-    padding: 6px 6px 6px 8px;
+    padding-block: 6px;
+    padding-inline: 8px 6px;
     border-radius: var(--r-sm);
     background: var(--panel-2);
     box-shadow: 0 0 0 1px var(--border);
@@ -634,7 +635,7 @@
   }
   /* Why a theme couldn't be loaded or used: the house fold (ui.tsx Disclosure), its body under the label's words. */
   .ss-packs-fold > :not(summary) {
-    margin-left: 20px;
+    margin-inline-start: 20px;
   }
   .ss-packs-why {
     display: flex;
@@ -694,7 +695,7 @@
     color: var(--text);
     font-size: 12px;
     font-weight: 500;
-    text-align: left;
+    text-align: start;
     text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
   }
   .ss-review .ss-review-name:hover {
@@ -727,7 +728,7 @@
     display: inline-block;
     width: 10px;
     height: 10px;
-    margin-right: 4px;
+    margin-inline-end: 4px;
     vertical-align: -1px;
   }
   .ss-review .reset-dot {
@@ -738,10 +739,10 @@
   }
   /* Section scopes line up with the values' right edge, as in the inspector. */
   .ss .section > .row {
-    padding-right: 0;
+    padding-inline-end: 0;
   }
   .ss .section-head {
-    padding-right: 14px;
+    padding-inline-end: 14px;
   }
   .ss .section-body {
     gap: 12px;
@@ -821,12 +822,12 @@
     row-gap: 4px;
     min-height: 44px;
     padding: 5px 0;
-    margin-left: -6px;
+    margin-inline-start: -6px;
   }
   .ss-color.compact {
     grid-template-columns: 44px minmax(0, 1fr) 76px;
     column-gap: 10px;
-    margin-left: 0;
+    margin-inline-start: 0;
   }
   .ss-color.compact .color-pick {
     width: 44px;
@@ -1112,7 +1113,7 @@
     max-width: 100%;
     padding-block: 4px;
     white-space: normal;
-    text-align: left;
+    text-align: start;
     line-height: 1.3;
   }
   .ss-offer-value {
@@ -1158,7 +1159,7 @@
     min-width: 0;
   }
   .ss-hover-match {
-    margin-left: 22px;
+    margin-inline-start: 22px;
   }
   .ss-hover-note {
     display: flex;
@@ -1246,13 +1247,14 @@
     align-items: flex-start;
     gap: 2px;
     min-width: 0;
-    padding: 7px 30px 7px 9px;
+    padding-block: 7px;
+    padding-inline: 9px 30px;
     border: 0;
     border-radius: var(--r-sm);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--border-control);
     color: var(--text);
-    text-align: left;
+    text-align: start;
   }
   .ss-pairing:hover {
     background: var(--hover);
@@ -1263,7 +1265,7 @@
   .ss-pairing-mark {
     position: absolute;
     top: 50%;
-    right: 9px;
+    inset-inline-end: 9px;
     display: grid;
     place-items: center;
     width: 16px;
@@ -1454,7 +1456,7 @@
   }
   /* The palette a colour group's rows edit, beside its name, on a site with two palettes. */
   .ss-group-scheme {
-    margin-left: 8px;
+    margin-inline-start: 8px;
     padding: 1px 6px;
     border-radius: var(--r-xs);
     background: var(--track);
@@ -1637,7 +1639,7 @@
   .ss-type-specimen th,
   .ss-type-specimen td {
     padding: 3px 7px;
-    text-align: left;
+    text-align: start;
     vertical-align: middle;
   }
   .ss-type-specimen thead th {
@@ -1671,7 +1673,7 @@
   }
   .ss-type-specimen td + td,
   .ss-type-specimen thead th:nth-child(n + 3) {
-    border-left: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
   }
   /* The width under its device's name, so the header never runs past a narrow dock's edge. */
   .ss-type-width {
@@ -1695,7 +1697,7 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    text-align: right;
+    text-align: end;
   }
   /* Text styles: each one previewed in its own font, weight and (capped) size; the numbers open below. */
   .ss-text-list {
@@ -1720,7 +1722,8 @@
     column-gap: 4px;
     row-gap: 2px;
     min-height: 48px;
-    padding: 6px 10px 6px 30px;
+    padding-block: 6px;
+    padding-inline: 30px 10px;
   }
   /* The toggle's area is the whole head; its reset sits above it and keeps its own hover. */
   .ss-text-head:has(> .ss-text-toggle:hover) {
@@ -1734,7 +1737,7 @@
     padding: 0;
     border: 0;
     background: none;
-    text-align: left;
+    text-align: start;
     color: var(--text);
   }
   .ss-text-toggle::after {
@@ -1751,7 +1754,7 @@
   }
   .ss-text-toggle > .disclosure-mark {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     top: 50%;
     margin-top: -7px;
   }
@@ -1808,7 +1811,7 @@
     align-items: flex-start;
   }
   .ss-token.wide > :not(.ss-token-label) {
-    margin-left: 48px;
+    margin-inline-start: 48px;
     min-width: 0;
   }
   .ss-token:not(.wide) .ss-size {
@@ -1822,7 +1825,7 @@
     grid-column: 1 / -1;
     width: auto;
     min-width: 0;
-    margin-left: 48px;
+    margin-inline-start: 48px;
   }
   .ss-token.wide .ss-size > .input {
     width: 100%;
@@ -1875,7 +1878,8 @@
   }
   .ss-motion-source .reset-dot {
     vertical-align: middle;
-    margin: -4px 0 -3px 2px;
+    margin-block: -4px -3px;
+    margin-inline: 2px 0;
   }
   .ss-motion-source > span {
     color: var(--text);
@@ -1978,7 +1982,7 @@
   .ss-corner i {
     position: absolute;
     top: 8px;
-    left: 10px;
+    inset-inline-start: 10px;
     width: 60px;
     height: 60px;
     border: 2px solid var(--text-2);
@@ -2008,7 +2012,7 @@
   .ss-well i {
     position: absolute;
     top: 42%;
-    left: 50%;
+    left: 50%; /* physical: moved by a transform */
     display: block;
     width: 64px;
     height: 40px;
@@ -2051,7 +2055,7 @@
     column-gap: 5px;
   }
   .ss-num .input {
-    text-align: right;
+    text-align: end;
     font-variant-numeric: tabular-nums;
   }
   .ss-num-label {
@@ -2271,7 +2275,7 @@
   }
   .ss .section-head .scope {
     min-width: 0;
-    padding-left: 8px;
+    padding-inline-start: 8px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -2329,7 +2333,7 @@
     display: flex;
     align-items: flex-start;
     gap: 2px;
-    padding-right: 8px;
+    padding-inline-end: 8px;
   }
   .ss-custom-head:has(.ss-custom-toggle:hover) {
     background: var(--hover);
@@ -2351,10 +2355,11 @@
     align-items: center;
     gap: 8px;
     min-height: 48px;
-    padding: 6px 4px 6px 8px;
+    padding-block: 6px;
+    padding-inline: 8px 4px;
     border: 0;
     background: none;
-    text-align: left;
+    text-align: start;
     color: var(--text);
     outline-offset: -2px;
   }
@@ -2449,7 +2454,8 @@
   .ss-custom-mark.radius i {
     width: 40px;
     height: 40px;
-    margin: 7px 0 0 7px;
+    margin-block: 7px 0;
+    margin-inline: 7px 0;
     border: 2px solid var(--text-2);
   }
   .ss-custom-mark.shadow i {
@@ -2468,7 +2474,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 10px 12px 12px 30px;
+    padding-block: 10px 12px;
+    padding-inline: 30px 12px;
     border-top: 1px solid var(--border);
     background: var(--panel-2);
   }
@@ -2642,7 +2649,7 @@
     font-variant-numeric: tabular-nums;
   }
   .so-redirects-n {
-    margin-left: 2px;
+    margin-inline-start: 2px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
@@ -2838,7 +2845,7 @@
   }
   .so-redirect-meta .badge {
     height: 18px;
-    margin-left: 2px;
+    margin-inline-start: 2px;
     padding: 0 6px;
   }
   /* A problem leads with its glyph in its tone; its words are the row's quieter text, so the old address stays first. */
@@ -2886,7 +2893,8 @@
     order: 1;
     display: flex;
     gap: 4px;
-    margin: -3px 0 -3px auto;
+    margin-block: -3px;
+    margin-inline: auto 0;
   }
 
   .so-redirect-form {
@@ -2934,7 +2942,8 @@
     gap: 6px;
   }
   .so-redirect-form-remove {
-    margin: 0 auto 0 -9px;
+    margin-block: 0;
+    margin-inline: -9px auto;
   }
   /* A typed destination the website would leave out, said before saving: glyph in its tone, words in the hint's. */
   .so-redirect-left-out {
@@ -3067,7 +3076,7 @@
   }
   .site-integration-search > svg {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     width: 14px;
     height: 14px;
     color: var(--text-3);
@@ -3076,7 +3085,7 @@
   .site-integration-search .input {
     flex: 1;
     min-width: 0;
-    padding-left: 30px;
+    padding-inline-start: 30px;
   }
   .site-integration-group {
     display: flex;
@@ -3132,13 +3141,15 @@
     display: flex;
     flex-direction: column;
     gap: 11px;
-    margin: 10px 0 2px 1px;
-    padding-left: 12px;
-    border-left: 2px solid var(--border);
+    margin-block: 10px 2px;
+    margin-inline: 1px 0;
+    padding-inline-start: 12px;
+    border-inline-start: 2px solid var(--border);
   }
   .agents-copy {
     height: 22px;
-    margin: -3px -6px -3px 0;
+    margin-block: -3px;
+    margin-inline: 0 -6px;
     padding: 0 6px;
     gap: 4px;
     font-weight: 500;
@@ -3236,7 +3247,7 @@
     margin-top: 3px;
   }
   .vt-fills code {
-    margin-left: 4px;
+    margin-inline-start: 4px;
     font-family: var(--mono);
     font-size: 11px;
     color: var(--text-2);
@@ -3248,8 +3259,16 @@
     line-height: 18px;
     resize: none;
   }
-  .vt-field .field-counted > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
-    padding-right: calc(var(--count-ch) * 1ch + 18px);
+  /* On the count's side, which the editor's direction sets, whichever way the text inside runs (primitives.css). */
+  .vt-field
+    .field-counted:dir(ltr)
+    > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-right: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
+  }
+  .vt-field
+    .field-counted:dir(rtl)
+    > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
+    padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
   .vt-fallback-text {
     color: var(--text-2);

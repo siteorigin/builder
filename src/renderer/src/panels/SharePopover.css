@@ -4,7 +4,8 @@
   .toolbar .share-btn {
     position: relative;
     height: 28px;
-    padding: 0 10px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 10px;
     gap: 5px;
   }
   .toolbar .share-btn.idle {
@@ -108,8 +109,8 @@
     align-items: center;
     gap: 2px;
     height: 18px;
-    margin-left: 1px;
-    margin-right: -6px;
+    margin-inline-start: 1px;
+    margin-inline-end: -6px;
     padding: 0 6px;
     border-radius: var(--r-sm);
     background: var(--accent-fill);
@@ -367,7 +368,7 @@
     font-variant-numeric: tabular-nums;
   }
   .live-room .share-time > :first-child {
-    margin-right: auto;
+    margin-inline-end: auto;
   }
   /* Open until the project closes takes two lines: Locked sits level with the first. */
   .live-room .share-time:has(.share-time-open) {
@@ -384,7 +385,8 @@
   .live-room .share-extend {
     flex: none;
     gap: 3px;
-    padding: 0 6px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 6px;
   }
   .live-room .share-extend svg {
     width: 13px;
@@ -429,8 +431,10 @@
      where a scrollbar's room is kept whether or not the list scrolls: the inset gives up what the bar takes (--bar,
      measured), so the rows' right edge stays on the link's and the switches' as the list starts and stops scrolling. */
   .live-room .share-scroll {
-    margin: -4px -12px -4px -4px;
-    padding: 4px max(0px, calc(12px - var(--bar, 0px))) 4px 4px;
+    margin-block: -4px;
+    margin-inline: -4px -12px;
+    padding-block: 4px;
+    padding-inline: 4px max(0px, calc(12px - var(--bar, 0px)));
     scrollbar-gutter: stable;
   }
 
@@ -477,7 +481,7 @@
      a guest just let in below, beside End session. */
   .live-share .share-head-slot {
     display: flex;
-    margin-left: auto;
+    margin-inline-start: auto;
   }
   .live-share .share-jump {
     gap: 4px;
@@ -490,7 +494,8 @@
     min-width: 0;
     max-width: 62%;
     gap: 4px;
-    margin: 0 auto 0 -8px;
+    margin-block: 0;
+    margin-inline: -8px auto;
   }
   .live-room .share-show-new svg {
     flex: none;
@@ -613,7 +618,7 @@
     letter-spacing: 0.02em;
   }
   .share-popover .live-roster .live-where {
-    margin-left: 30px;
+    margin-inline-start: 30px;
   }
   /* Each fact on it is kept whole, told apart by space alone: the line breaks between facts, never inside one. */
   .share-popover .live-where {
@@ -708,7 +713,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin: 6px 0 4px 30px;
+    margin-block: 6px 4px;
+    margin-inline: 30px 0;
     padding-top: 8px;
     border-top: 1px solid var(--border);
   }
@@ -767,7 +773,7 @@
   .share-popover .live-remove {
     align-self: flex-start;
     gap: 5px;
-    margin-left: -8px;
+    margin-inline-start: -8px;
   }
   .share-popover .live-remove svg {
     width: 14px;
@@ -782,7 +788,7 @@
   .share-popover .share-confirm p {
     display: block;
     margin: 0;
-    padding-left: 20px;
+    padding-inline-start: 20px;
     font-size: 12px;
     line-height: 1.45;
     text-wrap: pretty;
@@ -790,7 +796,7 @@
   }
   .share-popover .share-confirm p > svg {
     position: absolute;
-    left: 0;
+    inset-inline-start: 0;
     top: 1px;
     width: 14px;
     height: 14px;

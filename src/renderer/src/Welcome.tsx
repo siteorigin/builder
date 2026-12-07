@@ -48,6 +48,7 @@ import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
+import { ltrText, useI18n } from './lib/i18n';
 import { AppMark } from './components/AppMark';
 import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
@@ -189,12 +190,17 @@ function FolderLine({ path, others, budget }: { path: string; others: string[]; 
   }, [path, key, budget]);
   return (
     <span ref={ref} className="path-line">
-      <bdi aria-hidden="true">{text}</bdi>
+      {/* A path reads left to right, folder by folder, whichever way the editor reads (#4564). */}
+      <bdi dir="ltr" aria-hidden="true">
+        {text}
+      </bdi>
     </span>
   );
 }
 
 export function Welcome({ covered = false }: { covered?: boolean }) {
+  const { t, rich } = useI18n('welcome');
+  const said = useI18n('app').t;
   // null until the first load, so returning users never see a flash of the first-run screen. The list asked for at
   // launch shows in the first render when it has come by then (taken once Welcome is on screen).
   const [recents, setRecents] = useState<RecentProject[] | null>(() => peekEarlyRecents()?.settled ?? null);
@@ -290,9 +296,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const openingNote = covered
     ? ''
     : openingRecent
-      ? `${openingRecent.missing ? 'Finding' : 'Opening'} ${openingRecent.name}…`
+      ? said(openingRecent.missing ? 'opening.finding' : 'opening.named', { name: openingRecent.name })
       : opening && opening !== WORDPRESS_CHOOSER && opening !== WEBSITE_CHOOSER
-        ? 'Opening a project…'
+        ? said('opening.unnamed')
         : '';
   const refresh = (early: EarlyRecents | null = null) => {
     const read = ++reads.current;
@@ -476,14 +482,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const first = filtering ? shown?.[0] : undefined;
   const firstTwin = !!first && (recents ?? []).some((x) => x !== first && x.name === first.name);
   const enterNote = first
-    ? ` Enter ${first.missing ? 'finds the folder of' : 'opens'} ${first.name}${firstTwin ? ` (${labels.get(first.dir) ?? first.dir})` : ''}.`
+    ? ` ${t(first.missing ? 'recents.statusEnterFinds' : 'recents.statusEnterOpens', {
+        name: `${first.name}${firstTwin ? ` (${labels.get(first.dir) ?? first.dir})` : ''}`
+      })}`
     : '';
   const filterNote = filtering
     ? shown?.length === 0
-      ? 'No projects match'
-      : (shown?.length === 1 ? '1 project matches.' : `${shown?.length} projects match.`) + enterNote
+      ? t('recents.statusNone')
+      : t('recents.statusMatches', { count: shown?.length ?? 0 }) + enterNote
     : cleared && recents
-      ? `Showing all ${countOf(recents.length)}`
+      ? t('recents.statusAll', { count: recents.length })
       : '';
   // A card filtered out or removed under a pointer that has not moved is left, as if the pointer had moved off it.
   const warmable =
@@ -601,7 +609,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
         className={`recent-item${r.missing ? ' missing' : ''}${isLatest ? ' latest' : ''}${icon ? ' has-icon' : ''}${enterTarget ? ' enter-target' : ''}`}
       >
         {/* A missing project's card finds it: the picker opens, and the same project found elsewhere takes over this entry (#217). */}
-        <Tooltip label={r.name} state={r.description ? `${r.description}, in ${r.dir}` : r.dir} side="top">
+        <Tooltip label={r.name} state={r.description ? `${r.description}, in ${ltrText(r.dir)}` : ltrText(r.dir)} side="top">
           <button
             className="recent-card"
             data-dir={r.dir}
@@ -674,7 +682,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 {r.missing ? (
                   // A missing project shows its own folder over up to two lines: that is the one to look for.
                   <>
-                    <span className="path-full" aria-hidden="true">
+                    <span className="path-full" dir="ltr" aria-hidden="true">
                       {pathBreaks(compactPath(where, twins, 64))}
                     </span>
                     <span className="sr-only">{r.dir}</span>
@@ -853,7 +861,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               }}
             >
               <Plus className="ico" aria-hidden="true" />
-              <span className="label">New project…</span>
+              <span className="label">{t('actions.newProject')}</span>
               <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                 {keys.newProject.label}
               </kbd>
@@ -867,9 +875,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               onClick={() => void open()}
             >
               {opening === 'dialog' ? <Spinner decorative /> : <FolderOpen className="ico" aria-hidden="true" />}
-              <span className="label">Open project…</span>
+              <span className="label">{t('actions.open')}</span>
               {opening === 'dialog' ? (
-                <span className="busy">Opening…</span>
+                <span className="busy">{t('actions.opening')}</span>
               ) : (
                 <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                   {keys.open.label}
@@ -885,14 +893,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 onClick={() => void open(undefined, { folder: true })}
               >
                 {opening === 'folder-dialog' ? <Spinner decorative /> : <Folder className="ico" aria-hidden="true" />}
-                <span className="label">Open project folder…</span>
-                {opening === 'folder-dialog' && <span className="busy">Opening…</span>}
+                <span className="label">{t('actions.openFolder')}</span>
+                {opening === 'folder-dialog' && <span className="busy">{t('actions.opening')}</span>}
               </button>
             )}
             {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
             <button className="welcome-action join-live-action" disabled={!!opening} onClick={() => setState({ joinOpen: true })}>
               <Users className="ico" aria-hidden="true" />
-              <span className="label">Join live session…</span>
+              <span className="label">{t('actions.joinLive')}</span>
             </button>
           </div>
           {/* Sites brought in from another platform, each a new project opening on its import review (#3698). WordPress is
@@ -983,12 +991,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             onClick={() => setState({ modal: { kind: 'settings' } })}
           >
             <Settings className="ico" aria-hidden="true" />
-            <span className="label">App settings</span>
+            <span className="label">{t('foot.settings')}</span>
             <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
               {keys.settings.label}
             </kbd>
           </button>
-          <p>Free and open source, from the makers of SiteOrigin Page Builder.</p>
+          <p>{t('foot.about')}</p>
         </footer>
       </aside>
       <main className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}>
@@ -1035,8 +1043,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <header className="welcome-head">
               <div className="recent-column">
                 <div>
-                  <h2 id="recents-title">Recent projects</h2>
-                  <p className="muted">{filtering ? `${shown.length} of ${countOf(recents.length)}` : 'Pick up where you left off.'}</p>
+                  <h2 id="recents-title">{t('recents.title')}</h2>
+                  <p className="muted">
+                    {filtering ? t('recents.shownOf', { shown: shown.length, count: recents.length }) : t('recents.lead')}
+                  </p>
                 </div>
                 {showFilter && (
                   <div className="recent-filter">
@@ -1046,8 +1056,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       className="input"
                       type="search"
                       value={filter}
-                      placeholder="Filter by name, folder or description"
-                      aria-label="Filter recent projects"
+                      placeholder={t('recents.filterPlaceholder')}
+                      aria-label={t('recents.filterLabel')}
                       spellCheck={false}
                       disabled={!!opening}
                       onChange={(e) => {
@@ -1078,8 +1088,13 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       }}
                     />
                     {filter && (
-                      <Tooltip label="Clear filter">
-                        <button className="icon-btn sm clear" aria-label="Clear filter" disabled={!!opening} onClick={clearFilter}>
+                      <Tooltip label={t('recents.clearFilter')}>
+                        <button
+                          className="icon-btn sm clear"
+                          aria-label={t('recents.clearFilter')}
+                          disabled={!!opening}
+                          onClick={clearFilter}
+                        >
                           <X />
                         </button>
                       </Tooltip>
@@ -1107,26 +1122,24 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
               <div className="recent-column">
                 {shown.length === 0 ? (
                   <div className="recent-none">
-                    <p>
-                      No recent projects match <q>{filter.trim()}</q>.
-                    </p>
+                    <p>{rich('recents.noMatches', { query: filter.trim() }, { query: (query) => <q>{query}</q> })}</p>
                     <button className="btn btn-sm" disabled={!!opening} onClick={clearFilter}>
-                      Clear filter
+                      {t('recents.clearFilter')}
                     </button>
                   </div>
                 ) : (
                   <>
                     {latestProject && (
-                      <ul className="recent-grid recent-continue" aria-label="Last opened project">
+                      <ul className="recent-grid recent-continue" aria-label={t('recents.lastOpened')}>
                         {card(latestProject)}
                       </ul>
                     )}
                     {groups.pinned.length > 0 && (
                       <section className="recent-group" aria-labelledby="recent-pinned">
                         <h3 id="recent-pinned" className="recent-group-title">
-                          Pinned
+                          {t('recents.pinned')}
                         </h3>
-                        <ul className="recent-grid" aria-label="Pinned projects">
+                        <ul className="recent-grid" aria-label={t('recents.pinnedList')}>
                           {groups.pinned.map(card)}
                         </ul>
                       </section>
@@ -1137,10 +1150,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       <section className="recent-group" aria-labelledby={groups.pinned.length > 0 ? 'recent-others' : undefined}>
                         {groups.pinned.length > 0 && (
                           <h3 id="recent-others" className="recent-group-title">
-                            Recent
+                            {t('recents.recent')}
                           </h3>
                         )}
-                        <ul className="recent-grid" aria-label="Recent projects">
+                        <ul className="recent-grid" aria-label={t('recents.title')}>
                           {groups.recent.map(card)}
                         </ul>
                       </section>
@@ -1239,8 +1252,6 @@ function pathBreaks(path: string) {
     </span>
   ));
 }
-
-const countOf = (n: number) => (n === 1 ? '1 project' : `${n} projects`);
 
 function initials(name: string) {
   // Words only, so "Tide & Timber" is TT rather than T&.
