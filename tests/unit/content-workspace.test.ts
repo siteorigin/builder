@@ -18,6 +18,7 @@ import {
   isArticleCollection,
   nothingOpenStep,
   pluralNoun,
+  entriesInSentence,
   withArticle,
   customCollectionOps,
   draftEntryType,
@@ -774,6 +775,10 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(inSentence('')).toBe('');
     expect(pluralNoun(entryNounLower(named('Case Study')))).toBe('case studies');
     expect(pluralNoun(entryNounLower(named('FAQ')))).toBe('FAQs');
+    // A collection named in the singular still lists its entries in the plural.
+    expect(entriesInSentence({ settings: { id: 'blog', name: 'Blog', singularName: 'Post' } } as never)).toBe('posts');
+    expect(entriesInSentence(named('Case Study'))).toBe('case studies');
+    expect(entriesInSentence(named('FAQ'))).toBe('FAQs');
     expect(emptyCollectionTitle(named('Case Study', 'Case Studies'))).toBe('No case studies yet');
     expect(firstEntryLabel(named('Case Study', 'Case Studies'))).toBe('Add the first case study');
     // Its button says it all: no line under the heading repeats it.

@@ -371,6 +371,11 @@ export function entriesCount(collection: Pick<Collection, 'settings'> | undefine
   return `${n} ${n === 1 ? noun : pluralNoun(noun)}`;
 }
 
+/** What a collection's entries are called together, in a sentence ("lists of posts" for a `Blog`, "case studies", "FAQs"). */
+export function entriesInSentence(collection: Pick<Collection, 'settings'> | undefined): string {
+  return pluralNoun(entryNounLower(collection));
+}
+
 /** What a grouping's empty list in the terms manager says, naming the collection's own entries ("…while writing a project"). */
 export function termsEmptyNote(collection: Pick<Collection, 'settings'> | undefined, taxonomy: { id: string; label: string }): string {
   return `No ${taxonomy.label.toLowerCase()} yet. Add the first one above, or type a new ${termNoun(taxonomy.id)} while writing ${withArticle(entryNounLower(collection))}.`;
