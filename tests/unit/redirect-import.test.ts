@@ -67,6 +67,13 @@ describe('parseRedirectImport', () => {
     ]);
   });
 
+  it('keeps spaces inside a CSV cell, and reads two addresses with a comma in one by their spaces', () => {
+    expect(parseRedirectImport('/Old brochure.pdf,/about/,301\n/a/ /b/?x=1,2')).toEqual([
+      { line: 1, text: '/Old brochure.pdf,/about/,301', from: '/Old brochure.pdf', to: '/about/', temporary: false },
+      { line: 2, text: '/a/ /b/?x=1,2', from: '/a/', to: '/b/?x=1,2', temporary: false }
+    ]);
+  });
+
   it('reads escaped quotes in CSV and old Mac line breaks', () => {
     expect(parseRedirectImport('"/say-""hi""/",/hi/\r/c/ /d/')).toEqual([
       { line: 1, text: '"/say-""hi""/",/hi/', from: '/say-"hi"/', to: '/hi/', temporary: false },

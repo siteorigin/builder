@@ -45,7 +45,9 @@ function csvFields(line: string): string[] | null {
     } else {
       const end = line.indexOf(',', i);
       const value = (end < 0 ? line.slice(i) : line.slice(i, end)).trim();
-      if (/\s/.test(value) || value.includes('"')) return null;
+      // Spaces inside a cell are its own ("Old URL", "/Old brochure.pdf"), unless they part two addresses: then the line
+      // is two addresses with a comma in one ("/a/ /b/?x=1,2"), read by its spaces.
+      if (/\s(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(value) || value.includes('"')) return null;
       fields.push(value);
       i = end < 0 ? line.length : end;
     }
