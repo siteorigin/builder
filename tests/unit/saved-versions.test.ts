@@ -2798,13 +2798,15 @@ describe('the reminder to save a version (#4621)', () => {
     expect(again.unversionedWork()).toEqual({ since: oldest, edits: 3 });
   });
 
-  it('reads past a History step with no documents recorded', async () => {
+  it('reads past a History step with no documents recorded, or no time', async () => {
     const { s } = await make();
     await ok(s.saveVersion('Start'));
     await describe1(s, 'One.', 'Edit 1');
     await describe1(s, 'Two.', 'Edit 2');
     const history = (s as unknown as { history: { entries: Array<{ docs?: unknown }> } }).history;
     delete history.entries[0].docs;
+    // Nor does a time that is no text stop it.
+    (history.entries[1] as { time?: unknown }).time = { toString: null };
     expect(s.unversionedWork()).toMatchObject({ edits: 1 });
   });
 

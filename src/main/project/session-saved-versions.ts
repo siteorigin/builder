@@ -506,7 +506,7 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
     for (const v of store.versions) prints.set(v, memo.prints.get(v) ?? fingerprint(Object.entries(v.docs)));
     memo.prints = prints;
     memo.versions = store.versions;
-    memo.newest = Math.max(-1, ...store.versions.map((v) => v.revision));
+    memo.newest = store.versions.reduce((n, v) => (v.revision > n ? v.revision : n), -1);
     // A version newer than any before (one an export or publish captured, listed once it was delivered) is where the
     // work starts from now: what this opening saw first, and where it last matched, may be in it.
     if (memo.newest > memo.highest) {
@@ -544,7 +544,9 @@ export function unversionedWork(session: SavedVersionsHost): UnversionedWork | n
   // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
   if (!store.versions.length && !steps.length) return (memo.result = null);
   memo.seen ??= new Date().toISOString();
-  const oldest = steps.reduce((o, e) => (Date.parse(e.time) < Date.parse(o) ? e.time : o), memo.seen);
+  // A step's time is read only when it is one: a History file from elsewhere may hold anything there.
+  const time = (t: unknown) => (typeof t === 'string' ? Date.parse(t) : NaN);
+  const oldest = steps.reduce((o, e) => (time(e.time) < time(o) ? e.time : o), memo.seen);
   const edits = Math.max(1, steps.length);
   if (memo.result?.since === oldest && memo.result.edits === edits) return memo.result;
   return (memo.result = { since: oldest, edits });
