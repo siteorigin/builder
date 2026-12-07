@@ -165,6 +165,9 @@ export interface SubmissionInput {
   now?: number;
 }
 
+/** Why a submission under a grant that takes no attached pictures (GrantScope.allowAttachments) is refused. */
+export const NO_ATTACHMENTS = 'This link does not take attached pictures.';
+
 /**
  * Seal a writer's submission for the owner and the reviewers the owner named for its assignment. Refuses a body that
  * does not answer the assignment's brief, or attachments that are not the body's in order, size and kind.
@@ -177,6 +180,7 @@ export async function sealSubmission(input: SubmissionInput): Promise<SealedSubm
   if (index < 0) throw new Error('The invitation has no such assignment.');
   const { brief, reviewers } = invitation.assignments[index];
   const body = SUBMISSION_BODY_SCHEMA.parse(input.body);
+  if (body.attachments.length && !invitation.grant.scope.allowAttachments) throw new Error(NO_ATTACHMENTS);
   if (input.attachments.length !== body.attachments.length) throw new Error('The attachments are not the body’s.');
   for (const [i, a] of input.attachments.entries()) {
     const meta = body.attachments[i];
@@ -316,6 +320,7 @@ export async function openSubmission(
   if (!assignment || trust.brief.assignmentId !== context.assignmentId)
     return fail('The submission answers an assignment its grant does not hold.');
   if (context.baseDigest !== trust.brief.baseDigest) return fail('The submission starts from another base.');
+  if (envelope.attachments.length && !trust.grant.allowAttachments) return fail(NO_ATTACHMENTS);
   const recipients = recipientsProblem(envelope, trust.ownerKeyId, assignment);
   if (recipients) return fail(recipients);
   if (!(await checkSubmissionFrames(envelope, sealed.body, sealed.attachments)))

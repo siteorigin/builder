@@ -11,7 +11,7 @@ import { createEditorialStaging, verifyDelivery } from '../../src/main/editorial
 import { startMailboxSync, type SyncEvent } from '../../src/main/editorial/sync';
 import { openInvitation, signDeviceChallenge, verifyGrantDevice } from '../../src/shared/editorial/bootstrap';
 import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
-import { openDecision, openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
+import { NO_ATTACHMENTS, openDecision, openSubmission, submissionDigest } from '../../src/shared/editorial/envelope';
 import { CHUNK_BYTES } from '../../src/shared/editorial/limits';
 import {
   MAILBOX_WATCH,
@@ -487,6 +487,37 @@ describe('links', () => {
     expect(revoked).toMatchObject({ status: 200, body: { state: 'revoked' } });
     expect(await mailbox.as('editor', 'review/list', { after: 0 })).toMatchObject({ status: 403, body: { error: 'grant_unavailable' } });
   }, 15_000);
+});
+
+describe('the owner’s view of its links (#4344)', () => {
+  it('says which were claimed before any work comes from them, to the owner alone', async () => {
+    const mailbox = await newMailbox(relay);
+    expect((await mailbox.create()).status).toBe(201);
+    const { writer, editor } = mailbox.world;
+    const ids = [writer.scope.grantId, editor.scope.grantId];
+    const link = await mailbox.register('writer');
+    // One it never saw is left out.
+    expect(await mailbox.as('owner', 'grants/status', { grantIds: ids })).toMatchObject({
+      status: 200,
+      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed', expiresAt: writer.scope.expiresAt }] }
+    });
+    expect((await mailbox.claim(link.fragment)).status).toBe(201);
+    const client = createMailboxClient({
+      relay: ORIGIN,
+      mailboxId: mailbox.world.mailboxId,
+      owner: mailbox.world.owner.signing,
+      transport: relayTransport(relay)
+    });
+    const [claimed] = await client.grantStatuses(ids);
+    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed' });
+    expect(claimed.expiresAt).toBeLessThanOrEqual(writer.scope.expiresAt);
+    expect(await client.grantStatuses([])).toEqual([]);
+    // A writer's device never reads it, and a grant named twice is no request.
+    expect((await mailbox.as('writer', 'grants/status', { grantIds: ids })).status).toBe(401);
+    expect((await mailbox.as('owner', 'grants/status', { grantIds: [ids[0], ids[0]] })).status).toBe(400);
+    await mailbox.as('owner', 'grants/revoke', { grantId: writer.scope.grantId, generation: 1 });
+    expect((await client.grantStatuses(ids))[0]).toMatchObject({ state: 'revoked' });
+  });
 });
 
 describe('proofs', () => {
@@ -1354,6 +1385,27 @@ describe('attachments', () => {
     expect((await mailbox.as('editor', 'review/chunk', place)).body.frame).toBe(toBase64Url(u.sealed.attachments[1][0]));
     expect((await mailbox.as('writer', 'inbox/chunk', place)).status).toBe(401);
     expect((await mailbox.as('writer', 'review/chunk', place)).status).toBe(403);
+  });
+
+  it('are refused for a link the owner gave no attached photos before any room is held, and its text still goes', async () => {
+    const mailbox = await newMailbox(relay);
+    const { world } = mailbox;
+    const withPhotos = world.writer.invitation;
+    const scope = { ...world.writer.scope, allowAttachments: false };
+    world.writer.scope = scope;
+    world.writer.invitation = { ...withPhotos, grant: { ...withPhotos.grant, scope } };
+    expect((await mailbox.create()).status).toBe(201);
+    expect((await mailbox.claim((await mailbox.register('writer')).fragment)).status).toBe(201);
+    // Its own invitation never seals a photo; one sealed as though it took them is refused at the relay.
+    await expect(photoSubmission(world, Date.now(), [2000])).rejects.toThrow(NO_ATTACHMENTS);
+    const { sealed } = await photoSubmission({ ...world, writer: { ...world.writer, invitation: withPhotos } }, Date.now(), [2000]);
+    expect(await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).toMatchObject({
+      status: 422,
+      body: { error: 'attachments_not_allowed' }
+    });
+    expect(await relay.mailboxRows(MAILBOX, world.mailboxId, 'SELECT upload_id FROM uploads')).toEqual([]);
+    const text = await writerSubmission(world, Date.now());
+    expect((await mailbox.as('writer', 'submissions', { envelope: text.envelope, body: frames64(text.body) })).status).toBe(201);
   });
 
   it('resume after an interrupted upload, and let go of a chunk the bucket no longer holds as it arrived', async () => {

@@ -829,6 +829,22 @@ export class MailboxStore {
   }
 
   /**
+   * How the mailbox holds each of `grantIds` now (#4344), after whatever was due has lapsed: the owner's view of which
+   * links were claimed. A grant it holds no row for (never registered, or forgotten) is left out.
+   */
+  grantStatuses(proof: CheckedProof, grantIds: readonly string[], now: number): Outcome<{ grants: GrantStatus[] }> {
+    return this.tx(now, () => {
+      const spent = this.spend(proof, now);
+      if (!spent.ok) return spent;
+      const grants = grantIds.flatMap((id) => {
+        const row = this.grantRow(id);
+        return row ? [this.status(row)] : [];
+      });
+      return done(200, { grants });
+    });
+  }
+
+  /**
    * End a grant now, through `generation`: its current generation, or a later one the owner has issued but the mailbox
    * has not seen yet (a reissue still on its way), which can then never be registered. The owner names the latest
    * generation it issued, so a delayed reissue cannot bring back a grant it revoked. A grant the mailbox has never seen
@@ -1145,6 +1161,8 @@ export class MailboxStore {
       const scope = JSON.parse(grant.scope) as GrantScope;
       const assignment = scope.assignments.find((a) => a.assignmentId === context.assignmentId);
       if (!assignment) return refuse(422, 'invalid_message');
+      // A grant the owner gave no attached pictures (#4344) never opens an upload, so it takes no room for one.
+      if (uploadId && !scope.allowAttachments) return refuse(422, 'attachments_not_allowed');
       const limited = this.rateProblem(grant.grant_id, now);
       if (limited) return limited;
       const over = quotaExceeded(this.usage(), { cipherBytes: submission.cipherBytes, pendingSubmissions: 1 });

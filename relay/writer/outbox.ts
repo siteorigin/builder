@@ -127,6 +127,8 @@ function stopped(failure: Failure): { problem: string; refused: boolean } {
         problem: 'This site’s mailbox cannot take photos at the moment. Remove the photos and send it again, or try later.',
         refused: true
       };
+    case 'attachments_not_allowed':
+      return { problem: 'This link does not take photos. Remove the photos and send it again.', refused: true };
     case 'grant_unavailable':
     case 'generation':
       return { problem: 'This link no longer works: it has ended or the site owner has withdrawn it.', refused: true };

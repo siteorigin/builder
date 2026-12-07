@@ -26,7 +26,14 @@
  */
 import { canonicalJson, fromBase64Url, newId, toBase64Url } from '@shared/editorial/bytes';
 import { verifyGrantDevice } from '@shared/editorial/bootstrap';
-import { decisionDigest, openDecision, openSubmission, submissionDigest, verifyDecisionEnvelope } from '@shared/editorial/envelope';
+import {
+  decisionDigest,
+  NO_ATTACHMENTS,
+  openDecision,
+  openSubmission,
+  submissionDigest,
+  verifyDecisionEnvelope
+} from '@shared/editorial/envelope';
 import { CONSUMER_LEASE_MS, type Lease, type MailboxMessage, type Receipt } from '@shared/editorial/mailbox';
 import { signingKeyId } from '@shared/editorial/signatures';
 import type { DecisionEnvelope, SubmissionEnvelope } from '@shared/editorial/wire';
@@ -373,6 +380,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     const { grant, deviceKey } = await checkSigner(a, msg, context.grantId, context.generation, context.deviceKeyId);
     const brief = grant.briefs.find((b) => b.assignmentId === context.assignmentId);
     if (!brief) throw new Refused('The submission answers an assignment its grant was not given.');
+    // Refused before a chunk is fetched: the grant never took attached pictures.
+    if (envelope.attachments.length && !grant.registration.header.grant.allowAttachments) throw new Refused(NO_ATTACHMENTS);
     // Kept and signed for before, and only the relay not told (its answer lost): the owner's record says what was kept,
     // and the files are still exactly that. Nothing is fetched or made again.
     const before = await deps.staging.delivery({ mailboxId: a.mailboxId, kind: 'submission', messageId: r.messageId });

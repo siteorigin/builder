@@ -65,6 +65,7 @@ describe('the mailbox origin', () => {
         'challenges',
         'grants/register',
         'grants/revoke',
+        'grants/status',
         'invites/open',
         'invites/challenge',
         'invites/claim',

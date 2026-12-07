@@ -6,6 +6,7 @@ import {
   checkSubmissionFrames,
   decisionAuthorityProblem,
   newRecipientKey,
+  NO_ATTACHMENTS,
   openDecision,
   openSubmission,
   recipientsProblem,
@@ -222,6 +223,22 @@ describe('sealed submissions', () => {
       sealSubmission({ ...base, body: offTerm, attachments: [{ attachmentId: id, bytes: picture('png', 100) }] })
     ).rejects.toThrow(/term/);
     await expect(sealSubmission({ ...base, assignmentId: newId(), body, attachments: [] })).rejects.toThrow(/assignment/);
+  });
+
+  it('seals and opens attached photos only under a grant that takes them (#4344), and text alone under any', async () => {
+    const world = await makeWorld();
+    const { sealed } = await sealWith(world, [{ kind: 'png', bytes: 900 }]);
+    const plain = { ...world.writer.scope, allowAttachments: false };
+    // The reader's record of the grant says no photos: what came with one is refused, before any key is opened.
+    const trust = { ...(await trustFor(world)), grant: plain };
+    expect(await openSubmission(sealed, trust, world.owner.reader)).toEqual({ ok: false, problem: NO_ATTACHMENTS });
+    const text = await sealWith(world, []);
+    expect((await openSubmission(text.sealed, trust, world.owner.reader)).ok).toBe(true);
+    // The writer's own invitation, saying the same, never seals one.
+    const invitation = { ...world.writer.invitation, grant: { ...world.writer.invitation.grant, scope: plain } };
+    await expect(sealWith({ ...world, writer: { ...world.writer, invitation } }, [{ kind: 'png', bytes: 900 }])).rejects.toThrow(
+      NO_ATTACHMENTS
+    );
   });
 
   it('opens nothing under a grant whose generation the reader holds as newer', async () => {

@@ -95,6 +95,12 @@ export const GRANT_SCOPE_SCHEMA = z
     /** SHA-256 of the grant's own raw X25519 public key: what reviews it makes and decisions about its work are sealed to. */
     keyId: DIGEST_SCHEMA,
     expiresAt: TIME_SCHEMA,
+    /**
+     * Whether its submissions may carry pictures the writer attaches (#4344). Signed, so the relay refuses an upload
+     * the owner never allowed before it takes any room, and the owner's intake refuses one all the same. Library
+     * pictures a brief shows are not attachments: a writer without this keeps them, and never adds others.
+     */
+    allowAttachments: z.boolean(),
     assignments: z.array(ASSIGNMENT_SCOPE_SCHEMA).max(MAX_ASSIGNMENTS_PER_GRANT)
   })
   .refine((g) => unique(g.assignments.map((a) => a.assignmentId)), 'An assignment is named twice.')

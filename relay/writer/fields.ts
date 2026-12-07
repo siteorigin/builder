@@ -77,8 +77,9 @@ export function imagePicker(
   const draw = () => {
     const source = value.source;
     const url = source && 'attachmentId' in source ? ctx.pictures.url(source.attachmentId) : null;
+    const pick = ctx.pictures.pick;
     const choose = async () => {
-      const attachmentId = await ctx.pictures.pick();
+      const attachmentId = await pick?.();
       if (!attachmentId) return;
       value = { ...value, source: { attachmentId } };
       onChange(value);
@@ -86,7 +87,9 @@ export function imagePicker(
     };
     if (!source) {
       element.replaceChildren(
-        h('button', { type: 'button', class: 'button', on: { click: () => void choose() } }, icon(ICONS.image), 'Choose a photo')
+        pick
+          ? h('button', { type: 'button', class: 'button', on: { click: () => void choose() } }, icon(ICONS.image), 'Choose a photo')
+          : h('p', { class: 'muted small' }, 'This link does not take photos.')
       );
       return;
     }
@@ -140,7 +143,7 @@ export function imagePicker(
         h(
           'div',
           { class: 'row' },
-          h('button', { type: 'button', class: 'button small', on: { click: () => void choose() } }, 'Change'),
+          pick ? h('button', { type: 'button', class: 'button small', on: { click: () => void choose() } }, 'Change') : null,
           options.replace
             ? null
             : h(
@@ -359,9 +362,14 @@ function galleryControl(field: Extract<FieldDescriptor, { kind: 'gallery' }>, st
   let items: GalleryItem[] = Array.isArray(start) ? structuredClone(start as GalleryItem[]) : [];
   const max = field.max ?? MAX_GALLERY_PHOTOS;
   const list = h('div', { class: 'gallery' });
-  const add = h('button', { type: 'button', class: 'button', on: { click: () => void addPhoto() } }, icon(ICONS.plus), 'Add a photo');
+  const add = h(
+    'button',
+    { type: 'button', class: 'button', hidden: !ctx.pictures.pick, on: { click: () => void addPhoto() } },
+    icon(ICONS.plus),
+    'Add a photo'
+  );
   const addPhoto = async () => {
-    const attachmentId = await ctx.pictures.pick();
+    const attachmentId = await ctx.pictures.pick?.();
     if (!attachmentId) return;
     items.push({ id: newId(), image: { source: { attachmentId }, alt: '' }, caption: '' });
     draw();
