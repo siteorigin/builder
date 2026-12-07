@@ -146,6 +146,7 @@ import { formDestinationLookup } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
+import { headerLogoBesideName } from '@shared/header-logo';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -1103,6 +1104,11 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   let ignored = new Set<unknown>();
   // An audio property's values (#1945), by reference: a recording, never a picture, and with nothing to describe.
   let recordings = new Set<unknown>();
+  /**
+   * A header placement's logo shown beside the site name (#4081), by reference: Foundation's header shows it
+   * decorative there, so its description is never read and none is asked for.
+   */
+  let besideName: unknown;
   /** A project component's placement as it shows, with the defaults it follows filled in (#2831). */
   const shownNodes = new Map<string, GraphNode>();
   const walk = (v: unknown, nodeId: string, shown = true) => {
@@ -1206,6 +1212,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       o.assetId &&
       !(isVideoValue(v) && asset?.kind !== 'image') &&
       !o.decorative &&
+      v !== besideName &&
       typeof o.alt !== 'object' &&
       !String(o.alt ?? '').trim() &&
       owner.kind !== 'component'
@@ -1239,6 +1246,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
         ? { ...Object.fromEntries(inherited.map(([k, sch]) => [k, sch.default])), ...n.props }
         : undefined;
     if (shownProps && n.kind === 'instance') shownNodes.set(n.id, { ...n, props: shownProps });
+    besideName =
+      n.kind === 'instance' && headerLogoBesideName(state, def, shownProps ?? n.props) ? (shownProps ?? n.props).logo : undefined;
     recordings = new Set();
     if (n.kind === 'instance')
       for (const [k, sch] of Object.entries(props ?? {}))
