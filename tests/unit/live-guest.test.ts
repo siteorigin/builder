@@ -761,20 +761,23 @@ describe('what the guest typed that the host does not have yet (#4650)', () => {
     expect(await result).not.toHaveProperty('delivery');
   });
 
-  it('keeps drafts for the join in memory, newest version first, and lets them go as asked', async () => {
+  it('keeps drafts for the join in memory, the latest kept of each, and lets them go as asked', async () => {
     const g = guest();
     const joinId = await inRoom(g);
+    expect(g.manager.keepDraft(joinId, draft('a', 7, 'Before a reload'))).toBe(true);
+    // The editor loaded again counts its versions from the start: the latest it keeps is the one kept.
     expect(g.manager.keepDraft(joinId, draft('a', 2))).toBe(true);
-    // An older version never replaces a newer one, and another join keeps nothing.
-    expect(g.manager.keepDraft(joinId, draft('a', 1, 'Older'))).toBe(false);
+    // Another join keeps nothing.
     expect(g.manager.keepDraft('another-join', draft('b', 1))).toBe(false);
     expect(g.manager.drafts('another-join')).toEqual([]);
     // Nothing that is not a draft, or too big to keep.
     for (const bad of [null, { ...draft('c', 1), seq: -1 }, { ...draft('', 1) }, { ...draft('d', 1), data: 'x'.repeat(600_000) }])
       expect(g.manager.keepDraft(joinId, bad)).toBe(false);
     expect(g.manager.drafts(joinId)).toEqual([draft('a', 2)]);
-    // Dropping a version older than the one kept leaves it.
+    // Dropping a version older than the one kept leaves it, and so does a version that is no number.
     g.manager.dropDraft(joinId, 'a', 1);
+    g.manager.dropDraft(joinId, 'a', '9' as never);
+    g.manager.dropDraft(joinId, 'a', null as never);
     expect(g.manager.drafts(joinId)).toHaveLength(1);
     g.manager.dropDraft(joinId, 'a', 2);
     expect(g.manager.drafts(joinId)).toEqual([]);
@@ -788,6 +791,8 @@ describe('what the guest typed that the host does not have yet (#4650)', () => {
     expect(g.manager.drafts(joinId)).toEqual([]);
     expect(g.manager.keepDraft(joinId, draft('a', 2))).toBe(false);
     g.socket().receive(admitted({ role: 'collaborator' }));
+    // Made an editor again, nothing of before comes back.
+    expect(g.manager.drafts(joinId)).toEqual([]);
     expect(g.manager.keepDraft(joinId, draft('a', 3))).toBe(true);
     g.manager.leave();
     expect(g.manager.drafts(joinId)).toEqual([]);

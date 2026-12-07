@@ -168,7 +168,7 @@ export function remoteApplyResult(result: LiveApplyResult, revision: number): Ap
  * Whether an edit was refused because the live session's connection let it down (#4650), and whether it left this
  * computer: `unsent` it never did, `uncertain` the host may have it. Null for any other refusal.
  */
-export function liveDelivery(error: ApplyResult['error'] | undefined): LiveDelivery | null {
+export function liveDelivery(error: { details?: unknown } | undefined): LiveDelivery | null {
   const delivery = (error?.details as { delivery?: unknown } | undefined)?.delivery;
   return delivery === 'unsent' || delivery === 'uncertain' ? delivery : null;
 }

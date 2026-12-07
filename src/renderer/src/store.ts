@@ -3516,11 +3516,13 @@ export const offlineHeld = (s: Pick<State, 'heldEdits'>, opening: string | undef
 export function restoreOfflineHeld(opening: string, edits: Array<Omit<HeldEdit, 'id' | 'workspace'>>): void {
   const s = getState();
   if (s.snapshot?.workspaceKey !== opening) return;
+  // Ordered again among this editor's own commits, which count from the start once it is loaded again.
   const fresh = edits
     .filter((e) => !s.heldEdits.some((h) => h.workspace === opening && h.key === e.key))
     .map((e): HeldEdit => ({
       ...e,
       id: ++heldSeq,
+      seq: ++commitSeq,
       workspace: opening,
       cause: 'offline',
       ...(e.phase === 'applying' ? { phase: 'waiting' } : {})
@@ -3535,10 +3537,17 @@ export function restoreOfflineHeld(opening: string, edits: Array<Omit<HeldEdit, 
  * way as the connection dropped is never sent again: it goes if the host's project already holds all it writes, and
  * otherwise it too is kept to copy or discard.
  */
-export async function replayOfflineHeld(opening: string): Promise<void> {
+export async function replayOfflineHeld(opening: string, go: () => boolean = () => true): Promise<void> {
   for (const { id } of offlineHeld(getState(), opening)) {
+    // The connection dropped again, or editing paused, part way through: the rest wait for it.
+    if (!go()) return;
     const h = heldById(id);
     if (!h || h.phase !== 'waiting' || h.cause !== 'offline' || getState().snapshot?.workspaceKey !== opening) continue;
+    // The author has committed the same fields since: that commit says what became of them, not this one.
+    if ((newestCommit.get(fieldOf(opening, h.operations)) ?? -1) > h.seq) {
+      setState({ heldEdits: removeHeld(id) });
+      continue;
+    }
     if (!h.uncertain) {
       await applyHeld(id);
       continue;

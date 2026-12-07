@@ -1195,6 +1195,8 @@ export class LiveGuestManager {
       if (!this.sendFrame(join, { type: 'rpc:request', requestId, method, args })) {
         join.calls.delete(requestId);
         clearTimeout(timer);
+        // Only a socket that is down is the connection's doing: a frame that could not be encoded never will be.
+        const down = !join.socket || join.socket.readyState !== OPEN;
         resolve({
           ok: false,
           error: unavailable(
@@ -1202,7 +1204,7 @@ export class LiveGuestManager {
               ? 'The connection to the live session dropped. Try again once it is back.'
               : 'The live session’s connection is down.'
           ),
-          delivery: 'unsent'
+          ...(down ? { delivery: 'unsent' as const } : {})
         });
       }
     });
@@ -1300,26 +1302,26 @@ export class LiveGuestManager {
   }
 
   /**
-   * Keep a draft for the join named, in place of an older version of it (a lower `seq` never replaces a newer one).
-   * Kept in memory only, and only while the guest may edit: whether it was kept.
+   * Keep a draft for the join named, in place of the one kept under its ID: the editor's calls arrive in the order it
+   * made them, and its versions count again from the start once it is loaded again, so the latest always wins. Kept in
+   * memory only, and only while the guest may edit: whether it was kept.
    */
   keepDraft(joinId: unknown, draft: unknown): boolean {
     const join = this.editingJoin(joinId);
     const kept = join ? readGuestDraft(draft) : null;
     if (!join || !kept) return false;
-    const was = join.drafts.get(kept.id);
-    if (was && was.seq > kept.seq) return false;
-    if (!was && join.drafts.size >= GUEST_DRAFTS_MAX) return false;
+    if (!join.drafts.has(kept.id) && join.drafts.size >= GUEST_DRAFTS_MAX) return false;
     join.drafts.set(kept.id, kept);
     return true;
   }
 
-  /** Let a kept draft go, up to version `upTo` (all when not given): a newer version kept since stays. */
+  /** Let a kept draft go, up to version `upTo` (whichever version when not given): a newer version kept since stays. */
   dropDraft(joinId: unknown, id: unknown, upTo?: unknown): void {
     const join = this.current;
     if (!join || join.joinId !== joinId || typeof id !== 'string') return;
+    if (upTo !== undefined && !Number.isSafeInteger(upTo)) return;
     const was = join.drafts.get(id);
-    if (was && (typeof upTo !== 'number' || was.seq <= upTo)) join.drafts.delete(id);
+    if (was && (upTo === undefined || was.seq <= (upTo as number))) join.drafts.delete(id);
   }
 
   // -------------------------------------------------------------------------

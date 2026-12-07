@@ -671,7 +671,7 @@ function unsentIn(entry: Shown): UnsentText[] {
     // A held edit being written is the send above while the host has not answered; once it has, the host has it.
     ...s.heldEdits
       .filter((h) => h.workspace === opening && h.text !== null && !(h.writing && ![...entry.sending].some((t) => t.key === h.key)))
-      .map((h) => ({ key: h.key, label: h.label, text: h.text! })),
+      .map((h) => ({ key: h.key, label: h.label, text: h.text!, ...(h.uncertain ? { uncertain: true } : {}) })),
     ...readUnsent(),
     // The request to the host's AI on its way, and the one being written, held for the join whether or not the guest's
     // role has the AI panel (#1841).
@@ -745,11 +745,17 @@ async function draftsOf(joinId: string): Promise<KeptDraft[]> {
   return Array.isArray(read) ? read : [];
 }
 
-/** Keep a draft for the join in the main process; whether it was kept. */
-const keepKept = (joinId: string, draft: KeptDraft): Promise<boolean> =>
-  Promise.resolve()
-    .then(() => api.remote.keepDraft(joinId, draft))
-    .catch(() => false);
+/**
+ * Keep a draft for the join in the main process; whether it was kept. Asked at once, so it reaches the main process
+ * before a send made just after it (an edit being sent is kept as maybe arrived first).
+ */
+function keepKept(joinId: string, draft: KeptDraft): Promise<boolean> {
+  try {
+    return api.remote.keepDraft(joinId, draft).catch(() => false);
+  } catch {
+    return Promise.resolve(false);
+  }
+}
 
 /** Let a draft kept for the join go, up to version `upTo`. */
 const dropKept = (joinId: string, id: string, upTo?: number): Promise<void> =>
@@ -761,6 +767,8 @@ const dropKept = (joinId: string, id: string, upTo?: number): Promise<void> =>
 function offlineDraft(h: HeldEdit): { draft: KeptDraft; data: string } {
   const kept: Partial<HeldEdit> = { ...h };
   for (const own of ['id', 'workspace', 'attempt', 'stopping', 'writing', 'kept'] as const) delete kept[own];
+  // On its way to the host: put back after the editor is loaded again, it may have arrived, so it is never sent again.
+  if (h.writing) kept.uncertain = true;
   return {
     draft: { id: `offline:${h.key}@${h.revision ?? 0}`, kind: OFFLINE_EDIT_KIND, seq: h.seq, at: Date.now(), data: kept },
     data: JSON.stringify(kept)
@@ -800,8 +808,11 @@ function followOffline(entry: Shown, s: State, prev: State): void {
   if (entry.restored !== entry.period) restoreOffline(entry);
   if (s.heldEdits !== prev.heldEdits) keepOffline(entry, s);
   if (!canReplay(entry, s)) return;
+  // Once it can, and again whenever one more is held or the host's project moves on (a read that failed before may
+  // not now).
   const was = new Set(offlineHeld(prev, opening).map((h) => h.id));
-  if (!canReplay(entry, prev) || offlineHeld(s, opening).some((h) => !was.has(h.id))) void replayOffline(entry);
+  if (!canReplay(entry, prev) || s.snapshot?.revision !== prev.snapshot?.revision || offlineHeld(s, opening).some((h) => !was.has(h.id)))
+    void replayOffline(entry);
 }
 
 /** Keep each edit typed while the connection was down for the join as it changes, and let each go as it goes. */
@@ -830,17 +841,21 @@ function restoreOffline(entry: Shown): void {
   const opening = remoteOpening(entry.joinId);
   void draftsOf(entry.joinId).then((drafts) => {
     if (!current(entry, period) || getState().snapshot?.workspaceKey !== opening) return;
-    const kept = drafts.flatMap((d) => {
-      const e = keptOffline(d);
-      return e ? [{ d, e }] : [];
-    });
+    // The latest kept of each field's, should two revisions of it have been kept.
+    const kept = drafts
+      .flatMap((d) => {
+        const e = keptOffline(d);
+        return e ? [{ d, e }] : [];
+      })
+      .sort((a, b) => b.d.at - a.d.at)
+      .filter((k, i, all) => all.findIndex((o) => o.e.key === k.e.key) === i);
     restoreOfflineHeld(
       opening,
       kept.map((k) => k.e)
     );
-    // One the editor holds a newer edit of the same fields for is let go.
+    // Any the editor holds a newer edit of the same fields for, or kept twice, is let go.
     const held = new Set(getState().heldEdits.map((h) => (h.cause === 'offline' ? offlineDraft(h).draft.id : '')));
-    for (const { d } of kept) if (!held.has(d.id)) void dropKept(entry.joinId, d.id, d.seq);
+    for (const d of drafts) if (d.kind === OFFLINE_EDIT_KIND && !held.has(d.id)) void dropKept(entry.joinId, d.id, d.seq);
   });
 }
 
@@ -865,7 +880,7 @@ async function replayOffline(entry: Shown): Promise<void> {
         read = current(entry, period) && (await refreshFrom(entry));
       }
       if (!read || !current(entry, period) || !canReplay(entry, getState())) return;
-      await replayOfflineHeld(remoteOpening(entry.joinId));
+      await replayOfflineHeld(remoteOpening(entry.joinId), () => current(entry, period) && canReplay(entry, getState()));
     } while (entry.replayAgain && current(entry, period));
   } finally {
     entry.replaying = false;

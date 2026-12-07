@@ -29,6 +29,8 @@ const calls = {
   joins: [] as unknown[],
   leaves: 0,
   snapshots: [] as string[],
+  /** Of those, the reads that asked the host afresh. */
+  fresh: [] as string[],
   presence: [] as unknown[],
   notes: [] as unknown[],
   localNotes: 0
@@ -196,8 +198,9 @@ beforeAll(async () => {
         },
         leave: async () => void calls.leaves++,
         state: async () => remoteStateAnswer,
-        snapshot: async (joinId: string) => {
+        snapshot: async (joinId: string, fresh?: boolean) => {
           calls.snapshots.push(joinId);
+          if (fresh) calls.fresh.push(joinId);
           return remoteSnapshot;
         },
         apply: async (joinId: string, batch: unknown) => {
@@ -240,6 +243,7 @@ afterEach(() => {
   handlers.clear();
   calls.localApply = calls.closes = calls.leaves = 0;
   calls.remoteApply.length = calls.joins.length = calls.snapshots.length = calls.presence.length = calls.notes.length = 0;
+  calls.fresh.length = 0;
   calls.localNotes = 0;
   closeAnswer = { ok: true };
   remoteSnapshot = null;
@@ -1068,7 +1072,8 @@ describe('edits typed while the connection is down (#4650)', () => {
   /** The editor follows the host's project as App does: each snapshot the transport hands it is the one shown. */
   const follow = () => offs.push(store.api.on('project:changed', (s: ProjectSnapshot) => store.setState({ snapshot: s })));
   /** Type the page's title and leave the field, as the Inspector commits it. */
-  const typeTitle = () => store.commitDraft(store.getState().snapshot, () => store.commitOps([rename], 'Rename Home'), 'Open Saturdays');
+  const typeTitle = (text = 'Open Saturdays') =>
+    store.commitDraft(store.getState().snapshot, () => store.commitOps([{ ...rename, title: text }], 'Rename Home'), text);
   const offline = () =>
     store.getState().heldEdits.filter((h: { cause?: string }) => h.cause === 'offline') as Array<{
       id: number;
@@ -1104,11 +1109,15 @@ describe('edits typed while the connection is down (#4650)', () => {
     // and sent on its revision.
     remoteSnapshot = live(9, { state: { ...state, site: { ...state.site, name: 'Acme & Co' } } as never });
     remoteApplyAnswer = { ok: true, revision: 10, results: [{}] };
+    calls.fresh.length = 0;
     session.applyRemoteState(admitted());
     await until(() => calls.remoteApply.length === 1);
+    // Read afresh before it was sent, never sent on the copy kept while the host was away.
+    expect(calls.fresh).toEqual(['join-1']);
+    // On its way: kept as maybe arrived, so an editor loaded again meanwhile never sends it twice.
+    expect([...keptDrafts.values()].map((d) => (d.data as { uncertain?: boolean }).uncertain)).toEqual([true]);
     emit('remote:changed', { joinId: 'join-1', snapshot: live(10) });
     await until(() => offline().length === 0);
-    expect(calls.snapshots.at(-1)).toBe('join-1');
     expect(calls.remoteApply).toEqual([{ joinId: 'join-1', batch: { operations: [rename], expectedRevision: 9, label: 'Rename Home' } }]);
     // Sent, so nothing of it stays on this computer.
     await flush();
@@ -1154,9 +1163,10 @@ describe('edits typed while the connection is down (#4650)', () => {
     expect(calls.remoteApply).toHaveLength(1);
     await until(() => offline().length === 0);
     expect(calls.remoteApply).toHaveLength(1);
-    // The host does not have it: kept to copy, saying it may have arrived, never sent again.
-    remoteSnapshot = live(9);
-    await typeTitle();
+    // The host does not have it, and the field still holds what typing began from, so sending it would land: it may
+    // have arrived and been undone, so it is kept to copy, saying so, and never sent again.
+    remoteSnapshot = live(9, { state: title(state, 'Open Saturdays') as never });
+    await typeTitle('Open Sundays');
     await until(() => offline()[0]?.phase === 'changed');
     expect(offline()[0].uncertain).toBe(true);
     expect(calls.remoteApply).toHaveLength(2);
@@ -1206,6 +1216,7 @@ describe('edits typed while the connection is down (#4650)', () => {
     for (const down of [{ hostConnected: false }, { reconnecting: true }]) {
       const pill = view.remotePill(admitted(down), Date.now(), 2);
       expect(pill.text).toBe('Offline with unsent changes');
+      expect(view.remotePill(admitted(down), Date.now(), 1).detail).toMatch(/One change not sent yet/);
       expect(pill.detail).toMatch(/2 changes not sent yet: sent once the connection is back\.$/);
       expect(pill.label).toMatch(/with changes not sent yet$/);
       expect(view.remotePill(admitted(down), Date.now(), 0).text).not.toMatch(/unsent/);
