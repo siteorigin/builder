@@ -87,7 +87,11 @@ import {
 } from './app-menu';
 import { recentMenuEntries, type RecentMenuEntry } from '@shared/recent-places';
 import { createDeepLinks, linkInArgs, type RepoLink } from './deep-links';
-import { cloneDestination, cloneRepository } from './deep-link-clone';
+import { cloneDestination, cloneRepository, preTrustProblem } from './deep-link-clone';
+import { CONFIG_FILES } from './controller/shared';
+import { MANIFEST_FILE } from './project/documents';
+import { canonicalDir } from '../runtime/policy';
+import { validateRoute } from '@shared/routes';
 import { takeOverLinks } from './early-links';
 import { detectSystemGit } from './git/system-git';
 import { DEEP_LINK_SCHEME, type DeepLinkAnswer, type DeepLinkOutcome } from '@shared/deep-link';
@@ -142,6 +146,7 @@ import {
   siteOriginOrigin,
   siteOriginSession,
   updateSettings,
+  untrust,
   getKey
 } from './settings';
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
@@ -1684,7 +1689,8 @@ function registerIpc() {
   handle('menu:popup', (at: unknown) => popupApplicationMenu(at), { anytime: true });
   handle('app:chooseExternalEditor', () => controller.chooseExternalEditor());
   // The author's answer to a siteorigin:// link (#4578), by the ID it was asked with: the link itself never comes back.
-  handle('app:answerDeepLink', (id: number, choice: DeepLinkAnswer) => deepLinks.answer(id, choice));
+  // Never waits for the themes: a link held unanswered would drop every link after it.
+  handle('app:answerDeepLink', (id: number, choice: DeepLinkAnswer) => deepLinks.answer(id, choice), { anytime: true });
   handle(
     'app:openExternal',
     async (url: string) => {
@@ -1724,10 +1730,10 @@ function registerIpc() {
     const r = (opts as { replaces?: unknown } | null | undefined)?.replaces;
     return typeof r === 'string' && r ? r : undefined;
   };
-  // The page a siteorigin:// link asked to show (#4578): an address, or nothing.
+  // The page a siteorigin:// link asked to show (#4578): an address the editor takes, or nothing.
   const linkPage = (opts: unknown) => {
     const p = (opts as { page?: unknown } | null | undefined)?.page;
-    return typeof p === 'string' && p ? p : undefined;
+    return typeof p === 'string' && validateRoute(p) === null ? p : undefined;
   };
   handle('projects:open', (dir?: unknown, opts?: unknown) => {
     if (dir != null && typeof dir !== 'string') return { ok: false, message: 'Could not open the project: no folder or file was named.' };
@@ -3698,7 +3704,22 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
           : 'Cloning a repository needs Git, and this computer doesn’t have it. Install Git, then open the link again.'
     };
   trace('link', `cloning ${link.repo.url} into ${destination}`);
-  return cloneRepository({ git: git.path, link, destination, signal });
+  const r = await cloneRepository({ git: git.path, link, destination, signal });
+  if (!r.ok) return r;
+  // What the open reads before the project is trusted follows links: a repository can't point one elsewhere.
+  const problem = await preTrustProblem(r.dir, [...CONFIG_FILES, MANIFEST_FILE]);
+  if (problem)
+    return {
+      ok: false,
+      message: `The repository was cloned into ${destination}, but ${problem}, so it isn’t opened from the link. Look at it before you open it with Open Project.`
+    };
+  // A new folder where a trusted project once was (moved away since) is asked about again, as an unpacked ZIP file is.
+  try {
+    for (const dir of new Set([canonicalDir(destination), canonicalDir(r.dir)])) await untrust(dir);
+  } catch (e) {
+    return { ok: false, message: `The repository was cloned into ${destination}, but it can’t be opened yet: ${errorText(e)}` };
+  }
+  return r;
 }
 
 /**
@@ -4456,16 +4477,25 @@ let quitAccepted = false;
 let handingOver = false;
 /** A quit held that way: carried out if the install fails (updateInstallFailed), since it then never ends the app. */
 let quitHeld = false;
+/** A quit is waiting for a link's clone to stop and remove what it made (#4578). */
+let linkWorkEnding = false;
 app.on('before-quit', (e) => {
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
     quitHeld = true;
     return;
   }
-  // A clone a link started stops, and what it made is removed, before the app goes (#4578).
+  // A clone a link started stops, and what it made is removed, before the app goes (#4578). A quit asked again
+  // meanwhile, or one that follows the last window closing on a clone already called off, waits for the same.
   if (deepLinks.working) {
     e.preventDefault();
-    void deepLinks.cancelWork().finally(() => app.quit());
+    if (!linkWorkEnding) {
+      linkWorkEnding = true;
+      void deepLinks.cancelWork().finally(() => {
+        linkWorkEnding = false;
+        app.quit();
+      });
+    }
     return;
   }
   if (

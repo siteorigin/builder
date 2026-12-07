@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { FolderGit2, FolderOpen, TriangleAlert } from 'lucide-react';
 import type { DeepLinkOutcome, DeepLinkPrompt } from '@shared/deep-link';
 import { endLinkPrompt, linkPrompt, openLinked, watchLinkPrompt } from '../lib/deep-links';
@@ -25,7 +25,10 @@ function LinkQuestion({ prompt }: { prompt: AskedPrompt }) {
   const working = since !== null;
   const elapsed = useElapsed(since);
   const repo = prompt.kind === 'repo';
+  // Cancel chosen while Confirm's answer is on its way: nothing is opened, even when the clone had just finished.
+  const canceled = useRef(false);
   const cancel = () => {
+    canceled.current = true;
     void api.app.answerDeepLink(prompt.id, 'cancel').catch(() => undefined);
     // While cloning, the clone's own answer closes the dialog once it has stopped and removed what it made.
     if (!working) endLinkPrompt(prompt.id);
@@ -39,6 +42,11 @@ function LinkQuestion({ prompt }: { prompt: AskedPrompt }) {
       r = { ok: false, message: `The link could not be opened: ${errorText(e)}` };
     }
     endLinkPrompt(prompt.id);
+    if (canceled.current) {
+      // Finished just before Cancel reached it: kept, and said where, but not opened.
+      if (r.ok && repo) toast(`The repository had already been cloned when you cancelled. It’s in ${r.dir}.`, 'info');
+      return;
+    }
     if (r.ok) openLinked(r.dir, r.page);
     else if (r.message && !r.canceled) toast(r.message, 'error');
   };

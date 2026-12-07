@@ -15,8 +15,10 @@
  */
 import { parseDeepLink, type DeepLink, type DeepLinkAnswer, type DeepLinkOutcome, type DeepLinkPrompt } from '@shared/deep-link';
 
-/** How long every link is dropped after the author cancels one. */
+/** How long every link is dropped after the author cancels one, and every refused link after one is refused. */
 export const COOLDOWN_MS = 10_000;
+/** How long the folder a clone would go in may take to decide (a projects folder on a share that stopped answering). */
+export const DESTINATION_TIMEOUT_MS = 10_000;
 
 export type RepoLink = Extract<DeepLink, { kind: 'repo' }>;
 
@@ -38,6 +40,8 @@ export interface DeepLinkRouterOptions<W> {
   now: () => number;
   /** Where a dropped or refused link is noted. */
   log?: (message: string) => void;
+  /** DESTINATION_TIMEOUT_MS, shorter in tests. */
+  destinationTimeoutMs?: number;
 }
 
 interface Current {
@@ -47,8 +51,6 @@ interface Current {
   prompt: DeepLinkPrompt | null;
   /** Set once confirmed: the work under way, and how to call it off. */
   work?: AbortController;
-  /** Settles once that work has ended, and cleaned up after itself. */
-  settled?: Promise<unknown>;
 }
 
 export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
@@ -57,7 +59,14 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
   let ready: W | null = null;
   let ids = 0;
   let cooldownUntil = -Infinity;
+  let refusedUntil = -Infinity;
   let stopped = false;
+  /**
+   * Confirmed work not yet ended, each with how to call it off: kept apart from the link being asked about, which goes
+   * as soon as the work is called off, while its clone is still stopping and removing what it made. Quitting waits for
+   * all of it.
+   */
+  const unsettled = new Map<AbortController, Promise<void>>();
   const log = (m: string) => opts.log?.(m);
 
   const flush = () => {
@@ -87,10 +96,16 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
         return false;
       }
       const parsed = parseDeepLink(raw, { platform: opts.platform });
+      // Refused links come one a while at most, so a page sending them over and over can't keep bringing the window up.
+      if (!parsed.ok && opts.now() < refusedUntil) {
+        log(`A siteorigin:// link was dropped: another was refused moments ago (${parsed.reason})`);
+        return false;
+      }
       const id = ++ids;
       if (!opts.window()) opts.openWindow();
       if (!parsed.ok) {
         log(`A siteorigin:// link was refused: ${parsed.reason}`);
+        refusedUntil = opts.now() + COOLDOWN_MS;
         current = { id, link: null, prompt: { id, kind: 'refused', reason: parsed.reason } };
         flush();
         return true;
@@ -104,28 +119,37 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
       const c: Current = { id, link: parsed.link, prompt: null };
       current = c;
       const { repo, branch, path, page } = parsed.link;
-      void opts.destination(repo.name).then(
-        (destination) => {
-          if (current !== c) return;
-          c.prompt = {
-            id,
-            kind: 'repo',
-            url: repo.url,
-            host: repo.host,
-            transport: repo.transport,
-            destination,
-            ...(branch ? { branch } : {}),
-            ...(path ? { path } : {}),
-            ...(page ? { page } : {})
-          };
-          flush();
-        },
-        (e: unknown) => {
-          if (current !== c) return;
-          log(`A siteorigin:// link was dropped: no folder for its clone (${e instanceof Error ? e.message : String(e)}).`);
-          current = null;
-        }
-      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('the projects folder did not answer')),
+          opts.destinationTimeoutMs ?? DESTINATION_TIMEOUT_MS
+        );
+      });
+      void Promise.race([opts.destination(repo.name), late])
+        .finally(() => clearTimeout(timer))
+        .then(
+          (destination) => {
+            if (current !== c) return;
+            c.prompt = {
+              id,
+              kind: 'repo',
+              url: repo.url,
+              host: repo.host,
+              transport: repo.transport,
+              destination,
+              ...(branch ? { branch } : {}),
+              ...(path ? { path } : {}),
+              ...(page ? { page } : {})
+            };
+            flush();
+          },
+          (e: unknown) => {
+            if (current !== c) return;
+            log(`A siteorigin:// link was dropped: no folder for its clone (${e instanceof Error ? e.message : String(e)}).`);
+            current = null;
+          }
+        );
       return true;
     },
 
@@ -153,7 +177,13 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
           : c.prompt.kind === 'repo'
             ? opts.clone(c.link, c.prompt.destination, work.signal)
             : Promise.resolve<DeepLinkOutcome>({ ok: false });
-      c.settled = doing.catch(() => undefined);
+      unsettled.set(
+        work,
+        doing.then(
+          () => void unsettled.delete(work),
+          () => void unsettled.delete(work)
+        )
+      );
       try {
         const outcome = await doing;
         // Called off meanwhile (Cancel, the editor gone, the app quitting): nothing is opened for it.
@@ -186,12 +216,11 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     windowFailed() {
       if (!opts.window()) abandon();
     },
-    /** Call off a clone under way, settling once it has ended and removed what it made. */
+    /** Call off every clone under way, settling once each has ended and removed what it made. */
     async cancelWork(): Promise<void> {
-      const settled = current?.work ? current.settled : undefined;
-      if (!settled) return;
-      abandon();
-      await settled;
+      if (current?.work) abandon();
+      for (const work of unsettled.keys()) work.abort();
+      await Promise.all(unsettled.values());
     },
     /** The app is quitting: no link is taken from now on, and a clone under way stops. */
     stop() {
@@ -202,9 +231,9 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     get pending(): DeepLinkPrompt | null {
       return current?.prompt ?? null;
     },
-    /** Whether a confirmed link's work is under way. */
+    /** Whether a confirmed link's work is under way, or still stopping after it was called off. */
     get working(): boolean {
-      return !!current?.work;
+      return unsettled.size > 0;
     }
   };
 }

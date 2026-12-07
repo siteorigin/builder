@@ -965,15 +965,16 @@ export function Editor() {
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
-    // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any.
-    const still = opts?.replaces === undefined ? undefined : { replaces: opts.replaces };
+    // A retry (a repaired project, a project beside the folder chosen) is still for the missing entry, if any, and still
+    // shows the page a link asked for.
+    const still = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
     const sayDamaged = damagedReply(askedIn, (d) => openProject(d, still));
     let findInstead: (() => void) | null = null;
     void api.projects
       .open(
         dir,
-        opts?.folder || opts?.replaces !== undefined || opts?.recent
-          ? { folder: opts.folder, replaces: opts.replaces, recent: opts.recent }
+        opts?.folder || opts?.replaces !== undefined || opts?.recent || opts?.page
+          ? { folder: opts.folder, replaces: opts.replaces, recent: opts.recent, page: opts.page }
           : undefined
       )
       .then(

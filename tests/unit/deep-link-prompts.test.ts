@@ -11,7 +11,14 @@ const STORE = '../../src/renderer/src/store';
 const UI = '../../src/renderer/src/components/ui';
 const LINKS = '../../src/renderer/src/lib/deep-links';
 
-type Links = typeof import('../../src/renderer/src/lib/deep-links');
+interface Links {
+  linkPrompt(): DeepLinkPrompt | null;
+  watchLinkPrompt(fn: () => void): () => void;
+  endLinkPrompt(id: number): void;
+  takeLinkPrompt(prompt: DeepLinkPrompt): void;
+  registerLinkOpener(opener: { busy: () => boolean; open: (dir: string, page?: string) => void }): () => void;
+  openLinked(dir: string, page?: string): void;
+}
 let links: Links;
 let getState: () => { toasts: { text: string; kind: string }[] };
 let setState: (patch: Record<string, unknown>) => void;
@@ -63,6 +70,12 @@ describe('a link’s prompt in the editor', () => {
     // Offered again after it was answered (a re-offer that crossed the answer): still not shown again.
     links.takeLinkPrompt(p);
     expect(links.linkPrompt()).toBeNull();
+    // Nor once a later one has been and gone.
+    const q = folder();
+    links.takeLinkPrompt(q);
+    links.endLinkPrompt(q.id);
+    links.takeLinkPrompt(p);
+    expect(links.linkPrompt()).toBeNull();
     off();
     expect(answers).not.toHaveBeenCalled();
   });
@@ -75,6 +88,29 @@ describe('a link’s prompt in the editor', () => {
       kind: 'error'
     });
     expect(answers).toHaveBeenCalledWith(nextId, 'dismiss');
+  });
+
+  it('says why a refused link opened nothing even over an open dialog', () => {
+    openDialogs.push({});
+    links.takeLinkPrompt({ id: ++nextId, kind: 'refused', reason: 'The link has "x", which it cannot have.' });
+    expect(getState().toasts.at(-1)?.text).toBe('This siteorigin:// link can’t be opened. The link has "x", which it cannot have.');
+    expect(answers.mock.calls).toEqual([[nextId, 'dismiss']]);
+  });
+
+  it('is set aside while the project is being closed to leave', () => {
+    setState({ leaving: true });
+    const p = folder();
+    links.takeLinkPrompt(p);
+    expect(links.linkPrompt()).toBeNull();
+    expect(answers).toHaveBeenCalledWith(p.id, 'dismiss');
+  });
+
+  it('is set aside when no screen can open its folder', () => {
+    offOpener();
+    const p = folder();
+    links.takeLinkPrompt(p);
+    expect(links.linkPrompt()).toBeNull();
+    expect(answers).toHaveBeenCalledWith(p.id, 'dismiss');
   });
 
   it('is set aside, never held for later, while a dialog is open', () => {
@@ -97,11 +133,15 @@ describe('a link’s prompt in the editor', () => {
 
   it('opens a confirmed link’s folder on the screen on show, with its page', () => {
     links.openLinked('/Users/sam/SiteOrigin/bakery', '/about/');
-    expect(opened).toEqual([['/Users/sam/SiteOrigin/bakery', '/about/']]);
+    links.openLinked('/Users/sam/SiteOrigin/mill', undefined);
+    expect(opened).toEqual([
+      ['/Users/sam/SiteOrigin/bakery', '/about/'],
+      ['/Users/sam/SiteOrigin/mill', undefined]
+    ]);
     // A screen gone, or busy with an open of its own: the folder is named, to open by hand.
     busy = true;
     links.openLinked('/Users/sam/SiteOrigin/bakery', undefined);
-    expect(opened).toHaveLength(1);
+    expect(opened).toHaveLength(2);
     expect(getState().toasts.at(-1)?.text).toContain('/Users/sam/SiteOrigin/bakery is ready');
   });
 });

@@ -7,16 +7,18 @@
  * The person's own Git and SSH settings stay in force, since a team's repository is usually private: its credential
  * helper, its SSH keys and hosts, its proxy. Only what would let the repository run something of its own while it is
  * cloned, before the project is ever trusted, is turned off on the command line, which takes precedence over every
- * setting: hooks (a hooks folder named relative to the work tree would be the clone's own), the file system monitor,
- * submodules, Git LFS's download filter, and every transport but HTTPS and SSH. Nothing is asked for (no password
- * prompt, no SSH passphrase window), and a clone that takes longer than CLONE_TIMEOUT_MS is stopped.
+ * setting: hooks (looked for in an empty folder of the app's own, since a hooks folder named relative to the work tree
+ * would be the clone's), the file system monitor, submodules, Git LFS's download filter, and every transport but HTTPS
+ * and SSH. What is fetched is checked as it arrives (fetch.fsckObjects), so a malformed object never reaches the rest of
+ * Git. Nothing is asked for (no password prompt, no SSH passphrase window), and a clone that takes longer than
+ * CLONE_TIMEOUT_MS is stopped.
  *
  * The clone goes into a new folder made for it, and a clone that fails, is cancelled or times out leaves nothing:
  * the folder is removed once Git has ended. A clone that worked stays, whatever happens to the project's opening.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { lstatSync, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import type { DeepLinkOutcome } from '@shared/deep-link';
@@ -27,8 +29,12 @@ import { endTree, type SpawnFn } from './runtime/process-tree';
 export const CLONE_TIMEOUT_MS = 10 * 60_000;
 /** The most of Git's error output kept, to say why a clone failed. */
 const MAX_STDERR = 16 * 1024;
+/** How long a stopped Git has to end before the clone stops waiting for it: its helpers may outlive it. */
+export const KILL_GRACE_MS = 10_000;
+/** The largest project file read before the project is trusted that a project opened from a link may have. */
+const MAX_PRE_TRUST_BYTES = 64 * 1024 * 1024;
 
-/** The Git arguments for a clone of `link` into `destination`, hooks looked for in `hooksPath` (a folder that is never there). */
+/** The Git arguments for a clone of `link` into `destination`, hooks looked for in `hooksPath` (an empty folder). */
 export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: string, hooksPath: string): string[] {
   return [
     '-c',
@@ -41,6 +47,8 @@ export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: 
     'core.protectNTFS=true',
     '-c',
     'core.protectHFS=true',
+    '-c',
+    'fetch.fsckObjects=true',
     'clone',
     '--no-recurse-submodules',
     // No template folder, so no hooks of the person's own templates are copied in either.
@@ -62,12 +70,15 @@ export function cloneEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     if (v === undefined) continue;
     // GIT_DIR, GIT_CONFIG_PARAMETERS and the like would change what is cloned and how; SSH's own command is kept.
     if (/^GIT_/i.test(k) && !/^GIT_SSH(_COMMAND|_VARIANT)?$/i.test(k)) continue;
+    if (/^SSH_ASKPASS$/i.test(k)) continue;
     env[k] = v;
   }
   return {
     ...env,
     GIT_ALLOW_PROTOCOL: 'https:ssh',
     GIT_TERMINAL_PROMPT: '0',
+    // Empty, so Git asks no password program either (core.askPass included): a saved credential, or nothing.
+    GIT_ASKPASS: '',
     GIT_LFS_SKIP_SMUDGE: '1',
     // No passphrase or password window from SSH or Git Credential Manager: a key in the agent, or nothing.
     SSH_ASKPASS_REQUIRE: 'never',
@@ -76,18 +87,22 @@ export function cloneEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** A new folder in `parent` for a clone of `name`: `name`, then `name-2` and on, the first that is not there. */
-export function cloneDestination(parent: string, name: string, exists: (path: string) => boolean = pathExists): string {
-  for (let i = 1; i < 1000; i++) {
+export async function cloneDestination(
+  parent: string,
+  name: string,
+  exists: (path: string) => boolean | Promise<boolean> = pathExists
+): Promise<string> {
+  for (let i = 1; i < 100; i++) {
     const candidate = join(parent, i === 1 ? name : `${name}-${i}`);
-    if (!exists(candidate)) return candidate;
+    if (!(await exists(candidate))) return candidate;
   }
   return join(parent, `${name}-${randomUUID().slice(0, 8)}`);
 }
 
 /** Whether anything is at `path`: a link that leads nowhere counts. */
-function pathExists(path: string): boolean {
+async function pathExists(path: string): Promise<boolean> {
   try {
-    lstatSync(path);
+    await fs.lstat(path);
     return true;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code !== 'ENOENT';
@@ -101,6 +116,8 @@ export interface CloneOptions {
   destination: string;
   signal: AbortSignal;
   timeoutMs?: number;
+  /** KILL_GRACE_MS, shorter in tests. */
+  killGraceMs?: number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   spawn?: SpawnFn;
@@ -128,8 +145,13 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
   }
   const result = await runGit(opts, platform, spawn);
   if (!result.ok) {
-    await fs.rm(destination, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
-    return result;
+    const removed = await fs.rm(destination, { recursive: true, force: true, maxRetries: 3 }).then(
+      () => true,
+      () => false
+    );
+    if (removed) return result;
+    const left = `What it had cloned, in ${destination}, could not be removed.`;
+    return { ...result, message: result.message ? `${result.message} ${left}` : left };
   }
   const dir = await projectFolder(destination, link.path);
   if (!dir)
@@ -142,8 +164,22 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
 
 type GitResult = { ok: true } | { ok: false; message: string; canceled?: boolean };
 
-function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): Promise<GitResult> {
-  const hooksPath = join(tmpdir(), `siteorigin-no-hooks-${randomUUID()}`);
+async function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): Promise<GitResult> {
+  // Made here, empty and the app's own (mkdtemp makes it for this user alone), so no hook can be found in it.
+  let hooksPath: string;
+  try {
+    hooksPath = await fs.mkdtemp(join(tmpdir(), 'siteorigin-no-hooks-'));
+  } catch (e) {
+    return { ok: false, message: `The repository could not be cloned: ${(e as Error).message}` };
+  }
+  try {
+    return await runGitWith(opts, platform, spawn, hooksPath);
+  } finally {
+    await fs.rm(hooksPath, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+function runGitWith(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn, hooksPath: string): Promise<GitResult> {
   return new Promise((resolve) => {
     let stderr = '';
     let ended: 'canceled' | 'timeout' | null = null;
@@ -162,10 +198,13 @@ function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): 
       resolve({ ok: false, message: gitMissing(e) });
       return;
     }
+    let grace: ReturnType<typeof setTimeout> | undefined;
     const stop = (why: 'canceled' | 'timeout') => {
       if (ended) return;
       ended = why;
       endTree(child, platform, 'SIGKILL', spawn);
+      // A helper that outlived Git and kept its output open would hold the clone, and quitting, without end.
+      grace = setTimeout(() => settle(), opts.killGraceMs ?? KILL_GRACE_MS);
     };
     const onAbort = () => stop('canceled');
     opts.signal.addEventListener('abort', onAbort, { once: true });
@@ -179,6 +218,7 @@ function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(grace);
       opts.signal.removeEventListener('abort', onAbort);
       resolve(r);
     };
@@ -186,14 +226,15 @@ function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): 
       // Never started: no process to wait for.
       if (child.pid === undefined) finish({ ok: false, message: gitMissing(e) });
     });
-    // Once Git and everything it started have let go of the folder.
-    child.on('close', (code) => {
+    /** Once Git and everything it started have let go of the folder (`code`), or a stopped one is given up on. */
+    const settle = (code?: number | null) => {
       if (ended === 'canceled') return finish({ ok: false, canceled: true, message: 'The clone was cancelled.' });
       if (ended === 'timeout')
         return finish({ ok: false, message: 'Cloning the repository took longer than 10 minutes, so it was stopped.' });
       if (code === 0) return finish({ ok: true });
       finish({ ok: false, message: failure(stderr) });
-    });
+    };
+    child.on('close', (code) => settle(code));
     if (opts.signal.aborted) stop('canceled');
   });
 }
@@ -229,4 +270,22 @@ export async function projectFolder(destination: string, sub: string | undefined
   }
   const [real, root] = await Promise.all([fs.realpath(at).catch(() => null), fs.realpath(destination).catch(() => null)]);
   return real && root && real.startsWith(root.endsWith(sep) ? root : root + sep) ? at : null;
+}
+
+/**
+ * Why the project folder `dir` of a clone can't be opened from a link, or null when it can: one of `files`, the ones
+ * the open reads before the project is trusted (its build configuration and its manifest), is a link, something other
+ * than a file, or too large to read. Those reads follow links, so a repository could otherwise point one at a device or
+ * a file elsewhere on this computer.
+ */
+export async function preTrustProblem(dir: string, files: readonly string[]): Promise<string | null> {
+  for (const file of files) {
+    const st = await fs.lstat(join(dir, file)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
+    if (st === null) continue;
+    if (st instanceof Error) return `its ${file} could not be read`;
+    if (st.isSymbolicLink()) return `its ${file} is a link`;
+    if (!st.isFile()) return `its ${file} is not a file`;
+    if (st.size > MAX_PRE_TRUST_BYTES) return `its ${file} is too large to read`;
+  }
+  return null;
 }

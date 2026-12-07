@@ -605,3 +605,37 @@ describe('screenshots swept as a project opens (#4538)', () => {
     await vi.waitFor(() => expect(existsSync(orphan)).toBe(false), { timeout: 5000 });
   });
 });
+
+describe('the page a siteorigin:// link opens a project on (#4578)', () => {
+  it('is shown in place of the page the project was left on', async () => {
+    const { c, parent } = setup();
+    const dir = await create(c, parent, 'Linked Bakery');
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_linkabout', title: 'About', route: '/about/' }] })).ok).toBe(
+      true
+    );
+    const home = Object.values(c.session!.state.pages).find((p) => p.route === '/')!;
+    // Left on About, the link asks for the home page.
+    c.saveLocalState({ pageId: 'pg_linkabout', rightTab: 'styles' }, opening(c));
+    await c.close();
+    expect(await c.open(dir, { page: '/' })).toEqual({ ok: true });
+    expect(c.snapshot()!.localState).toMatchObject({ pageId: home.id, rightTab: 'styles' });
+    expect(c.snapshot()!.recoveryNotes).toEqual([]);
+    // And the other way round: the page asked for, not the home page.
+    await c.close();
+    expect(await c.open(dir, { page: '/about/' })).toEqual({ ok: true });
+    expect(c.snapshot()!.localState.pageId).toBe('pg_linkabout');
+  });
+
+  it('leaves the project where it was, and says why, when it has no page at that address', async () => {
+    const { c, parent } = setup();
+    const dir = await create(c, parent, 'Linked Mill');
+    const home = Object.values(c.session!.state.pages).find((p) => p.route === '/')!;
+    c.saveLocalState({ pageId: home.id, rightTab: 'styles' }, opening(c));
+    await c.close();
+    expect(await c.open(dir, { page: '/menu/' })).toEqual({ ok: true });
+    expect(c.snapshot()!.localState).toMatchObject({ pageId: home.id, rightTab: 'styles' });
+    expect(c.snapshot()!.recoveryNotes).toEqual([
+      'The link asked for the page at /menu/, which this project doesn’t have, so the project opens where it was left.'
+    ]);
+  });
+});

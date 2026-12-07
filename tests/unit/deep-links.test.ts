@@ -5,13 +5,19 @@ import { COOLDOWN_MS, createDeepLinks, linkInArgs, type RepoLink } from '../../s
 type Win = { id: number };
 
 const FOLDER = 'siteorigin://open?folder=%2FUsers%2Fsam%2Fbakery';
-const REPO = `siteorigin://open?repo=${encodeURIComponent('https://github.com/siteorigin/bakery.git')}&branch=main&page=%2Fabout`;
+const REPO = `siteorigin://open?repo=${encodeURIComponent('https://github.com/siteorigin/bakery.git')}&branch=main&path=site&page=%2Fabout`;
 
 /**
  * A router over a fake window and a fake clock. Every prompt sent, folder opened and clone started is recorded; a clone
  * runs until the test settles it, and says when it was called off.
  */
-function setup({ window = { id: 1 } as Win | null } = {}) {
+function setup({
+  window = { id: 1 } as Win | null,
+  // How a clone answers being called off: at once, or only when the test settles it (still stopping meanwhile).
+  settleOnAbort = true,
+  destination = async (name: string) => `/Users/sam/SiteOrigin/${name}`,
+  destinationTimeoutMs = undefined as number | undefined
+} = {}) {
   const state = { window, opens: 0, now: 0 };
   const sent: DeepLinkPrompt[] = [];
   const folders: string[] = [];
@@ -21,7 +27,8 @@ function setup({ window = { id: 1 } as Win | null } = {}) {
     window: () => state.window,
     openWindow: () => void state.opens++,
     send: (_w, prompt) => sent.push(prompt),
-    destination: async (name) => `/Users/sam/SiteOrigin/${name}`,
+    destination,
+    destinationTimeoutMs,
     openFolder: async (folder) => {
       folders.push(folder);
       return { ok: true, dir: folder };
@@ -29,7 +36,7 @@ function setup({ window = { id: 1 } as Win | null } = {}) {
     clone: (link, destination, signal) =>
       new Promise<DeepLinkOutcome>((resolve) => {
         clones.push({ link, destination, signal, settle: resolve });
-        signal.addEventListener('abort', () => resolve({ ok: false, canceled: true }));
+        if (settleOnAbort) signal.addEventListener('abort', () => resolve({ ok: false, canceled: true }));
       }),
     now: () => state.now
   });
@@ -70,10 +77,34 @@ describe('deep links: asking', () => {
         host: 'github.com',
         transport: 'https',
         branch: 'main',
+        path: 'site',
         page: '/about/',
         destination: '/Users/sam/SiteOrigin/bakery'
       }
     ]);
+  });
+
+  it('takes no second link while the first one’s folder is still being decided', async () => {
+    let decide!: (dir: string) => void;
+    const { router, sent, state } = setup({ destination: () => new Promise<string>((r) => (decide = r)) });
+    router.ready(state.window!);
+    expect(router.receive(REPO)).toBe(true);
+    expect(router.receive(FOLDER)).toBe(false);
+    expect(sent).toEqual([]);
+    decide('/Users/sam/SiteOrigin/bakery');
+    await tick();
+    expect(sent.map((p) => [p.id, p.kind])).toEqual([[1, 'repo']]);
+  });
+
+  it('drops a repository link whose folder takes too long to decide, and takes the next', async () => {
+    const { router, sent, state } = setup({ destination: () => new Promise<string>(() => undefined), destinationTimeoutMs: 5 });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(router.pending).toBeNull();
+    expect(sent).toEqual([]);
+    expect(router.receive(FOLDER)).toBe(true);
+    expect(sent.map((p) => p.kind)).toEqual(['folder']);
   });
 
   it('says why a link was refused, and starts nothing for it', async () => {
@@ -85,6 +116,22 @@ describe('deep links: asking', () => {
     expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
     expect(folders).toEqual([]);
     expect(clones).toEqual([]);
+    expect(router.pending).toBeNull();
+  });
+
+  it('refuses one bad link a while at most, so a page can’t keep bringing the window up, and still takes good ones', async () => {
+    const { router, sent, state } = setup();
+    router.ready(state.window!);
+    expect(router.receive('siteorigin://open?x=1')).toBe(true);
+    expect(await router.answer(1, 'dismiss')).toEqual({ ok: false });
+    // Dropped unsaid: receive's false is what keeps the window where it is.
+    expect(router.receive('siteorigin://open?x=2')).toBe(false);
+    expect(sent.map((p) => p.kind)).toEqual(['refused']);
+    expect(router.receive(FOLDER)).toBe(true);
+    expect(await router.answer(2, 'dismiss')).toEqual({ ok: false });
+    state.now += COOLDOWN_MS;
+    expect(router.receive('siteorigin://open?x=3')).toBe(true);
+    expect(sent.map((p) => p.kind)).toEqual(['refused', 'folder', 'refused']);
   });
 
   it('drops a link that arrives while another is being asked about, so the question can’t change under the author', async () => {
@@ -113,6 +160,10 @@ describe('deep links: answering', () => {
     // Answered: confirming again does nothing more.
     expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
     expect(folders).toEqual(['/Users/sam/bakery']);
+    // The next link has the next ID: the old one opens nothing of it.
+    router.receive('siteorigin://open?folder=%2FUsers%2Fsam%2Fmill');
+    expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
+    expect(await router.answer(2, 'confirm')).toEqual({ ok: true, dir: '/Users/sam/mill' });
   });
 
   it('starts nothing on Cancel, and drops every link for a while after it', async () => {
@@ -129,6 +180,7 @@ describe('deep links: answering', () => {
     expect(clones).toEqual([]);
     state.now += COOLDOWN_MS - 1;
     expect(router.receive(FOLDER)).toBe(false);
+    expect(router.receive(REPO)).toBe(false);
     expect(sent).toHaveLength(1);
     state.now += 1;
     expect(router.receive(FOLDER)).toBe(true);
@@ -153,7 +205,12 @@ describe('deep links: answering', () => {
     await tick();
     expect(clones).toHaveLength(1);
     expect(clones[0].destination).toBe('/Users/sam/SiteOrigin/bakery');
-    expect(clones[0].link.repo.url).toBe('https://github.com/siteorigin/bakery.git');
+    expect(clones[0].link).toMatchObject({
+      repo: { url: 'https://github.com/siteorigin/bakery.git' },
+      branch: 'main',
+      path: 'site',
+      page: '/about/'
+    });
     expect(router.working).toBe(true);
     // A second Confirm while it clones starts no second clone.
     expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
@@ -170,6 +227,9 @@ describe('deep links: answering', () => {
     await tick();
     const answer = router.answer(1, 'confirm');
     await tick();
+    // A Cancel for another ID leaves it be.
+    expect(await router.answer(9, 'cancel')).toEqual({ ok: false });
+    expect(clones[0].signal.aborted).toBe(false);
     expect(await router.answer(1, 'cancel')).toEqual({ ok: false, canceled: true });
     expect(clones[0].signal.aborted).toBe(true);
     expect(await answer).toEqual({ ok: false, canceled: true });
@@ -210,6 +270,9 @@ describe('deep links: the window and the app going', () => {
     await tick();
     const answer = router.answer(1, 'confirm');
     await tick();
+    // Another window's page going is nothing to it.
+    router.unready({ id: 2 });
+    expect(clones[0].signal.aborted).toBe(false);
     router.unready(state.window!);
     expect(clones[0].signal.aborted).toBe(true);
     expect(await answer).toEqual({ ok: false, canceled: true });
@@ -246,6 +309,30 @@ describe('deep links: the window and the app going', () => {
     expect(router.receive(FOLDER)).toBe(false);
   });
 
+  it('counts a clone called off with its window as under way until it has stopped, so quitting waits for it', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    const answer = router.answer(1, 'confirm');
+    await tick();
+    state.window = null;
+    router.closed({ id: 1 });
+    expect(clones[0].signal.aborted).toBe(true);
+    expect(router.pending).toBeNull();
+    // Still stopping and removing what it made: a quit now (and again) waits for it.
+    expect(router.working).toBe(true);
+    let quit = false;
+    const waiting = router.cancelWork().then(() => (quit = true));
+    void router.cancelWork();
+    await tick();
+    expect(quit).toBe(false);
+    clones[0].settle({ ok: false, canceled: true });
+    await waiting;
+    expect(router.working).toBe(false);
+    expect(await answer).toEqual({ ok: false, canceled: true });
+  });
+
   it('drops a link whose window could not be brought up', () => {
     const { router, state } = setup({ window: null });
     router.receive(FOLDER);
@@ -259,6 +346,7 @@ describe('linkInArgs', () => {
   it('finds the one whole siteorigin: argument of a launch', () => {
     expect(linkInArgs(['/app/SiteOrigin Builder.exe', '--', FOLDER])).toBe(FOLDER);
     expect(linkInArgs(['/app/siteorigin-builder', '--no-sandbox'])).toBeNull();
+    expect(linkInArgs(['app', 'SiteOrigin://open?folder=%2Fa%2Fb'])).toBe('SiteOrigin://open?folder=%2Fa%2Fb');
     // Two links, or one inside another argument, is none.
     expect(linkInArgs(['app', FOLDER, REPO])).toBeNull();
     expect(linkInArgs(['app', `--flag=${FOLDER}`])).toBeNull();
@@ -280,7 +368,9 @@ describe('deep links: logging', () => {
       log
     });
     router.receive(FOLDER);
+    expect(log).not.toHaveBeenCalled();
     router.receive(FOLDER);
+    expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('another is being asked about'));
   });
 });

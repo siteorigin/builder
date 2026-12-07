@@ -1,13 +1,21 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseDeepLink } from '../../src/shared/deep-link';
 import type { RepoLink } from '../../src/main/deep-links';
-import { cloneArgs, cloneDestination, cloneEnv, cloneRepository, failure, projectFolder } from '../../src/main/deep-link-clone';
+import {
+  cloneArgs,
+  cloneDestination,
+  cloneEnv,
+  cloneRepository,
+  failure,
+  preTrustProblem,
+  projectFolder
+} from '../../src/main/deep-link-clone';
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -36,14 +44,14 @@ interface Run {
  * A stand-in for Git: `act` decides what each run does (write files, print, exit). Killing it ends it as a signal
  * would, once its stream has closed.
  */
-function fakeGit(act: (run: Run) => void) {
+function fakeGit(act: (run: Run) => void, { closeOnKill = true } = {}) {
   const runs: Run[] = [];
   const spawn = (file: string, args: string[], opts: SpawnOptions) => {
     const child = Object.assign(new EventEmitter(), {
       stderr: new PassThrough(),
       pid: undefined,
       kill: vi.fn(() => {
-        setImmediate(() => child.emit('close', null, 'SIGKILL'));
+        if (closeOnKill) setImmediate(() => child.emit('close', null, 'SIGKILL'));
         return true;
       })
     });
@@ -73,6 +81,8 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'core.protectNTFS=true',
       '-c',
       'core.protectHFS=true',
+      '-c',
+      'fetch.fsckObjects=true',
       'clone',
       '--no-recurse-submodules',
       '--template=',
@@ -83,7 +93,14 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'https://github.com/siteorigin/bakery.git',
       '/Users/sam/SiteOrigin/bakery'
     ]);
-    expect(cloneArgs(repoLink(), '/d', '/h')).not.toContain('--branch');
+    expect(cloneArgs(repoLink(), '/d', '/h').slice(-6)).toEqual([
+      'clone',
+      '--no-recurse-submodules',
+      '--template=',
+      '--',
+      'https://github.com/siteorigin/bakery.git',
+      '/d'
+    ]);
   });
 
   it('allows HTTPS and SSH only, asks for nothing, skips Git LFS downloads, and drops Git variables that would redirect it', () => {
@@ -96,6 +113,10 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       GIT_CONFIG_COUNT: '1',
       GIT_ALLOW_PROTOCOL: 'file:ext',
       GIT_TERMINAL_PROMPT: '1',
+      GIT_ASKPASS: '/usr/local/bin/ask',
+      SSH_ASKPASS: '/usr/local/bin/ssh-ask',
+      // Windows keeps the case a variable was set in.
+      Git_Config_Global: 'C:\\evil\\gitconfig',
       GIT_SSH_COMMAND: 'ssh -i ~/.ssh/work'
     });
     expect(env).toEqual({
@@ -105,23 +126,31 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       GIT_SSH_COMMAND: 'ssh -i ~/.ssh/work',
       GIT_ALLOW_PROTOCOL: 'https:ssh',
       GIT_TERMINAL_PROMPT: '0',
+      GIT_ASKPASS: '',
       GIT_LFS_SKIP_SMUDGE: '1',
       SSH_ASKPASS_REQUIRE: 'never',
       GCM_INTERACTIVE: 'never'
     });
   });
 
-  it('chooses a new folder named after the repository', () => {
+  it('chooses a new folder named after the repository', async () => {
     const taken = new Set(['/p/bakery', '/p/bakery-2']);
-    expect(cloneDestination('/p', 'bakery', (p) => taken.has(p))).toBe('/p/bakery-3');
-    expect(cloneDestination('/p', 'cafe', (p) => taken.has(p))).toBe('/p/cafe');
+    expect(await cloneDestination('/p', 'bakery', (p) => taken.has(p))).toBe('/p/bakery-3');
+    expect(await cloneDestination('/p', 'cafe', (p) => taken.has(p))).toBe('/p/cafe');
+  });
+
+  it.skipIf(process.platform === 'win32')('counts a link that leads nowhere as taken', async () => {
+    const parent = tmp();
+    symlinkSync(join(parent, 'gone'), join(parent, 'bakery'));
+    expect(await cloneDestination(parent, 'bakery')).toBe(join(parent, 'bakery-2'));
   });
 
   it('says why Git failed in its own words, plain text only', () => {
     expect(failure("Cloning into 'x'...\nremote: Repository not found.\nfatal: repository 'https://github.com/o/r/' not found\n")).toBe(
       "The repository could not be cloned: repository 'https://github.com/o/r/' not found"
     );
-    expect(failure('fatal: bad \u001b[31mthing‮\n')).toBe('The repository could not be cloned: bad [31mthing');
+    expect(failure('fatal: bad \u001b[31mthing\u202e\n')).toBe('The repository could not be cloned: bad [31mthing');
+    expect(failure('error: first\nfatal: last\n')).toBe('The repository could not be cloned: last');
     expect(failure('')).toBe('The repository could not be cloned.');
   });
 });
@@ -130,7 +159,10 @@ describe('the clone a link asks for: running it', () => {
   it('runs the computer’s Git with no shell and no input, and opens the clone, or the project folder in it', async () => {
     const parent = tmp();
     const destination = join(parent, 'bakery');
+    let hooksDuring: string[] | null = null;
     const git = fakeGit((run) => {
+      const at = run.args.find((a) => a.startsWith('core.hooksPath='))!.slice('core.hooksPath='.length);
+      hooksDuring = existsSync(at) ? readdirSync(at) : null;
       mkdirSync(join(destination, 'sites', 'main'), { recursive: true });
       exit(run, 0);
     });
@@ -149,8 +181,11 @@ describe('the clone a link asks for: running it', () => {
     expect(run.file).toBe('/usr/bin/git');
     expect(run.opts).toMatchObject({ shell: false, stdio: ['ignore', 'ignore', 'pipe'], cwd: parent, detached: true });
     expect(run.opts.env).toMatchObject({ GIT_ALLOW_PROTOCOL: 'https:ssh', GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1' });
-    // Hooks are looked for in a folder that is never made.
-    const hooks = run.args[run.args.indexOf('-c', 2) + 1].replace('core.hooksPath=', '');
+    // Hooks are looked for in an empty folder of the app's own, there while Git runs and removed after.
+    expect(run.args.slice(2, 4)).toEqual(['-c', expect.stringMatching(/^core\.hooksPath=.*siteorigin-no-hooks-/)]);
+    const hooks = run.args[3].slice('core.hooksPath='.length);
+    expect(isAbsolute(hooks)).toBe(true);
+    expect(hooksDuring).toEqual([]);
     expect(existsSync(hooks)).toBe(false);
   });
 
@@ -159,6 +194,8 @@ describe('the clone a link asks for: running it', () => {
     const git = fakeGit((run) => {
       writeFileSync(join(destination, 'half'), 'x');
       run.child.stderr.write("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n");
+      // Output that follows, in a chunk of its own, keeps what was said before it.
+      run.child.stderr.write('Receiving objects: 100%\r\n');
       exit(run, 128);
     });
     const r = await cloneRepository({ git: 'git', link: repoLink(), destination, signal: new AbortController().signal, spawn: git.spawn });
@@ -172,20 +209,46 @@ describe('the clone a link asks for: running it', () => {
   it('stops Git on Cancel, waits for it to end, then removes what it made', async () => {
     const destination = join(tmp(), 'bakery');
     const abort = new AbortController();
-    const git = fakeGit(() => {
-      writeFileSync(join(destination, 'half'), 'x');
-      abort.abort();
-    });
-    const r = await cloneRepository({
+    const git = fakeGit(
+      () => {
+        writeFileSync(join(destination, 'half'), 'x');
+        abort.abort();
+      },
+      { closeOnKill: false }
+    );
+    let done = false;
+    const cloning = cloneRepository({
       git: 'git',
       link: repoLink(),
       destination,
       signal: abort.signal,
       spawn: git.spawn,
       platform: 'darwin'
+    }).then((r) => ((done = true), r));
+    await vi.waitFor(() => expect(git.runs[0]?.child.kill).toHaveBeenCalledWith('SIGKILL'));
+    // Told to stop, but not ended yet: nothing is removed under it.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    expect(existsSync(join(destination, 'half'))).toBe(true);
+    git.runs[0].child.emit('close', null, 'SIGKILL');
+    expect(await cloning).toMatchObject({ ok: false, canceled: true });
+    expect(existsSync(destination)).toBe(false);
+  });
+
+  it('stops waiting for a stopped Git that never ends, and still removes what it made', async () => {
+    const destination = join(tmp(), 'bakery');
+    const abort = new AbortController();
+    const git = fakeGit(() => abort.abort(), { closeOnKill: false });
+    const r = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination,
+      signal: abort.signal,
+      spawn: git.spawn,
+      platform: 'darwin',
+      killGraceMs: 20
     });
     expect(r).toMatchObject({ ok: false, canceled: true });
-    expect(git.runs[0].child.kill).toHaveBeenCalledWith('SIGKILL');
     expect(existsSync(destination)).toBe(false);
   });
 
@@ -217,15 +280,30 @@ describe('the clone a link asks for: running it', () => {
     expect(existsSync(join(destination, 'mine.txt'))).toBe(true);
   });
 
+  it('says why when the folder can’t be made, and starts nothing', async () => {
+    const parent = join(tmp(), 'projects');
+    writeFileSync(parent, 'a file where the folder would be');
+    const git = fakeGit((run) => exit(run, 0));
+    const r = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination: join(parent, 'bakery'),
+      signal: new AbortController().signal,
+      spawn: git.spawn
+    });
+    expect(r).toEqual({ ok: false, message: expect.stringMatching(/^The folder for the repository could not be made: /) });
+    expect(git.runs).toEqual([]);
+  });
+
   it('starts nothing, and makes no folder, when cancelled before it begins', async () => {
-    const destination = join(tmp(), 'bakery');
+    const destination = join(tmp(), 'missing-parent', 'bakery');
     const abort = new AbortController();
     abort.abort();
     const git = fakeGit((run) => exit(run, 0));
     const r = await cloneRepository({ git: 'git', link: repoLink(), destination, signal: abort.signal, spawn: git.spawn });
     expect(r).toEqual({ ok: false, canceled: true });
     expect(git.runs).toEqual([]);
-    expect(existsSync(destination)).toBe(false);
+    expect(existsSync(dirname(destination))).toBe(false);
   });
 
   it('says so when Git can’t be started, leaving nothing', async () => {
@@ -235,6 +313,17 @@ describe('the clone a link asks for: running it', () => {
     };
     const r = await cloneRepository({ git: 'git', link: repoLink(), destination, signal: new AbortController().signal, spawn });
     expect(r).toEqual({ ok: false, message: 'Git could not be started, so the repository was not cloned.' });
+    expect(existsSync(destination)).toBe(false);
+    // Or says so as it fails to start, as Node usually does.
+    const late = fakeGit((run) => run.child.emit('error', Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' })));
+    const again = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination,
+      signal: new AbortController().signal,
+      spawn: late.spawn
+    });
+    expect(again).toEqual({ ok: false, message: 'Git could not be started, so the repository was not cloned.' });
     expect(existsSync(destination)).toBe(false);
   });
 });
@@ -257,14 +346,20 @@ describe('the project folder in a clone', () => {
     symlinkSync(elsewhere, join(clone, 'sites', 'main'));
     expect(await projectFolder(clone, 'sites/main')).toBeNull();
     // A link inside the clone too: the folder shown is never reached through one.
-    mkdirSync(join(clone, 'real'));
+    mkdirSync(join(clone, 'real', 'nested'), { recursive: true });
     symlinkSync(join(clone, 'real'), join(clone, 'alias'));
     expect(await projectFolder(clone, 'alias')).toBeNull();
+    // Nor through a link part of the way there.
+    expect(await projectFolder(clone, 'alias/nested')).toBeNull();
+    expect(await projectFolder(clone, 'real/nested')).toBe(join(clone, 'real', 'nested'));
   });
 
   it('keeps a clone that worked when the folder asked for is not in it, and says where it is', async () => {
     const destination = join(tmp(), 'bakery');
-    const git = fakeGit((run) => exit(run, 0));
+    const git = fakeGit((run) => {
+      writeFileSync(join(destination, 'README.md'), 'cloned');
+      exit(run, 0);
+    });
     const r = await cloneRepository({
       git: 'git',
       link: repoLink('&path=sites%2Fmain'),
@@ -273,6 +368,29 @@ describe('the project folder in a clone', () => {
       spawn: git.spawn
     });
     expect(r).toEqual({ ok: false, message: `The repository was cloned into ${destination}, but it has no folder sites/main to open.` });
-    expect(existsSync(destination)).toBe(true);
+    expect(readFileSync(join(destination, 'README.md'), 'utf8')).toBe('cloned');
+  });
+});
+
+describe('the files a project opened from a link has read before it is trusted', () => {
+  const FILES = ['package.json', 'siteorigin.project.json'];
+
+  it('may be absent or plain files', async () => {
+    const dir = tmp();
+    expect(await preTrustProblem(dir, FILES)).toBeNull();
+    writeFileSync(join(dir, 'package.json'), '{}');
+    expect(await preTrustProblem(dir, FILES)).toBeNull();
+  });
+
+  it('may not be something other than a file', async () => {
+    const dir = tmp();
+    mkdirSync(join(dir, 'siteorigin.project.json'));
+    expect(await preTrustProblem(dir, FILES)).toBe('its siteorigin.project.json is not a file');
+  });
+
+  it.skipIf(process.platform === 'win32')('may not be links, which would be followed to anything on this computer', async () => {
+    const dir = tmp();
+    symlinkSync('/dev/zero', join(dir, 'package.json'));
+    expect(await preTrustProblem(dir, FILES)).toBe('its package.json is a link');
   });
 });

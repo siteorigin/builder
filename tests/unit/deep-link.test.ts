@@ -242,3 +242,53 @@ describe('parseDeepLink: the link itself', () => {
     expect(link('siteorigin://open?folder=%2FUsers%2Fsam%2Fa+b')).toEqual({ kind: 'folder', folder: '/Users/sam/a+b' });
   });
 });
+
+describe('parseDeepLink: each rule on its own', () => {
+  /** Why a link was refused, or null when it was read. */
+  const why = (raw: string, opts: DeepLinkOptions = mac) => {
+    const r = parseDeepLink(raw, opts);
+    return r.ok ? null : r.reason;
+  };
+
+  it('refuses a value still encoded after it is decoded, even one that would otherwise be a folder', () => {
+    expect(why('siteorigin://open?folder=%2Fa%2520b')).toBe('The link\'s "folder" is encoded twice.');
+  });
+
+  it('refuses hidden characters, line and paragraph separators included', () => {
+    for (const c of ['%E2%80%A8', '%E2%80%A9', '%E2%80%AE', '%C2%AD'])
+      expect(why(`siteorigin://open?folder=%2FUsers%2Fsam${c}`), c).toBe('The link\'s "folder" has hidden or control characters.');
+  });
+
+  it('refuses an SSH user name that starts with a hyphen', () => {
+    expect(why(repo('ssh://-oProxyCommand@github.com/o/r.git'))).toBe('The link’s repository address has a user name that is not allowed.');
+  });
+
+  it('refuses a repository link for a newer version', () => {
+    expect(why(repo('https://github.com/o/r.git', '&v=2'))).toBe('The link is for a newer version of SiteOrigin Builder.');
+  });
+
+  it('refuses every local network suffix', () => {
+    for (const host of ['git.office.localdomain', 'git.home.arpa', 'git.corp', 'repo.internal'])
+      expect(why(repo(`https://${host}/o/r.git`)), host).toBe('The link’s repository host is a local network’s, not a public one.');
+  });
+
+  it('refuses a folder in the repository whose name ends in a dot or a space', () => {
+    for (const path of ['sites/main.', 'sites/main '])
+      expect(why(repo('https://github.com/o/r.git', `&path=${encodeURIComponent(path)}`)), path).toBe(
+        'The link’s folder in the repository has a part that is not allowed.'
+      );
+  });
+
+  it('reads SSH without a user name, a bare HTTPS address with no options, a literal "+", and Linux folders', () => {
+    expect(link(repo('ssh://git.example.org/team/site.git'))).toMatchObject({
+      repo: { url: 'ssh://git.example.org/team/site.git', transport: 'ssh', host: 'git.example.org' }
+    });
+    const bare = link(repo('https://github.com/o/r'));
+    expect(bare).toEqual({ kind: 'repo', repo: expect.objectContaining({ url: 'https://github.com/o/r' }) });
+    expect(link(repo('https://github.com/o/r', '&branch=a+b'))).toMatchObject({ branch: 'a+b' });
+    expect(link('siteorigin://open?folder=%2Fhome%2Fsam%2Fsite', { platform: 'linux' })).toEqual({
+      kind: 'folder',
+      folder: '/home/sam/site'
+    });
+  });
+});
