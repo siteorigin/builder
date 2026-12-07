@@ -1062,6 +1062,23 @@ const STARTS_EMPTY = new Set([
   'block.embed'
 ]);
 
+/**
+ * The component a pattern's tile draws: its first root component, or, when that is a plain section wrapping exactly one
+ * component (as Newsletter sign-up's does), the component inside, since the empty section says nothing about what it adds.
+ */
+export function patternShownComponent(tree: { rootIds: string[]; nodes: Record<string, GraphNode> }): string | undefined {
+  const first = tree.rootIds.map((id) => tree.nodes[id]).find((n) => n?.kind === 'instance');
+  if (!first || first.kind !== 'instance') return undefined;
+  if (first.componentId === 'layout.section') {
+    const inner = Object.values(first.slots ?? {}).flat();
+    if (inner.length === 1) {
+      const child = tree.nodes[inner[0]];
+      if (child?.kind === 'instance') return child.componentId;
+    }
+  }
+  return first.componentId;
+}
+
 function ItemIcon({ it }: { it: Item }) {
   return (
     <span className="ico">
@@ -1565,7 +1582,7 @@ export function InsertPanel() {
     .filter((o) => !guest || o.own)
     .flatMap((o) =>
       o.items.map((p): Item => {
-        const first = p.tree.rootIds.map((id) => p.tree.nodes[id]).find((n) => n?.kind === 'instance');
+        const shown = patternShownComponent(p.tree);
         return {
           key: `p:${o.pack.id}/${p.id}`,
           kind: 'section',
@@ -1573,7 +1590,7 @@ export function InsertPanel() {
           description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
           hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
           group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
-          spec: { componentId: first && first.kind === 'instance' ? first.componentId : undefined },
+          spec: { componentId: shown },
           pattern: { packId: o.pack.id, id: p.id },
           ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : {})
         };
