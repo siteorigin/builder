@@ -2966,6 +2966,8 @@ export function renderedContentKnown(
           // video's poster) shows none, and custom code may do anything with it.
           const shown = soImageReads(def).has(path);
           if (!shown && def.owner === 'theme') return;
+          // Beside the site's name the header's logo is decorative, so the brand is announced once (its `nameShown`).
+          if (which === 'shell.header' && path === 'logo' && shows?.has('siteName')) return;
           push({
             nodeId: reportId,
             kind: 'text',

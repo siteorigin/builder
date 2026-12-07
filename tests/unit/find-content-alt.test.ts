@@ -120,7 +120,7 @@ describe('finding alt text on pages', () => {
     ]);
   });
 
-  it('finds the shared header’s logo once, for every page that shows it', () => {
+  it('finds the shared header’s logo once, for every page that shows it, while the site’s name does not stand beside it', () => {
     const s = starter();
     const header = Object.values(s.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
     header.props.logo = { assetId: imageOf(s, 0), alt: 'Test Studio monogram' };
@@ -129,6 +129,10 @@ describe('finding alt text on pages', () => {
     expect(ms.map((m) => [m.field.where, m.field.label, m.field.sharedPages! > 1, m.blocked ?? null])).toEqual([
       ['Header', 'Logo › Alt text', true, null]
     ]);
+    // Beside the site's name the logo is decorative: the brand is announced once, by the name.
+    header.props.showSiteName = true;
+    expect(findContent(s, 'monogram')).toEqual([]);
+    header.props.showSiteName = false;
     const { after } = replace(s, ms, 'wordmark');
     const logo = Object.values(after.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance')!.props.logo;
     expect(logo).toEqual({ assetId: imageOf(s, 0), alt: 'Test Studio wordmark' });
@@ -137,7 +141,11 @@ describe('finding alt text on pages', () => {
   it('finds an image in a collection’s layout and opens it there', () => {
     const s = applyOperations(starter(), [{ type: 'collection.create', collectionId: 'posts', name: 'Posts' }]).state;
     const template = s.collections.posts.settings.template!;
-    template.nodes.n_band = { id: 'n_band', kind: 'image', image: { assetId: imageOf(s, 1), alt: 'A banner of studio sketches' } } as GraphNode;
+    template.nodes.n_band = {
+      id: 'n_band',
+      kind: 'image',
+      image: { assetId: imageOf(s, 1), alt: 'A banner of studio sketches' }
+    } as GraphNode;
     template.rootIds.push('n_band');
     const ms = findContent(s, 'studio sketches');
     expect(ms.map((m) => [m.field.where, m.blocked ?? null])).toEqual([['Posts layout', null]]);
@@ -262,7 +270,10 @@ describe('replacing alt text in a session', () => {
     const plan = planReplace(session.state, findContent(session.state, 'linen curtains'), 'wool drapes');
     expect(plan.error).toBeUndefined();
     expect(plan.operations.map((o) => o.type)).toEqual(['instance.setProp', 'node.setContent']);
-    const r = await session.apply({ operations: plan.operations, expectedRevision: session.revision }, { label: 'Replace “linen curtains”' });
+    const r = await session.apply(
+      { operations: plan.operations, expectedRevision: session.revision },
+      { label: 'Replace “linen curtains”' }
+    );
     expect(r.ok).toBe(true);
     expect(findContent(session.state, 'linen curtains')).toEqual([]);
     await session.undo();
