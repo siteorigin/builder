@@ -50,6 +50,7 @@ const BRIDGE = `
   window.__undone = [];
   const own = {
     saveLocalState: async (state, key) => void window.__saved.push([state, key]),
+    resolveConflict: async () => ({ ok: true, saved: [] }),
     apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length }),
     undoEntry: async (entryId, key) => (
       window.__undone.push([entryId, key]),
@@ -309,6 +310,37 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await expect.poll(() => receipt().textContent()).toBe('Change undone.');
     expect(await undo().count()).toBe(0);
     await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("health-summary")')).toBe(true);
+  });
+
+  it('takes back an earlier removal’s Undo once a rule change is History’s newest step (#4553)', async () => {
+    await open();
+    // A code component whose file was deleted outside the app, removed from the project here: its Undo takes back
+    // History's newest step.
+    const path = 'src/lib/components/Promo.svelte';
+    const conflict = {
+      path,
+      reason: 'Its file was deleted.',
+      kind: 'canonical',
+      diskMissing: true,
+      deletedCode: { definitionId: 'cmp_promo' }
+    };
+    const large = { severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } };
+    await page.evaluate(
+      `window.__project.components.cmp_promo = { id: 'cmp_promo', name: 'Promo', kind: 'code', sourcePath: ${json(path)}, props: [] };
+       window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 };
+       window.__send(${json([large])}, { conflicts: [${json(conflict)}] })`
+    );
+    await page.getByRole('button', { name: 'Remove Promo' }).click();
+    const undos = () => page.locator('.health-receipt').getByRole('button', { name: 'Undo' });
+    await expect.poll(() => receipt().allTextContents()).toEqual(['Promo was removed.']);
+    expect(await undos().count()).toBe(1);
+    // A rule changed since: History's newest step is the rule change, so only its own Undo is offered.
+    await page.getByRole('button', { name: 'Check options: Large files' }).click();
+    await page.getByRole('menuitem', { name: /^Turn off/ }).click();
+    await expect.poll(() => receipt().allTextContents()).toEqual(['Promo was removed.', 'Turned off “Large files” for this project.']);
+    expect(await undos().count()).toBe(1);
+    await undos().click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
   });
 
   it('lists a read-only project’s checks turned off with no way to change them (#4553)', async () => {

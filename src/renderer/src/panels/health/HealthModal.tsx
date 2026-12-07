@@ -335,11 +335,15 @@ export function HealthModal() {
     if (res?.ok) {
       setState({ healthRuleReceipt: null });
       setStatus('Change undone.');
-      requestAnimationFrame(() => summaryRef.current?.focus());
     } else
       setState({
         healthRuleReceipt: { text: res?.error?.message ?? 'That change could not be undone.', workspaceKey: receipt.workspaceKey }
       });
+    // Either way the Undo goes: focus it held carries on from the summary; focus taken elsewhere meanwhile stays there.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || !at.isConnected) summaryRef.current?.focus();
+    });
   };
   // The last export's measurement as the project's rules have it (#4553): a check turned off is gone, one changed is at its level.
   const manifest = snap?.state.manifest;
@@ -370,6 +374,12 @@ export function HealthModal() {
     setStatusUndo(then.undo ? { run: then.undo } : null);
   };
   const summaryId = useId();
+  // A rule change made here (#4553) is History's newest step: an Undo offered before it (a removed component's, which
+  // takes back History's newest step) would take the rule change back instead, so it goes.
+  const ruleEntry = useStore((s) => s.healthRuleReceipt?.entryId);
+  useEffect(() => {
+    if (ruleEntry) setStatusUndo(null);
+  }, [ruleEntry]);
   // Where the row just settled sat among its kind (`conflict:`, `cloud:`, `contact:`): focus carries on from the one
   // that took its place. `back`: an undone choice's row, awaited (for a moment) until it is listed again, and focused.
   const settledAt = useRef<{ rows: string; at: number; back?: { item: string; until: number } } | null>(null);
@@ -426,7 +436,9 @@ export function HealthModal() {
     !!snap?.saveFailure,
     runtime.state,
     !!pageIssue,
-    seoAudit?.ok ? seoAudit.findings.length : -1
+    seoAudit?.ok ? seoAudit.findings.length : -1,
+    // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
+    performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
   ].join();
   useEffect(() => {
     const active = document.activeElement;

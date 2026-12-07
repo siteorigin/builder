@@ -80,7 +80,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   SOURCE_CONVERTER_MISSING: 'Collection sources with no converter',
   SOURCE_MAPPING: 'Collection sources mapped to missing fields',
   // Accessibility, layout and design.
-  COLOR_CONTRAST_LOW: 'Colours too close to read',
+  COLOR_CONTRAST_LOW: 'Colors too close to read',
   TEXT_CONTRAST_LOW: 'Text too close to its background',
   TEXT_CONTRAST_UNVERIFIED: 'Text contrast that can’t be checked',
   HTML_ID_DUPLICATE: 'Elements with the same HTML ID',
@@ -103,7 +103,7 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   STYLE_GROUP_MISSING: 'Styles from groups the site doesn’t have',
   STYLE_VALUE_INVALID: 'Style values that can’t be used',
   TOKEN_MISSING: 'Site styles the site doesn’t have',
-  TOKEN_TEXT_LINK: 'Text styles used as link colours',
+  TOKEN_TEXT_LINK: 'Text styles used as link colors',
   CONTAINER_COLLAPSE: 'Containers that collapse to nothing',
   TAG_NESTING: 'Elements placed where HTML doesn’t allow them',
   VARIANT_UNKNOWN: 'Component variants that don’t exist',
