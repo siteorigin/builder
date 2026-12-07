@@ -249,8 +249,8 @@ export interface Visit {
   ) => void;
   /** Content of the slot named (as in `Scope.slots`) is shown again, by another slot of the same name. */
   again?: (slot: string) => void;
-  /** An image node about to render. */
-  image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string) => void;
+  /** An image node about to render; `inDef` when it is a component definition's node rather than the tree's own. */
+  image?: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => void;
   /**
    * A design's image node left out of the page only because it has no image yet: its sole condition is its own image
    * (`when` reads the value the image shows, with no `unless`). Everything around it renders.
@@ -555,7 +555,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         visit.link?.(n, frame.scope, reportId, !!frame.def, ownId, frame.def);
         break;
       case 'image':
-        visit.image?.(n, frame.scope, reportId);
+        visit.image?.(n, frame.scope, reportId, !!frame.def);
         break;
       case 'text':
         visit.text?.(n, frame.scope, reportId, !!frame.def, frame.def);
@@ -2172,7 +2172,7 @@ export function unlinkedMenuLinks(state: ProjectState, tree: NodeTree): Unlinked
 
 /** Where a piece of shown content is stored: a field of the page or shell node itself, or a field of its placement. */
 export type ContentSource =
-  | { kind: 'node'; field: 'text' | 'label' | 'link' }
+  | { kind: 'node'; field: 'text' | 'label' | 'link' | 'image' }
   | ({ kind: 'prop' } & PlacementField)
   /** A column's name in the placement's table property `prop`, by the column's ID. */
   | { kind: 'tableColumn'; prop: string; columnId: string }
@@ -2206,6 +2206,11 @@ export interface RenderedContent {
   richLinks?: boolean;
   /** Words a computed list shows (a post card): changed in the entry they come from. */
   computed?: boolean;
+  /**
+   * The alternative text of an image (renderedContent's `alts`): `value` is its words, and this the image as stored,
+   * which a change writes back whole with its new words.
+   */
+  alt?: ImageValue;
 }
 
 /** The theme packs whose code sections the checks read: Foundation, and the development fixture built from it. */
@@ -2603,8 +2608,27 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
  * without a source. Buttons the site leaves out (a styled button with no destination) are not listed, and a link
  * that goes nowhere lists only its words.
  */
-export function renderedContent(state: ProjectState, tree: NodeTree): RenderedContent[] {
-  return renderedContentKnown(state, tree).content;
+export function renderedContent(state: ProjectState, tree: NodeTree, opts: RenderedOptions = {}): RenderedContent[] {
+  return renderedContentKnown(state, tree, opts).content;
+}
+
+/**
+ * `alts`: the alternative text of the images the tree shows too (Find and Replace, #4140), each listed after the
+ * content of its node: an image element's own, or one a placement's field gives, as text with `alt` set. A decorative
+ * image's and one without words are left out, as are an entry's pictures a list of posts or a layout shows (found with
+ * the entry), and a code component's image its markup never hands to a picture (a video's poster): a theme's is left
+ * out, a custom one's listed as `custom`.
+ */
+export interface RenderedOptions {
+  alts?: boolean;
+}
+
+/** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
+export function describedImage(v: unknown): ImageValue | null {
+  if (!v || typeof v !== 'object' || isBinding(v)) return null;
+  const image = v as Partial<ImageValue>;
+  if (!('assetId' in image) || image.decorative === true || typeof image.alt !== 'string' || !image.alt.trim()) return null;
+  return v as ImageValue;
 }
 
 /**
@@ -2619,7 +2643,11 @@ export function fromRow(b: unknown, scope: Scope): boolean {
  * renderedContent, and which of its entries markup the checks know shows: a design's node, or the text a shipped or
  * Foundation section's own markup shows. Any other is only read by code (`custom`), which may show it or not.
  */
-export function renderedContentKnown(state: ProjectState, tree: NodeTree): { content: RenderedContent[]; known: Set<RenderedContent> } {
+export function renderedContentKnown(
+  state: ProjectState,
+  tree: NodeTree,
+  { alts = false }: RenderedOptions = {}
+): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
   const known = new Set<RenderedContent>();
   const guarded = new Set<string>();
@@ -2636,7 +2664,8 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
             'rowId' in c.source ? c.source.rowId : null,
             'columnId' in c.source ? c.source.columnId : null
           ]
-        : [c.at ?? null]
+        : [c.at ?? null],
+      c.alt ? 'alt' : null
     ]);
   const seen = new Map<string, RenderedContent>();
   const push = (c: RenderedContent) => {
@@ -2651,7 +2680,7 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
   /** Where content a definition node reads is stored, and how to select it. */
   const from = (
     b: unknown,
-    field: 'text' | 'label' | 'link',
+    field: 'text' | 'label' | 'link' | 'image',
     scope: Scope,
     defNodeId: string,
     inDef: boolean
@@ -2702,6 +2731,26 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
           ...(fromRow(n.link, scope) ? { computed: true } : {})
         });
     },
+    ...(alts
+      ? {
+          image: (n: GraphNode & { kind: 'image' }, scope: Scope, reportId: string, inDef: boolean) => {
+            const image = describedImage(shownImage(state, n, scope));
+            // A list of posts shows its entries' pictures, and a layout its entry's: each is found with its entry.
+            if (!image || fromRow(n.image, scope) || (!inDef && isBinding(n.image))) return;
+            const { source, ...where } = from(n.image, 'image', scope, n.id, inDef);
+            // Only a field that holds an image is the placement's picture: anything else a binding reads stays the design's.
+            const placed = source?.kind !== 'prop' || fieldSchema(state, tree, reportId, source)?.type === 'image';
+            push({
+              nodeId: reportId,
+              kind: 'text',
+              value: image.alt,
+              alt: image,
+              ...where,
+              ...(source && placed ? { source } : { at: `${scope.trail ?? ''}|${n.id}|${(scope.path ?? []).join(',')}|image` })
+            });
+          }
+        }
+      : {}),
     code: (def, props, reportId, placement, n, scope, inDef) => {
       const which = shippedCode(state, def);
       const shows = which ? shippedCodeShows(state, which, props) : undefined;
@@ -2911,17 +2960,133 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
           if (!shows || keyless(key)) guard(field);
         }
       }
+      if (alts)
+        codeAlts(def, props, fieldOf, fromRows, (alt, path, source, at) => {
+          // What its markup hands to a picture shows its words; anything else a theme's code does with an image (a
+          // video's poster) shows none, and custom code may do anything with it.
+          const shown = soImageReads(def).has(path);
+          if (!shown && def.owner === 'theme') return;
+          push({
+            nodeId: reportId,
+            kind: 'text',
+            value: alt.alt,
+            alt,
+            ...(source ? { source: { kind: 'prop', ...source } } : { at: `${placement}|${at}|alt` }),
+            ...(shown ? {} : { custom: true }),
+            ...(inDef ? { direct: false } : {})
+          });
+        });
     }
   });
   // A field any custom code or setting reads stays out of reach, however else it is shown: a table's cells and column
   // names with the table.
   for (const c of out) {
     const s = c.source;
+    // An image's words are its picture's, whatever else the code reads the image for (codeAlts).
+    if (c.alt) continue;
     if (s?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, s.prop, s.itemId ?? null, s.field ?? null]))) c.custom = true;
     if ((s?.kind === 'tableColumn' || s?.kind === 'tableCell') && guarded.has(JSON.stringify([c.nodeId, s.prop, null, null])))
       c.custom = true;
   }
   return { content: out, known };
+}
+
+/**
+ * Each image a code placement is given that says something (describedImage), with the path its markup would name it by
+ * (`image`, `featured.image`, a list's `items.image`), and the placement's field it is stored in: none for a list a
+ * collection fills (an entry's pictures are found with the entry), or a value a design fixes.
+ */
+function codeAlts(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  fieldOf: (key: string) => PlacementField | undefined,
+  fromRows: (key: string) => boolean,
+  found: (alt: ImageValue, path: string, source: PlacementField | undefined, at: string) => void
+): void {
+  const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  for (const [key, schema] of Object.entries(def.properties)) {
+    if (fromRows(key)) continue;
+    const field = fieldOf(key);
+    const whole = field && field.itemId === undefined && field.field === undefined ? field : undefined;
+    if (schema.type === 'image') {
+      const alt = describedImage(props[key]);
+      if (alt) found(alt, key, field, key);
+    } else if (schema.type === 'object') {
+      const value = props[key];
+      if (!record(value)) continue;
+      for (const [f, fs] of Object.entries(schema.fields)) {
+        const alt = fs?.type === 'image' ? describedImage(Object.hasOwn(value, f) ? value[f] : fs.default) : null;
+        if (alt) found(alt, `${key}.${f}`, whole ? { prop: whole.prop, field: f } : undefined, `${key}|${f}`);
+      }
+    } else if (schema.type === 'list' && !schema.feed) {
+      const images = Object.entries(schema.fields).filter(([, fs]) => fs?.type === 'image');
+      if (!images.length) continue;
+      for (const item of Array.isArray(props[key]) ? props[key] : []) {
+        if (!record(item)) continue;
+        const itemId = typeof item.id === 'string' && item.id ? item.id : undefined;
+        for (const [f, fs] of images) {
+          const alt = describedImage(Object.hasOwn(item, f) ? item[f] : (fs as { default?: unknown }).default);
+          if (alt)
+            found(alt, `${key}.${f}`, whole && itemId ? { prop: whole.prop, itemId, field: f } : undefined, `${key}|${itemId ?? ''}|${f}`);
+        }
+      }
+    }
+  }
+}
+
+const soImageReadsOf = new WeakMap<ComponentDefinition, Set<string>>();
+
+/**
+ * The values a code component's markup hands to a picture (`<SoImage image={...}>`, or `<SoImage {image}>`), as paths
+ * of its properties: `image`, an object's field (`featured.image`), or a list's item field (`items.image`, read through
+ * the name its `{#each items as item}` gives each item). A value handed on in any form counts, a copy made decorative
+ * in some states included (the header's logo beside the site's name): its words show in the others.
+ */
+export function soImageReads(def: ComponentDefinition): Set<string> {
+  const had = soImageReadsOf.get(def);
+  if (had) return had;
+  const source = def.source ?? '';
+  const out = new Set<string>();
+  // Each loop's item, by the name it is given, and the list it is an item of.
+  const lists = new Map<string, Set<string>>();
+  for (const m of source.matchAll(/\{#each\s+([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g))
+    (lists.get(m[2]) ?? lists.set(m[2], new Set()).get(m[2])!).add(m[1]);
+  for (const m of source.matchAll(/<SoImage\b/g)) {
+    for (const expr of soImageExprs(source, m.index + '<SoImage'.length))
+      for (const p of expr.matchAll(/(?<![\w$.]|\?\.)([A-Za-z_$][\w$]*)(?:\s*\??\.\s*([A-Za-z_$][\w$]*))?/g)) {
+        out.add(p[1]);
+        if (!p[2]) continue;
+        out.add(`${p[1]}.${p[2]}`);
+        for (const list of lists.get(p[1]) ?? []) out.add(`${list}.${p[2]}`);
+      }
+  }
+  soImageReadsOf.set(def, out);
+  return out;
+}
+
+/** The expressions a `<SoImage` tag starting at `start` gives its image: `image={...}`, or the shorthand `{image}`. */
+function soImageExprs(source: string, start: number): string[] {
+  const out: string[] = [];
+  let names = '';
+  for (let i = start; i < source.length; i++) {
+    const c = source[i];
+    if (c === '>' || (c === '/' && source[i + 1] === '>')) break;
+    if (c === '"' || c === "'") {
+      const end = source.indexOf(c, i + 1);
+      if (end < 0) break;
+      names += 'v';
+      i = end;
+    } else if (c === '{') {
+      const end = closingBrace(source, i);
+      if (end < 0) break;
+      const inner = source.slice(i + 1, end).trim();
+      if (/(?:^|\s)image\s*=\s*$/.test(names)) out.push(inner);
+      else if (!/=\s*$/.test(names) && inner === 'image') out.push('image');
+      names += 'v';
+      i = end;
+    } else names += c;
+  }
+  return out;
 }
 
 /**
