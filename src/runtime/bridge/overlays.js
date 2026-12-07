@@ -14,6 +14,8 @@ import { occurrence } from './reveal.js';
 
 /** Dialogs and drawers the author shows in place, by overlayKey. */
 export const overlaysShown = new Set();
+/** Dialogs and drawers shown for the moment, as elements, because the selection is inside one (hidden-reveal.js). */
+export const overlaysRevealed = new Set();
 /**
  * Where a dialog or drawer is on the page: its occurrence, and the items its placement, and each placement around it,
  * is rendered for. Copies of one placement in each row of a list share the occurrence of every element below their
@@ -34,7 +36,7 @@ export function applyOverlaysShown() {
   for (const button of document.querySelectorAll('[data-so-overlay-peek]')) {
     const host = document.getElementById(button.getAttribute('aria-controls') || '');
     if (!host || !host.hasAttribute('data-so-overlay')) continue;
-    const on = bridge.mode === 'edit' && overlaysShown.has(overlayKey(host));
+    const on = bridge.mode === 'edit' && (overlaysShown.has(overlayKey(host)) || overlaysRevealed.has(host));
     if (host.hasAttribute('data-so-peek') !== on) host.toggleAttribute('data-so-peek', on);
     if (button.getAttribute('aria-expanded') !== String(on)) button.setAttribute('aria-expanded', String(on));
   }

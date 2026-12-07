@@ -43,6 +43,7 @@ import {
 } from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
+import { reconcileHidden } from './hidden-reveal.js';
 import { liveTestForm } from './forms.js';
 import { beginTextEdit, commitEdit, committed, editedForm, noteChanged } from './inline-text.js';
 import { setChrome } from './chrome.js';
@@ -119,8 +120,10 @@ export function installCommands() {
         bridge.hovered = null;
         bridge.pointerAt = null;
         bridge.pointerEl = null;
-        // Preview shows the disclosures as visitors find them; editing reveals the item again.
+        // Preview shows the disclosures as visitors find them; editing reveals the item again, and the selection where
+        // the page hides it.
         reconcileReveal();
+        reconcileHidden();
         applyOverlaysShown();
         scheduleRects();
         break;
@@ -148,6 +151,9 @@ export function installCommands() {
         setCursorOn(m.payload.cursor === true);
         bridge.comment = m.payload.comment === true;
         bridge.timeRects = m.payload.timed === true;
+        // A selection the page hides (in an inactive tab's panel, a closed disclosure, a dialog) is shown for the
+        // moment, and what was shown for the last one put back (#4516).
+        reconcileHidden();
         bridge.rectsPosted = '';
         // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a
         // scroll the editor asked for, the selection held in view): measured at once too, so the editor draws the hover's
@@ -194,6 +200,8 @@ export function installCommands() {
         const desc = m.payload.desc;
         const show = !!m.payload.show;
         const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
+        // What hides the selection is shown first, so it is scrolled to where it shows.
+        reconcileHidden();
         stopShowing();
         const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
         if (wanted && after > bridge.revision) bridge.pendingScroll = { desc, show, until: performance.now() + REVISION_WAIT_MS, after };

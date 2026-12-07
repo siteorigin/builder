@@ -10,6 +10,7 @@ import { layoutReport, spacingOf } from './spacing.js';
 import { keepInView, sampleSelection } from './keep-in-view.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
+import { hiddenRevealed, reconcileHidden } from './hidden-reveal.js';
 
 let raf = 0;
 export function scheduleRects() {
@@ -18,6 +19,9 @@ export function scheduleRects() {
     raf = 0;
     if (bridge.revealDirty) reconcileReveal();
     else if (bridge.revealPlace) placeReveal();
+    // Checked on every measurement while something is shown for the selection: the page may have hidden it again in
+    // place (an update setting a panel's classes afresh), which no change to the page's elements says.
+    if (bridge.hiddenDirty || hiddenRevealed()) reconcileHidden();
     retryScroll();
     settleShown();
     keepInView();
