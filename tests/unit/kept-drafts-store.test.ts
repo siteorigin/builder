@@ -34,7 +34,8 @@ describe('kept drafts on this computer', () => {
     const files = readdirSync(root);
     expect(files).toEqual([`${keptDraftsKey(project)}.json`]);
     expect(files[0]).toMatch(/^[0-9a-f]{40}\.json$/);
-    expect(statSync(join(root, files[0])).mode & 0o777).toBe(0o600);
+    // Windows keeps no such mode: the data folder's own permissions apply there.
+    if (process.platform !== 'win32') expect(statSync(join(root, files[0])).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(root, files[0]), 'utf8')).toContain('Hello there');
   });
 

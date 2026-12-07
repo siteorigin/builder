@@ -448,7 +448,9 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     expect(await refused({ p }, `import { read } from 'p';\nexport const answer = () => read();\n`)).toContain('“p” finds files');
   });
 
-  it('reads a module nested deeper than a call stack goes', async () => {
+  // Not on Windows: Vite's own parser overflows its smaller native stack on this module, ending the process, with or
+  // without anything of ours (a plain `vite build` of it does the same).
+  it.skipIf(process.platform === 'win32')('reads a module nested deeper than a call stack goes', async () => {
     expect(
       await serves(
         { p: cjs(`const x = Number('1');\nexports.sum = ${Array(8000).fill('x').join('+')};\n`) },

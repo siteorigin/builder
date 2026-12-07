@@ -5,7 +5,7 @@
  */
 import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { identifyImport } from '../../src/main/import-kind';
@@ -154,7 +154,7 @@ describe('telling a Duplicator backup by its files', () => {
   });
 
   it('refuses a backup it can’t take, saying why, before anything in it is read', async () => {
-    const name = (file: string) => `“${file.slice(file.lastIndexOf('/') + 1)}”`;
+    const name = (file: string) => `“${basename(file)}”`;
     // Its description or its database encrypted other than as Duplicator encrypts it (the old ZIP scheme), each alone, or everything.
     for (const encrypted of [true, (p: string) => p.endsWith('.txt'), (p: string) => /\.sql(\.gz)?$/.test(p)]) {
       const file = await backup({ layout: 'foldered', perTable: true, encrypted });
@@ -316,7 +316,7 @@ describe('reading a Duplicator backup', () => {
       const file = await backup(f);
       const { source, reports } = await read(file);
       const what = JSON.stringify(f);
-      expect(source.label, what).toBe(file.slice(file.lastIndexOf('/') + 1));
+      expect(source.label, what).toBe(basename(file));
       expect(source.site, what).toBe(SITE);
       expect(source.posts.map((p) => p.title).sort(), what).toEqual(['Gone', 'Summer loaf']);
       expect(
@@ -541,7 +541,7 @@ describe('reading a Duplicator backup saved as a DupArchive (#3707)', () => {
       const file = daf(f, o);
       const { source, reports } = await read(file);
       const what = JSON.stringify([f, o]);
-      expect(source.label, what).toBe(file.slice(file.lastIndexOf('/') + 1));
+      expect(source.label, what).toBe(basename(file));
       expect(source.site, what).toBe(SITE);
       expect(source.posts.map((p) => p.title).sort(), what).toEqual(['Gone', 'Summer loaf']);
       expect(

@@ -6,7 +6,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
-import { build, type Rolldown } from 'vite';
+import { build, normalizePath, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -80,7 +80,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         name: 'panel-failure-throws',
         enforce: 'pre',
         transform(code, id) {
-          const name = Object.keys(PANELS).find((n) => id.split('?')[0] === resolve('src/renderer/src', PANELS[n]));
+          const name = Object.keys(PANELS).find((n) => id.split('?')[0] === normalizePath(resolve('src/renderer/src', PANELS[n])));
           if (!name) return null;
           const head = `export function ${name}() {`;
           if (!code.includes(head)) throw new Error(`${name} is no longer declared as \`${head}\``);

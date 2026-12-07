@@ -8,6 +8,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
 export interface WpressFile {
@@ -47,8 +49,14 @@ export const encryptedPackage = (password: string) => ({ Encrypted: true, Encryp
 
 /** What PHP's `gzcompress($bytes, 9)` writes: a zlib stream. */
 export const gzcompress = (bytes: Buffer) => deflateSync(bytes, { level: 9 });
+/** The system's bzip2. Windows has none of its own: Git for Windows brings one, which is not on PATH. */
+const BZIP2 = (() => {
+  if (process.platform !== 'win32') return 'bzip2';
+  const git = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'usr', 'bin', 'bzip2.exe');
+  return existsSync(git) ? git : 'bzip2';
+})();
 /** What PHP's `bzcompress($bytes, 9)` writes (at `level`'s block size), from the system's bzip2. */
-export const bzcompress = (bytes: Buffer, level = 9) => execFileSync('bzip2', ['-c', `-${level}`], { input: bytes, maxBuffer: 64 * 1024 * 1024 });
+export const bzcompress = (bytes: Buffer, level = 9) => execFileSync(BZIP2, ['-c', `-${level}`], { input: bytes, maxBuffer: 64 * 1024 * 1024 });
 
 /**
  * A member's bytes as `Ai1wm_Compressor::add_file` writes them compressed: read `chunk` bytes at a time, each chunk
