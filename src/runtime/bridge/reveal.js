@@ -5,7 +5,7 @@
 import { bridge, MAX_TEXT_CHARS } from './state.js';
 import { cssEscape, findAll, rectOf } from './dom.js';
 import { isSeparator, scheduleRects } from './rects.js';
-import { clearTop, comfortable, scrollShown } from './scroll-to.js';
+import { clearTop, comfortable, giveWay, scrollShown } from './scroll-to.js';
 import { lookAgain } from './hidden-reveal.js';
 
 let revealKey = '';
@@ -192,8 +192,11 @@ export function placeReveal(roots = revealRoots()) {
       revealSide = side ? { list: side, at: offsetAlong(side, el) } : null;
       const target = side || el;
       // Shown as one asked for from Layers is: one taller than the frame from its top, and clear of the site's header.
-      if (!edited && !comfortable(target.getBoundingClientRect(), clearTop(target)))
+      // The item shown has the last word over a scroll back to where the page was (#4511).
+      if (!edited && !comfortable(target.getBoundingClientRect(), clearTop(target))) {
+        giveWay();
         scrollShown(target, true, instant ? 'instant' : 'smooth');
+      }
     }
   } else if (bridge.reveal) {
     const el = roots.find((r) => !isSeparator(r) && rectOf(r));

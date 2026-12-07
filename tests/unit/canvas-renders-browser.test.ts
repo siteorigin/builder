@@ -29,6 +29,7 @@ const ENTRY = [
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
   `import { setOverlay, useStore, getOverlay, framedKey, framedRatio } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
+  `import { visitAddress } from ${src('renderer/src/panels/canvas/navigation')};`,
   'let root = null;',
   'window.mount = (state, packs) => {',
   // The theme packs, as the editor has them loaded (the spacing handles read the site's sizes from them).
@@ -56,6 +57,9 @@ const ENTRY = [
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  selection: () => useStore.getState().selection,',
+  '  page: (id) => flushSync(() => useStore.setState({ pageId: id })),',
+  // An address opened in the preview, as a post previewed from Posts is.
+  '  visit: (path) => visitAddress(path),',
   '  unmount: () => flushSync(() => root.unmount())',
   '};'
 ].join('\n');
@@ -83,7 +87,9 @@ const BRIDGE = `
 const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
   window.got = [];
   addEventListener('message', (e) => window.got.push(e.data));
-  window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*', transfer);
+  // Each document its own, as the bridge names them: a page loaded again is another.
+  const doc = 'd' + Math.random().toString(36).slice(2);
+  window.send = (type, payload, transfer = []) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: doc + '.0', revision: 1, type, payload }, '*', transfer);
 </script></body>`;
 
 async function bundle(): Promise<string> {
@@ -215,6 +221,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     selectedDesc?: Desc | null;
     ghost?: string;
     spacing?: Record<string, unknown>;
+    viewport?: { width: number; height: number; scrollY: number };
   }) => send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
   const hoverBox = () => page.locator('.ov-hover').first();
   const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as unknown as { style: { top: string } }).style.top);
@@ -366,6 +373,150 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const types = told.map((m) => m.type);
     expect(told.find((m) => m.type === 'chromeScale')?.payload.scale).toBe(0.55);
     expect(types.indexOf('chromeScale')).toBeLessThan(types.indexOf('scrollTo'));
+  });
+
+  it('takes a page loaded again back to where the author had it, not to the selection, and starts another page at its top (#4511)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const other = Object.values(state.pages).find((p) => p.id !== home.id && p.route && p.route !== home.route)!;
+    expect(other).toBeDefined();
+    const restores = async () => (await got()).filter((m) => m.type === 'restoreScroll').map((m) => m.payload);
+    const scrolls = async () => (await got()).filter((m) => m.type === 'scrollTo');
+    /** The frame's document loaded again in place, as a recovery or a reload loads it. */
+    const reload = async () => {
+      await frame.evaluate('window.old = true; location.reload()');
+      await frame.waitForFunction("!window.old && typeof window.send === 'function'");
+    };
+    await select(refs[1]);
+    // The author scrolls the page down, as its reports say.
+    await rects({ viewport: { width: 900, height: 700, scrollY: 900 } });
+
+    // Loaded again in the same frame (the recovery from a load that failed): its top, reported before it says it is
+    // ready, is not where the author had it.
+    await reload();
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 900 }]);
+    // Nor is it scrolled to the selection: the author had the page where they wanted it.
+    await page.waitForTimeout(400);
+    expect(await scrolls()).toEqual([]);
+
+    // Where the page got to once it is done is where the author has it.
+    await send('scrollRestored', { y: 500 });
+
+    // The preview server started again: a new frame from it, in a new session, goes back there too.
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
+    await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
+    await open(PREVIEW_AGAIN);
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await page.waitForTimeout(400);
+    expect(await scrolls()).toEqual([]);
+    await send('scrollRestored', { y: 500 });
+
+    // The page breaks: its error page's top is no place of the author's, and the page that works again goes back there.
+    await reload();
+    await send('ready', { path: home.route, title: 'Error 500', navType: 'reload' });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
+    // Nor is a page that answered Not Found in the site's own words, or an error page on another address.
+    await reload();
+    await send('ready', { path: home.route, title: 'Page not found', navType: 'reload', status: 404 });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: '/gone/', title: 'Error 500', navType: 'reload' });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload', status: 200 });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
+    // A page there with a placement's note in it, answered as an error for it, goes back too: it is the page.
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload', status: 500, broken: true });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    // Where it got to, shorter for the note, is not kept.
+    await send('scrollRestored', { y: 100, broken: true });
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
+    // Nor is a Not Found with a shared part's note in it.
+    await reload();
+    await send('ready', { path: home.route, title: 'Page not found', navType: 'reload', status: 404, broken: true });
+    await page.waitForTimeout(400);
+    expect(await restores()).toEqual([]);
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await expect.poll(restores).toEqual([{ y: 500 }]);
+    await send('scrollRestored', { y: 500 });
+
+    // A page that came by Back or Forward is where the browser put it: scrolled to nothing, the selection shown as before.
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'back_forward' });
+    await expect.poll(async () => (await scrolls()).length).toBeGreaterThan(0);
+    expect(await restores()).toEqual([]);
+
+    // The author opens another page: the place is forgotten as it is asked for, so the page loaded again (the one asked
+    // for not arrived yet) starts at its top.
+    await rects({ viewport: { width: 900, height: 700, scrollY: 600 } });
+    await page.evaluate((id) => (globalThis as unknown as { so: { page(id: string): void } }).so.page(id), other.id);
+    await reload();
+    await send('ready', { path: home.route, title: 'Home', navType: 'reload' });
+    await page.waitForTimeout(400);
+    expect(await restores()).toEqual([]);
+
+    // A post opened in the preview and scrolled; Try again (a new frame) opens the editor's page on its way back to the
+    // post, which goes back to where the author had it.
+    await page.evaluate((p) => (globalThis as unknown as { so: { visit(p: string): void } }).so.visit(p), '/visited/');
+    await reload();
+    await send('ready', { path: '/visited/', title: 'Post', navType: 'navigate' });
+    await rects({ viewport: { width: 900, height: 700, scrollY: 700 } });
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW);
+    await page.locator(`iframe[src^="${PREVIEW}/"]`).waitFor({ state: 'attached' });
+    // The new frame opens the editor's page first: not given the post's place, and sent on to the post.
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(PREVIEW + '/'))).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(PREVIEW + '/'))!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    await send('ready', { path: home.route, title: 'Home', navType: 'navigate' });
+    await expect.poll(async () => (await got()).some((m) => m.type === 'navigate' && m.payload.path === '/visited/')).toBe(true);
+    expect(await restores()).toEqual([]);
+    await reload();
+    await send('ready', { path: '/visited/', title: 'Post', navType: 'navigate' });
+    await expect.poll(restores).toEqual([{ y: 700 }]);
+    await send('scrollRestored', { y: 700 });
+
+    // The same, with the post opened in place in the new frame (the site's own navigation), as a preview does.
+    await page.evaluate((at) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(at), PREVIEW_AGAIN);
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(PREVIEW_AGAIN + '/'))).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(PREVIEW_AGAIN + '/'))!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    await send('ready', { path: home.route, title: 'Home', navType: 'navigate' });
+    await expect.poll(async () => (await got()).some((m) => m.type === 'navigate' && m.payload.path === '/visited/')).toBe(true);
+    const navId = (await got()).find((m) => m.type === 'navigate' && m.payload.path === '/visited/')!.payload.navId;
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await send('navigated', { path: '/visited/', navId });
+    await expect.poll(restores).toEqual([{ y: 700 }]);
+    await send('scrollRestored', { y: 700, width: 900 });
+
+    // The page shows a placement's note, and the author sets another width: the place at the last one is forgotten.
+    await rects({ viewport: { width: 900, height: 700, scrollY: 700 } });
+    await send('rects', {
+      hovered: [],
+      selected: [],
+      revealed: [],
+      headers: [],
+      hoveredDesc: null,
+      selectedDesc: null,
+      viewport: { width: 700, height: 700, scrollY: 100, broken: true }
+    });
+    await reload();
+    await send('ready', { path: '/visited/', title: 'Post', navType: 'reload' });
+    await page.waitForTimeout(400);
+    expect(await restores()).toEqual([]);
   });
 
   it('shows the next hover’s name after Escape hid the last one’s', async () => {

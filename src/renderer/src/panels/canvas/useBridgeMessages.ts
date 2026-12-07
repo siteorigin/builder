@@ -37,6 +37,17 @@ import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
 import { followed, followReport, samePath, type FrameNav } from '../../lib/frame-nav';
+import {
+  arrived,
+  arrivedBroken,
+  arrivedPassing,
+  brokenAtWidth,
+  documentOf,
+  navigatedIn,
+  noteScroll,
+  restoreEnded,
+  type ScrollMemory
+} from '../../lib/scroll-memory';
 import { inlineLinkProblem } from '../../lib/link-problems';
 import type { RevealTarget } from '../../lib/reveal';
 import { arrivalShown, takeArrival } from '../../lib/arrival';
@@ -112,6 +123,7 @@ const sceneKey = (s: ReturnType<typeof getState>): string =>
  * each render, so it sees that render's frame, session and page).
  */
 export interface BridgeContext {
+  scrollMemory: RefObject<ScrollMemory>;
   // What this render of the canvas shows, as it was when the handler was bound.
   origin: string | null;
   practice: PracticeResult;
@@ -170,6 +182,8 @@ export interface BridgeContext {
   setRetrying: Dispatch<SetStateAction<boolean>>;
   setSelTexts: Dispatch<SetStateAction<{ desc: string; texts: ReturnType<typeof selectedTextsOf> }>>;
   setTagHidden: (hidden: boolean) => void;
+  /** Whether the selection was asked to be shown (a Show) on its way to the page arriving now. */
+  showAsked: () => boolean;
   // The canvas's own steps the handler takes, bound for this render.
   arrivalScroll: (desc: BridgeDesc) => { desc: BridgeDesc; show: true } | { desc: BridgeDesc; show?: undefined };
   backToShownPage: (path: string) => void;
@@ -241,6 +255,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       ready,
       session,
       view,
+      scrollMemory,
       arrivals,
       assetDrag,
       errorAt,
@@ -291,6 +306,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       setRetrying,
       setSelTexts,
       setTagHidden,
+      showAsked,
       arrivalScroll,
       backToShownPage,
       beginTextEdit,
@@ -333,6 +349,17 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       shareCursorAt,
       columnGridMeasured
     } = ctx;
+    /**
+     * The page reports it is scrolled `y` down: kept as where the author has it (#4511) while the page is working, ready
+     * and showing the editor's page or a visitor's, not Component Studio's preview or a problem.
+     */
+    const keepScroll = (navigationId: unknown, y: unknown, width?: unknown) => {
+      const s = getState();
+      const path = frameAt.current;
+      const workspace = s.snapshot?.workspaceKey;
+      if (!path || !workspace || !s.frameReady || frameLoadFailed.current || s.previewIssue || showsStudio()) return;
+      noteScroll(scrollMemory.current, { doc: documentOf(session, navigationId), workspace, path, y, width, now: Date.now() });
+    };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
       const st = s.snapshot?.state;
@@ -377,6 +404,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'firstScreen':
           endKeptHold(true);
           break;
+        // The page is done scrolling back to where the author had it (#4511): where it is now is the author's again.
+        case 'scrollRestored':
+          restoreEnded(scrollMemory.current, documentOf(session, m.navigationId));
+          if (p.broken !== true) keepScroll(m.navigationId, p.y, p.width);
+          break;
         // Whether the element the next opening selects again shows on the page's first screen (#1766).
         case 'placeAtTop': {
           const asked = placeAsked.current;
@@ -388,7 +420,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'ready': {
           const path = String(p.path);
           const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
-          if (intended?.route && samePath(intended.route, path) && typeof p.title === 'string' && /^Error (404|500)$/.test(p.title)) {
+          const errorPage = typeof p.title === 'string' && /^Error (404|500)$/.test(p.title);
+          // An error page, or any page that answered an error (a Not Found in the site's own words), is no place the
+          // author had (#4511): what it reports is not kept, and the place stays for the page once it works.
+          // A page that is there with a placement's note in it (answered as an error for it) is the page, and goes back
+          // where the author had it: its reports say it is broken until the note goes (#1526).
+          const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400 && !(p.status >= 500 && p.broken === true));
+          if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId), path);
+          if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
             frameAt.current = null;
             // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
@@ -459,9 +498,31 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // Each document starts at 100%: told the canvas zoom before it is asked to show anything, so the room it keeps
           // under the site's header is at the editor's size from the first scroll (#4173). Canvas tells it of a change.
           post('chromeScale', { scale: currentZoom() });
+          // A page loaded again on the address the author had scrolled (Try again, the recovery from a load that failed,
+          // the preview server started again) goes back there (#4511), and not also to the selection: the author had
+          // the page where they wanted it. Any other page starts at its top.
+          const doc = documentOf(session, m.navigationId);
+          const workspace = s.snapshot?.workspaceKey;
+          // A new frame on its way to the address a visitor's link opened (a post previewed, below): this page is only
+          // passing, and the place is the one there, given back when it arrives.
+          const passing = !sameFrame && !!visitWanted && !samePath(visitWanted, path);
+          if (passing && !studio && !brokenPage && doc) arrivedPassing(scrollMemory.current, doc);
+          const restoreTo =
+            !studio && !brokenPage && !passing && doc && workspace
+              ? arrived(scrollMemory.current, {
+                  doc,
+                  workspace,
+                  path,
+                  navType: p.navType,
+                  shown: showAsked(),
+                  selection: s.selection ? refKey(s.selection) : null,
+                  now: Date.now()
+                })
+              : null;
           // A page loaded in full while the frame was already up (Try again, a load that could not go in place) shows the
           // selection, as an arrival in place does (`navigated`); the first load scrolls to it once the frame is ready.
           if (
+            restoreTo === null &&
             (studio || ready || nav.current.request) &&
             getState().mode !== 'preview' &&
             (studio || (view?.route && samePath(view.route, path)))
@@ -472,6 +533,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           frameTextFocus.active = false;
           endInlineEdit();
           post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode, canvas: true });
+          if (restoreTo !== null) post('restoreScroll', { y: restoreTo });
           // Each document gets its own way for a style shown before its save (lib/style-preview).
           stylePort.current?.close();
           stylePort.current = null;
@@ -577,6 +639,19 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page the frame is showing, so following it below does not send the frame back there (which would
           // drop a #section the visitor's link went to, and its scroll position).
           frameAt.current = path;
+          // A page that works, reached in place from an error page: where the author scrolls it is kept. One a new frame
+          // opened on its way to a visitor's address goes back to where the author had that page (#4511).
+          {
+            const now = getState();
+            const back = navigatedIn(scrollMemory.current, documentOf(session, m.navigationId), {
+              workspace: now.snapshot?.workspaceKey ?? '',
+              path,
+              selection: now.selection ? refKey(now.selection) : null,
+              now: Date.now(),
+              error: p.error === true
+            });
+            if (back !== null) post('restoreScroll', { y: back });
+          }
           if (getState().mode === 'preview' && typeof p.navId !== 'number') recoverySeq.current++;
           notePostPreviewAt(path);
           // The page arrived: it counts as working once it has gone a moment without an error.
@@ -645,6 +720,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           columnGridMeasured(p);
           break;
         case 'rects': {
+          {
+            const at = p.viewport as { scrollY?: unknown; width?: unknown; broken?: unknown } | undefined;
+            if (at?.broken !== true) keepScroll(m.navigationId, at?.scrollY, at?.width);
+            // Another width while a note shows: the place kept at the last one is no place at this one.
+            else brokenAtWidth(scrollMemory.current, documentOf(session, m.navigationId), at.width);
+          }
           if (perfOn) {
             perfCount('canvas.rectReports');
             // The page's own time measuring is not part of what it reports.

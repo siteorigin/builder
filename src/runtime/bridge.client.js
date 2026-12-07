@@ -219,7 +219,18 @@ if (!reloadMissingPage()) {
   const liveness = livenessPort();
   send(
     'ready',
-    { path: shownPath(), title: document.title, ...(previewAtStart ? { preview: previewAtStart } : {}) },
+    {
+      path: shownPath(),
+      title: document.title,
+      // How the document came: Back or Forward ('back_forward') puts its own scroll back, so the editor leaves it be (#4511).
+      navType: performance.getEntriesByType('navigation')[0]?.type ?? null,
+      // The HTTP status it came with: a page that answered an error (a Not Found in the site's own words) is no place
+      // the author had.
+      status: performance.getEntriesByType('navigation')[0]?.responseStatus ?? null,
+      // Whether a code placement shows its note (#1526): the page is there, though it answered an error for it.
+      ...(bridge.renderBroken ? { broken: true } : {}),
+      ...(previewAtStart ? { preview: previewAtStart } : {})
+    },
     liveness ? [liveness] : []
   );
   // Whether the canvas shows reduced motion, for the Inspector's Replay (said again whenever it changes).
