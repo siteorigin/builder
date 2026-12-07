@@ -1739,9 +1739,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'layers',
     intent: 'Hide an element on phones only, and find what is hiding something',
     start: 'Business site, Layers showing at phone width',
-    routes: ['panel:Layers › eye', 'item:Layers:Select *'],
+    routes: ['panel:Layers › eye', 'item:Layers:Select *', 'item:visibility-menu:<data>'],
     outcome:
-      'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it',
+      'The eye hides or shows the layer at the previewed size only, taking that size’s own exception first; a layer hidden by its container names the nearest one and can select it; a selected section or element offers the same Hide and Show in the canvas and Inspector menus',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/layers.test.ts', kind: 'unit', step: 'hides a layer on one size only' },
