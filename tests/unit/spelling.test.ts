@@ -41,7 +41,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   { file: '*', text: /^(?:cancelled|CANCELLED)$/, why: 'a run status, outcome or error code' },
   {
     file: '*',
-    text: /^app:catalogue$|\["catalogue"\]|^@catalogue\//,
+    text: /^app[:.]catalogue$|\["catalogue"\]|^@catalogue\//,
     why: 'the catalogue’s name in the tool, channel and module contracts'
   },
   { file: 'src/agent/', text: /^catalogue$/, why: 'a section name the assistant’s tools take' },
