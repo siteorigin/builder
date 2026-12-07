@@ -1873,7 +1873,12 @@ export function Canvas() {
     if (!pageInSight(s, showChange.pageId) || componentPreviewShown(s) || !view?.route || !samePath(view.route, frameAt.current)) return;
     const descs = showChange.refs.map((ref) => descFor(ref)).filter((d): d is BridgeDesc => !!d);
     if (!descs.length) return;
-    post('showChange', shownRevision.current >= showChange.revision ? { descs } : { descs, revision: showChange.revision });
+    // With the selection as the editor has it: one the step let go of may reach the page just after this.
+    const selected = descFor(s.selection);
+    post(
+      'showChange',
+      shownRevision.current >= showChange.revision ? { descs, selected } : { descs, selected, revision: showChange.revision }
+    );
   }, [showChange]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**

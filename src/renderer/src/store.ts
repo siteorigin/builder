@@ -125,7 +125,7 @@ import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
 import { notePlace, type PagePlaces } from './lib/page-place';
 import { changedPages, historyNotice, pageInSight } from './lib/history-notice';
-import { historyChangeRefs } from './lib/history-change';
+import { historyChangeRefs, SITE_DOC } from './lib/history-change';
 import { templateOwner, type TemplateMode } from '@shared/template-view';
 import type { DefinitionMode } from '@shared/studio';
 import type { ChatFocusRequest } from './lib/page-start';
@@ -2117,9 +2117,6 @@ async function noticeElsewhere(action: 'undo' | 'redo', r: ApplyResult, before: 
   return true;
 }
 
-/** The site's document, which holds the shared header and footer. */
-const SITE_DOC = 'siteorigin/site.json';
-
 /** The page the canvas showed, and what was selected, as an Undo or Redo was sent (showHistoryChange). */
 interface SentFrom {
   pageId: string | null;
@@ -2150,7 +2147,7 @@ async function showHistoryChange(r: ApplyResult, before: ProjectSnapshot, sent: 
   if (s.pageId !== pageId || !pageInSight(s, pageId)) return;
   // Let go by the step (what it changed went with it) is no pick of the author's.
   if (s.selection && (!sent.selection || refKey(s.selection) !== refKey(sent.selection))) return;
-  const refs = historyChangeRefs(before.state, snap.state, pageId);
+  const refs = historyChangeRefs(before.state, snap.state, pageId, r.changed);
   if (refs.length) setState({ showChange: { workspaceKey: opening, pageId, revision: r.revision, refs } });
 }
 

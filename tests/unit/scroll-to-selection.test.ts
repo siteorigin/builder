@@ -292,6 +292,16 @@ describe.skipIf(!browserInstalled)('showing the section the editor asks for once
       expect(await scrollY()).toBe(before);
     });
 
+    it('goes on when the selection the step let go of reaches the page after the request', async () => {
+      await atContact();
+      revision += 1;
+      await send('showChange', { descs: [sel('hero')], selected: null, revision });
+      await send('track', { selected: null, hovered: null });
+      await inFrame(`win.applyRevision(${revision});`);
+      await scrolled();
+      expect(await inView('hero')).toBe(true);
+    });
+
     it('lets go of a change the page has moved past before showing it', async () => {
       await atContact();
       const before = await scrollY();

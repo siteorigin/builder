@@ -30,8 +30,11 @@ const step = (run: () => Promise<ApplyResult>) =>
 const bridge = {
   project: {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
-      track(session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then((r) => (refresh(), r))),
-    undo: (_confirmed?: unknown, expected?: { revision: number; entryId: string }) => step(() => session.undo(undefined, undefined, expected)),
+      track(
+        session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then((r) => (refresh(), r))
+      ),
+    undo: (_confirmed?: unknown, expected?: { revision: number; entryId: string }) =>
+      step(() => session.undo(undefined, undefined, expected)),
     redo: (expected?: { revision: number; entryId: string }) => step(() => session.redo(expected)),
     undoEntry: (entryId: string) => step(() => session.undoEntry(entryId)),
     resync: async () => refresh(null),

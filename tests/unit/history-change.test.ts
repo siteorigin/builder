@@ -5,7 +5,13 @@ import { historyChangeRefs } from '../../src/renderer/src/lib/history-change';
 // What an Undo or Redo changed on the page shown (#4060), read off the page as it stood before and after the step: the
 // elements the canvas brings into view when none of them shows.
 type Node = Record<string, unknown> & { id: string };
-const el = (id: string, children: string[] = [], extra: Record<string, unknown> = {}): Node => ({ id, kind: 'element', tag: 'div', children, ...extra });
+const el = (id: string, children: string[] = [], extra: Record<string, unknown> = {}): Node => ({
+  id,
+  kind: 'element',
+  tag: 'div',
+  children,
+  ...extra
+});
 const text = (id: string, value: string): Node => ({ id, kind: 'text', tag: 'p', text: value });
 const tree = (rootIds: string[], nodes: Node[]) => ({ rootIds, nodes: Object.fromEntries(nodes.map((n) => [n.id, n])) });
 
@@ -28,8 +34,14 @@ function state(s: Shape): ProjectState {
   } as unknown as ProjectState;
 }
 const on = (nodeId: string): ElementRef => ({ owner: { kind: 'page', id: 'p' }, instancePath: [], nodeId });
-const inShell = (part: 'header' | 'footer', nodeId: string): ElementRef => ({ owner: { kind: 'shell', id: part }, instancePath: [], nodeId });
-const changed = (before: Shape, after: Shape) => historyChangeRefs(state(before), state(after), 'p');
+const inShell = (part: 'header' | 'footer', nodeId: string): ElementRef => ({
+  owner: { kind: 'shell', id: part },
+  instancePath: [],
+  nodeId
+});
+/** What a step that wrote the page's document and the site's (`docs`) changed on the page. */
+const changed = (before: Shape, after: Shape, docs = ['siteorigin/pages/p.json', 'siteorigin/site.json', 'siteorigin/pages/q.json']) =>
+  historyChangeRefs(state(before), state(after), 'p', docs);
 
 /** Four sections, the second holding a heading and a paragraph. */
 const SECTIONS = () => [el('a'), el('b', ['h', 't']), text('h', 'Heading'), text('t', 'Text'), el('c'), el('d')];
@@ -90,7 +102,15 @@ describe('what an Undo or Redo changed on the page shown', () => {
   });
 
   it('names a container and not what changed inside it, in the order the page shows them', () => {
-    const after = SECTIONS().map((n) => (n.id === 'b' ? el('b', ['h', 't'], { styles: { base: { gap: '2rem' } } }) : n.id === 't' ? text('t', 'New') : n.id === 'd' ? el('d', [], { anchor: 'end' }) : n));
+    const after = SECTIONS().map((n) =>
+      n.id === 'b'
+        ? el('b', ['h', 't'], { styles: { base: { gap: '2rem' } } })
+        : n.id === 't'
+          ? text('t', 'New')
+          : n.id === 'd'
+            ? el('d', [], { anchor: 'end' })
+            : n
+    );
     expect(changed({ page: page() }, { page: page(undefined, after) })).toEqual([on('b'), on('d')]);
   });
 
@@ -100,7 +120,8 @@ describe('what an Undo or Redo changed on the page shown', () => {
   });
 
   it('names the shared header’s element first and the shared footer’s last', () => {
-    const header = (name: string) => tree(['nav'], [{ id: 'nav', kind: 'instance', definitionId: 'foundation.shell.header', props: { siteName: name } }]);
+    const header = (name: string) =>
+      tree(['nav'], [{ id: 'nav', kind: 'instance', definitionId: 'foundation.shell.header', props: { siteName: name } }]);
     const footer = (note: string) => tree(['foot'], [el('foot', ['note']), text('note', note)]);
     const before = { page: page(), header: header('Studio'), footer: footer('© Studio') };
     const after = SECTIONS().map((n) => (n.id === 'h' ? text('h', 'Reworded') : n));
@@ -111,15 +132,35 @@ describe('what an Undo or Redo changed on the page shown', () => {
     ]);
   });
 
+  it('reads only the documents the step wrote', () => {
+    const footer = (note: string) => tree(['note'], [text('note', note)]);
+    const after = SECTIONS().map((n) => (n.id === 'h' ? text('h', 'Reworded') : n));
+    expect(
+      changed({ page: page(), footer: footer('Old') }, { page: page(undefined, after), footer: footer('New') }, ['siteorigin/site.json'])
+    ).toEqual([inShell('footer', 'note')]);
+    expect(
+      changed({ page: page(), footer: footer('Old') }, { page: page(undefined, after), footer: footer('New') }, ['siteorigin/pages/p.json'])
+    ).toEqual([on('h')]);
+    expect(changed({ page: page() }, { page: page(undefined, after) }, [])).toEqual([]);
+  });
+
   it('leaves out the shared footer of a page that does not show it', () => {
     const footer = (note: string) => tree(['note'], [text('note', note)]);
-    expect(changed({ page: page(), footer: footer('Old'), showFooter: false }, { page: page(), footer: footer('New'), showFooter: false })).toEqual([]);
+    expect(
+      changed({ page: page(), footer: footer('Old'), showFooter: false }, { page: page(), footer: footer('New'), showFooter: false })
+    ).toEqual([]);
   });
 
   it('names the sections an assistant’s turn rewrote, at most twenty', () => {
     const ids = Array.from({ length: 30 }, (_, i) => `s${i}`);
-    const before = tree(ids, ids.map((id) => el(id)));
-    const after = tree(ids, ids.map((id) => el(id, [], { anchor: id })));
+    const before = tree(
+      ids,
+      ids.map((id) => el(id))
+    );
+    const after = tree(
+      ids,
+      ids.map((id) => el(id, [], { anchor: id }))
+    );
     const refs = changed({ page: before }, { page: after });
     expect(refs).toHaveLength(20);
     expect(refs[0]).toEqual(on('s0'));

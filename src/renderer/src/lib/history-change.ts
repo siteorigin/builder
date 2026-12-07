@@ -9,39 +9,49 @@ import { childLists } from '@engine/tree';
 import { partsShown } from '@shared/page-shell';
 import { shownShellRoots } from '@shared/shell-languages';
 import { pageLanguage, siteLanguage } from '@shared/languages';
+import { changedPages } from './history-notice';
 
 /** The most elements named for one step: an assistant's turn can rewrite a whole page, and the first that shows will do. */
 const MOST = 20;
+/** The site's document, which holds the shared header and footer. */
+export const SITE_DOC = 'siteorigin/site.json';
 
 /**
  * The elements step `before` → `after` changed on page `pageId`, as the page shows them, in the order it shows them:
  * the shared header's, the page's own, then the shared footer's. An element is named when its own content changed (its
  * text, styles, a placement's settings), when it is new, or when it moved to another place; one taken away is
  * stood for by the element it was in, or for a top-level one by the one after it (else before it) that is still there.
- * One inside another named is shown with it, and left out. Empty when the step changed nothing the page shows (its
- * title or SEO, another page, a site setting).
+ * One inside another named is shown with it, and left out. Only the documents the step wrote (`changed`) are read:
+ * the page's own, and the site's for the shared parts. Empty when the step changed nothing the page shows (its title or
+ * SEO, another page, a site setting).
  */
-export function historyChangeRefs(before: ProjectState | undefined, after: ProjectState | undefined, pageId: string): ElementRef[] {
+export function historyChangeRefs(
+  before: ProjectState | undefined,
+  after: ProjectState | undefined,
+  pageId: string,
+  changed: readonly string[] | undefined
+): ElementRef[] {
   const page = after?.pages[pageId];
-  if (!before || !after || !page) return [];
-  const was = before.pages[pageId];
-  const lang = pageLanguage(after.site, page);
-  const site = siteLanguage(after.site);
-  const wasLang = was ? pageLanguage(before.site, was) : lang;
-  const wasSite = siteLanguage(before.site);
+  const was = before?.pages[pageId];
+  if (!before || !after || !page || !was) return [];
+  const own = changedPages(changed).includes(pageId);
+  const shared = !!changed?.includes(SITE_DOC);
   const shell = (part: 'header' | 'footer') => {
-    const now = after.site.shell[part];
-    const then = before.site.shell[part];
-    if (!now || !partsShown(page).includes(part)) return [];
+    // Read only where the site holds the part: a stand-in for a project may have no site at all.
+    const then = before.site?.shell?.[part];
+    const now = after.site?.shell?.[part];
+    if (!shared || !then || !now || !partsShown(page).includes(part)) return [];
+    const roots = (tree: NodeTree, state: ProjectState, p: typeof page) =>
+      shownShellRoots(tree, pageLanguage(state.site, p), siteLanguage(state.site));
     return changedIn(
-      then && was && partsShown(was).includes(part) ? { tree: then, roots: shownShellRoots(then, wasLang, wasSite) } : null,
-      { tree: now, roots: shownShellRoots(now, lang, site) },
+      partsShown(was).includes(part) ? { tree: then, roots: roots(then, before, was) } : null,
+      { tree: now, roots: roots(now, after, page) },
       { kind: 'shell', id: part }
     );
   };
   return [
     ...shell('header'),
-    ...changedIn(was ? { tree: was, roots: was.rootIds } : null, { tree: page, roots: page.rootIds }, { kind: 'page', id: pageId }),
+    ...(own ? changedIn({ tree: was, roots: was.rootIds }, { tree: page, roots: page.rootIds }, { kind: 'page', id: pageId }) : []),
     ...shell('footer')
   ].slice(0, MOST);
 }
@@ -81,8 +91,8 @@ function walk(shown: Shown) {
 }
 
 function changedIn(was: Shown | null, now: Shown, owner: OwnerRef): ElementRef[] {
-  const after = walk(now);
   if (!was) return [];
+  const after = walk(now);
   const before = walk(was);
   const hits = new Set<string>();
   for (const id of after.order) {
@@ -90,7 +100,8 @@ function changedIn(was: Shown | null, now: Shown, owner: OwnerRef): ElementRef[]
     const at = after.places.get(id)!;
     // New, or moved to another place: the highest such, as one brought back with all it holds is shown whole.
     if (!then || then.list !== at.list) {
-      const parentMoved = at.parent !== null && (!before.places.has(at.parent) || before.places.get(at.parent)!.list !== after.places.get(at.parent)!.list);
+      const parentMoved =
+        at.parent !== null && (!before.places.has(at.parent) || before.places.get(at.parent)!.list !== after.places.get(at.parent)!.list);
       if (!parentMoved) hits.add(id);
     } else if (!sameOwn(was.tree.nodes[id], now.tree.nodes[id])) hits.add(id);
   }
@@ -166,5 +177,8 @@ function same(a: unknown, b: unknown): boolean {
   if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => same(x, (b as unknown[])[i]));
   const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
   const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
-  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
 }

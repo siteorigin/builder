@@ -23,7 +23,17 @@ import { marksOf, sameMarks, scheduleRects, sendRects } from './rects.js';
 import { clearSpacing, measureSpace, settleSpacing, showSpacing, spacingShown } from './spacing.js';
 import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { stopKeeping } from './keep-in-view.js';
-import { clearTop, comfortable, landsAt, REVISION_WAIT_MS, SCROLL_WAIT_MS, scrollToDesc, showChange, shownTarget, stopShowing } from './scroll-to.js';
+import {
+  clearTop,
+  comfortable,
+  landsAt,
+  REVISION_WAIT_MS,
+  SCROLL_WAIT_MS,
+  scrollToDesc,
+  showChange,
+  shownTarget,
+  stopShowing
+} from './scroll-to.js';
 import { applyOverlaysShown } from './overlays.js';
 import { reconcileReveal, setReveal, setTyped } from './reveal.js';
 import { liveTestForm } from './forms.js';
@@ -185,7 +195,8 @@ export function installCommands() {
         const after = Number.isSafeInteger(m.payload.revision) ? m.payload.revision : 0;
         stopShowing();
         if (bridge.mode !== 'edit' || !descs.length) break;
-        const change = { selected: bridge.selected };
+        // Under the selection the editor has, which may reach the page just after this (one the step let go of).
+        const change = { selected: 'selected' in m.payload ? (m.payload.selected ?? null) : bridge.selected };
         if (after > bridge.revision) bridge.pendingScroll = { descs, change, until: performance.now() + REVISION_WAIT_MS, after };
         else if (!showChange(descs, change)) bridge.pendingScroll = { descs, change, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
         break;
