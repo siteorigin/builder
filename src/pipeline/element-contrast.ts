@@ -775,7 +775,10 @@ function treeContrast(
         const [filter] = at.filter === undefined ? [] : styleToCss('filter', at.filter);
         // A layer set to change nothing (brightness at 100%) leaves them as set.
         const changes = filter?.replace(NEUTRAL_FILTERS, '').replace(/ /g, '');
-        if ((changes && changes !== 'filter:none') || (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal'))
+        if (
+          (changes && !/^filter:(none)?$/.test(changes)) ||
+          (at.mixBlendMode !== undefined && String(at.mixBlendMode).trim() !== 'normal')
+        )
           next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
