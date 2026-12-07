@@ -1862,7 +1862,6 @@
     color: var(--text-2);
     text-wrap: pretty;
   }
-  .publish-env-problem,
   .publish-env-failure {
     display: flex;
     align-items: flex-start;
@@ -1872,7 +1871,6 @@
     color: var(--red);
     overflow-wrap: anywhere;
   }
-  .publish-env-problem > svg,
   .publish-env-failure > svg {
     flex: none;
     margin-top: 2px;
@@ -1880,27 +1878,41 @@
   .publish-env-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
   }
+  /* A row: the name with where it is set under it, and what can be done on the right; a straight divider between rows. */
   .publish-env-row {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px 0;
+    gap: 8px;
+    padding: 10px 0;
     border-top: 1px solid var(--border);
   }
-  .publish-env-row:first-child {
-    border-top: 0;
-    padding-top: 0;
+  .publish-env-row:last-child {
+    padding-bottom: 2px;
   }
   .publish-env-head {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px 10px;
+    gap: 6px 12px;
+    min-height: 32px;
+  }
+  .publish-env-what {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .publish-env-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    min-width: 0;
   }
   .publish-env-name {
     font-family: var(--mono);
@@ -1911,47 +1923,116 @@
   .publish-env-public {
     flex: none;
     padding: 0 5px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
     font-size: 11px;
     line-height: 16px;
     color: var(--text-2);
   }
   .publish-env-place {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex: 1;
-    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
     font-size: 12px;
+    line-height: 1.4;
     color: var(--text-2);
+  }
+  .publish-env-place > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 1.5px;
   }
   .publish-env-place.is-host > svg {
     color: var(--green);
   }
-  .publish-env-place.is-none {
-    color: var(--red);
+  /* What the host lacks is what the list is read for: its words at full strength, with the warning mark. */
+  .publish-env-place:is(.is-local, .is-none) {
+    color: var(--text);
+  }
+  .publish-env-place:is(.is-local, .is-none) > svg {
+    color: var(--amber);
   }
   .publish-env-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .publish-env-form {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
+    flex: none;
+    margin-left: auto;
   }
-  .publish-env-form > .input {
-    flex: 1 1 180px;
-    min-width: 0;
-  }
-  .publish-env-form-actions {
+  .publish-env-busy {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* Out of the layout while it has nothing to show, though it may have something to say: a live region stays mounted. */
+  .publish-env-busy:not(:has(> :not(.sr-only))) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* What was set from the dialog, apart from the last row as the rows are from each other. */
+  .publish-env-list + .publish-env-changed {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  /* A place in the app, kept whole: its › never starts a line. */
+  .publish-env-place-name {
+    white-space: nowrap;
+  }
+  .publish-env-form {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .publish-env-form > label {
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .publish-env-form > label code,
+  .publish-env-inline-name {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+  }
+  .publish-env-inline-name {
+    overflow-wrap: anywhere;
+  }
+  /* In what went wrong, the name is in the problem's own ink. */
+  .host-panel-problem .publish-env-inline-name {
+    color: inherit;
+  }
+  /* Saved, but maybe not in use yet (a web server's app not restarted): a note beside the row, not a failure. */
+  .publish-env-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .publish-env-notice > svg {
+    width: 13px;
+    height: 13px;
     flex: none;
+    margin-top: 1.5px;
+    color: var(--amber);
+  }
+  /* What a row is doing holds the focus while its buttons give way to it, ringed as any control is. */
+  .publish-env-busy:focus {
+    outline: none;
+  }
+  .publish-env-busy:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
   }
   /* The author's own domain on the target (#2645): each on one line with where it is on its way, and what there is to do under it. */
   .publish-domains {
@@ -3193,7 +3274,10 @@
   .host-panel-blocked-text strong {
     font-weight: 600;
   }
-  .host-panel-blocked.is-warning > .host-panel-actions {
+  .host-panel-blocked.is-info .host-panel-blocked-text > svg {
+    color: var(--text-2);
+  }
+  .host-panel-blocked:is(.is-warning, .is-info) > .host-panel-actions {
     padding-inline-start: 20px;
   }
   .host-panel-failure {
@@ -3270,47 +3354,55 @@
     margin: 0;
     color: var(--text-2);
   }
-  .git-publish-actions {
+  /* Connected: which branch of which repository, and when it last took a push, in a line, as the hosts' heads say theirs. */
+  .git-publish-where > span[title] {
+    overflow-wrap: anywhere;
+  }
+  .git-publish-form .host-panel-more > .field + .git-publish-author {
+    margin-top: 12px;
+  }
+  .git-publish-author,
+  .git-publish-author fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .git-publish-recovery {
+    display: contents;
+  }
+  /* The work under way with its Stop, or what the last action came to: out of the layout while it says nothing to see. */
+  .git-publish-progress {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 10px;
   }
-  .git-publish-hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-2);
+  .git-publish-progress:not(:has(> .btn, > .host-panel-status > :not(.sr-only))) {
+    display: contents;
   }
-  .git-publish-binding {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 4px 12px;
-    margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-  }
-  .git-publish-binding dt {
-    color: var(--text-2);
-  }
-  .git-publish-binding dd {
+  .git-publish-said {
     display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0;
-    min-width: 0;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text);
+    text-wrap: pretty;
     overflow-wrap: anywhere;
   }
-  .git-publish-binding dd > svg {
-    flex: none;
+  .git-publish-said-detail {
     color: var(--text-2);
   }
-  .git-publish-binding code {
-    font-family: var(--mono);
-    font-size: 11px;
-    min-width: 0;
-    overflow-wrap: anywhere;
+  .git-publish-ok {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 3px;
+    color: var(--green);
   }
   .git-publish-form fieldset {
     display: flex;

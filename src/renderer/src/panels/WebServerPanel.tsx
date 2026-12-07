@@ -20,7 +20,7 @@
  * way's server and sign-in fill in a new one's form.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, ChevronRight, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ArrowUp, ChevronRight, Folder, FolderOpen, FolderPlus, ShieldCheck, TriangleAlert } from 'lucide-react';
 import {
   WEB_SERVER_DEFAULT_PORTS,
   WEB_SERVER_PROTOCOL_LABELS,
@@ -44,11 +44,19 @@ import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { CodeArea, Segmented, Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
-import { TOKEN_KEPT } from './HostPanelParts';
+import { HostHead, HostProblem, TOKEN_KEPT } from './HostPanelParts';
 import { CopyText } from '../components/CopyText';
 import { Disclosure } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { HostReportCopy, rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
+import {
+  HostReportCopy,
+  rememberHostReport,
+  rememberNodeApps,
+  rememberSaveNote,
+  useNodeAppsUnavailable,
+  WebServerHostReport,
+  WebServerNote
+} from './WebServerHostReport';
 import { WebServerAppSetupSteps } from './WebServerAppSetup';
 import './WebServerPanel.css';
 
@@ -224,6 +232,7 @@ export function WebServerPanel({
       return setEditing(true);
     }
     setEditing(false);
+    setSavedRefused(false);
     setDraft(fresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boundKey]);
@@ -411,6 +420,20 @@ export function WebServerPanel({
     e?.preventDefault();
     // A browse on its way may be the one that signs in with the identity just accepted: saved once it answers.
     if (off || browse?.status === 'loading') return;
+    // While the form asks something of its own (the server's identity, a folder to make), Enter or the demoted button
+    // answers none of it: the question's own answer takes the focus, in view, to be given or the question closed first.
+    // The folders merely open ask nothing: they close, and the form is tested as it is.
+    if (e && questioned) {
+      const form = e.currentTarget as HTMLElement;
+      // The question itself, before the folders it may be asked inside (the server's identity, met browsing).
+      const at = ['web-server-trust', 'web-server-make-folder', 'web-server-browser']
+        .map((id) => form.querySelector<HTMLElement>(`[data-testid="${id}"]`))
+        .find(Boolean);
+      const answer = at?.querySelector<HTMLElement>('.btn-primary') ?? at;
+      answer?.focus();
+      answer?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     setChallenge(null);
     setOffer(null);
     setFieldProblem(null);
@@ -524,34 +547,36 @@ export function WebServerPanel({
       }
       // What the server can run, for the target saved: shown on its card, whether or not this form is still there.
       rememberHostReport(r.binding, opening, r.hostReport);
-      // Saved: the password or key is the main process's alone now.
+      // Saved: the password or key is the main process's alone now, and the one saved is the one that works.
       if (mounted.current) {
         setDraft((d) => ({ ...d, password: '', privateKey: '', passphrase: '' }));
         setEditing(false);
+        setSavedRefused(false);
         setNewIn(null);
         closeBrowse();
       }
       // A website already in the folder is the first publish's to ask about, with what it would replace.
       const existing = r.existingSite
         ? app
-          ? ' The app’s folder already holds an app of its own: publishing asks before replacing it.'
-          : ' The folder already holds a website: publishing asks before replacing it, and can try the new site in a subfolder instead.'
+          ? '\nThe app’s folder already holds an app of its own: publishing asks before replacing it.'
+          : '\nThe folder already holds a website: publishing asks before replacing it, and can try the new site in a subfolder instead.'
         : '';
-      if (existing && mounted.current) setNote(`Connected.${existing}`);
+      let said = existing.trim();
       // The website is built for where it is served: Site details › Public URL follows the address the target was saved
       // with, as an edit. One that can't be made is said; the publish then stops until they match.
       const own = checkSiteUrl(siteUrl);
       if ((!own.ok || own.url !== url.url) && getState().snapshot?.workspaceKey === opening) {
         const done = await applyOps([{ type: 'site.update', baseUrl: url.url }], 'Set the Public URL');
-        if (mounted.current)
-          setNote(
-            (!done
-              ? `The web server was saved, but the website’s address could not be set to ${url.url}. Set it under Site details › Public URL before publishing.`
-              : own.ok && own.url
-                ? `Search and sharing links now use ${url.url} (they used ${own.url}). Undo puts it back.`
-                : `Search and sharing links now use ${url.url}.`) + existing
-          );
+        said =
+          (!done
+            ? `The web server was saved, but the website’s address could not be set to ${url.url}. Set it under Site details › Public URL before publishing.`
+            : own.ok && own.url
+              ? `Search and sharing links now use ${url.url} (they used ${own.url}). Undo puts it back.`
+              : `Search and sharing links now use ${url.url}.`) + existing;
       }
+      // Said here while the form's panel is open, and on the target's card, which is what shows once a first target is saved.
+      if (mounted.current) setNote(said);
+      rememberSaveNote(r.binding, opening, said);
       await refresh();
     } catch (x) {
       if (mounted.current) setProblem((x as Error).message || 'The web server could not be saved.');
@@ -592,11 +617,7 @@ export function WebServerPanel({
       : null
   );
 
-  const shownProblem = problem ? (
-    <p className="web-server-problem" id={`${ids}-problem`} role="alert">
-      <CircleAlert size={13} aria-hidden /> <span>{problem}</span>
-    </p>
-  ) : null;
+  const shownProblem = problem ? <HostProblem id={`${ids}-problem`}>{problem}</HostProblem> : null;
   const shownProblemReport = problem && problemReport?.message === problem ? <HostReportCopy report={problemReport.report} /> : null;
   // A refused sign-in, said at the sign-in fields with what to check (WCAG 3.3.1, 3.3.3).
   const secret = draft.auth === 'key' ? 'key' : 'password';
@@ -607,6 +628,84 @@ export function WebServerPanel({
     !!(challenge && challenge.endpoint === endpointOf(draft)) ||
     (!!offered && !app) ||
     (!!browse && browse.status !== 'loading' && browse.status !== 'error');
+  // Of those, the ones waiting on an answer: the folders listed are only open.
+  const questioned = asked && browse?.status !== 'list';
+  // Test and connect is what to do next once there is something to test, as on every host's form (host-panel-test): before
+  // that, and after the server refused what is there, the fields are.
+  const ready =
+    !!draft.host.trim() &&
+    !!draft.username.trim() &&
+    (typedCredential || keepsCredential) &&
+    !!draft.folder.trim() &&
+    !!draft.publicUrl.trim();
+  // The identity Test and connect was shown, while the form still names that server: asked, and answered or closed first.
+  const challenged = challenge && challenge.endpoint === endpointOf(draft) ? challenge : null;
+  const urlInput = (
+    <input
+      ref={urlRef}
+      id={`${ids}-url`}
+      className="input"
+      type="url"
+      autoComplete="off"
+      spellCheck={false}
+      placeholder="https://example.com"
+      value={draft.publicUrl}
+      readOnly={off}
+      aria-invalid={fieldProblem?.field === 'url' || undefined}
+      aria-describedby={described(fieldProblem?.field === 'url' && `${ids}-url-problem`, `${ids}-url-hint`)}
+      onChange={(e) => set('publicUrl', e.target.value)}
+    />
+  );
+  const submitLabel = server ? 'Save changes' : 'Test and connect';
+  const submitButtons = (
+    <>
+      {/* Both words are laid out, one hidden, so the button keeps its width as it says it is working (host-panel-test). */}
+      <button
+        ref={submitRef}
+        type="submit"
+        className={
+          !asked && !refused && !fieldProblem && !(app && noNode) && (ready || saving)
+            ? 'btn btn-primary host-panel-test'
+            : 'btn host-panel-test'
+        }
+        aria-disabled={off || browse?.status === 'loading' || undefined}
+        aria-busy={saving || undefined}
+        aria-describedby={described(problem && `${ids}-problem`, app && noNode && `${ids}-no-node`, `${ids}-submit-note`)}
+      >
+        <span className={saving ? 'is-hidden' : undefined}>{submitLabel}</span>
+        <span className={saving ? undefined : 'is-hidden'}>
+          <Spinner decorative /> {server ? 'Saving…' : 'Testing…'}
+        </span>
+      </button>
+      {server && (
+        <button
+          type="button"
+          className="btn host-panel-cancel"
+          aria-disabled={saving || undefined}
+          onClick={() => !saving && (setEditing(false), reset(), setProblem(''), setNote(''))}
+        >
+          Cancel
+        </button>
+      )}
+    </>
+  );
+  // What the button does, and in its place while it works what it is doing: one cell, so the form keeps its height.
+  const submitFoot = (
+    <span className="web-server-submit-foot">
+      <span
+        className={saving ? 'field-hint web-server-submit-note is-hidden' : 'field-hint web-server-submit-note'}
+        id={`${ids}-submit-note`}
+      >
+        {app
+          ? `${submitLabel} signs in and checks the server can run the app, then saves.`
+          : `${submitLabel} signs in and checks the folder takes a file, then saves.`}{' '}
+        {server ? 'The live website doesn’t change until you publish.' : 'Nothing is published yet.'}
+      </span>
+      <span className="web-server-status field-hint" role="status">
+        {saving && 'Signing in and checking the folder…'}
+      </span>
+    </span>
+  );
   const reset = () => (
     closeBrowse(),
     setAccepted(null),
@@ -626,55 +725,64 @@ export function WebServerPanel({
 
   return (
     <div className="web-server-host" role="group" aria-labelledby={`${ids}-title`} data-testid="web-server-host">
-      {/* Before a server is set, the destination's own line above says what it is: the head names one once it is set. */}
-      {!server && (
-        <strong className="sr-only" id={`${ids}-title`}>
-          Your own web server
-        </strong>
-      )}
-      {/* The destination select above already draws the mark, as every other destination's head leaves it to (HostHead). */}
-      {server && (
-        <div className="web-server-head">
-          <span className="web-server-head-text">
-            <strong id={`${ids}-title`}>Your own web server</strong>
-            <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, ${app ? `Node.js app in ${own?.app?.root ?? server.folder}` : server.folder === '.' ? 'the home folder' : `folder ${server.folder}`}`}</span>
-          </span>
-          {server && !editing && (
-            <button
-              ref={changeRef}
-              type="button"
-              className="btn"
-              aria-disabled={off || undefined}
-              onClick={() => !off && (reset(), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}
-            >
-              Change
-            </button>
-          )}
-        </div>
-      )}
+      {/* Connected, the head every destination has (HostHead): as whom, and where, with Change beside it. While the form is
+          open it says what the saved connection is no longer: the form is what it will be. */}
+      <HostHead
+        title="Your own web server"
+        titleId={`${ids}-title`}
+        connected={!!server && !editing}
+        status={server ? `Connected as ${server.username}` : 'Not connected'}
+        statusTestId="web-server-state"
+        detail={
+          server && (
+            <span className="faint" data-testid="web-server-summary">
+              {`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, ${app ? `Node.js app in ${own?.app?.root ?? server.folder}` : server.folder === '.' ? 'the home folder' : `folder ${server.folder}`}`}
+            </span>
+          )
+        }
+      >
+        {server && !editing && (
+          <button
+            ref={changeRef}
+            type="button"
+            className="btn btn-ghost"
+            aria-disabled={off || undefined}
+            onClick={() => !off && (reset(), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}
+          >
+            Change
+          </button>
+        )}
+      </HostHead>
       {app && !server && !noNode && (
         <p className="web-server-note" data-testid="web-server-app-note">
-          A site with a server goes to a Node.js app. Where your account can run commands over SFTP and has CloudLinux’s Node.js selector,
-          Builder sets up the app the first time you publish. Otherwise, set it up first in cPanel’s Setup Node.js App, with Node.js{' '}
-          {NODE_SERVER_MIN_VERSION} or newer and its Application startup file set to {WEB_SERVER_STARTUP_FILE}. Builder uploads the site
-          into the app’s folder and restarts the app each time you publish.
+          A site with a server goes to a Node.js app, which Builder restarts each time you publish. Over SFTP, where your account can run
+          commands and has CloudLinux’s Node.js selector, Builder sets the app up itself; otherwise create it first in cPanel’s Setup
+          Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer.
         </p>
       )}
-      {note && (
-        <p className="web-server-note" role="status" data-testid="web-server-note">
-          {note}
-        </p>
-      )}
+      {/* One line each: what the save set, then what the first publish will ask. */}
+      {note && <WebServerNote text={note} testId="web-server-note" />}
       {own && !editing && <WebServerHostReport binding={own} />}
       {editing && (
-        <form className="web-server-form" onSubmit={(e) => void save(e)} noValidate data-testid="web-server-form">
+        <form
+          className="web-server-form"
+          onSubmit={(e) => void save(e)}
+          // Escape closes what the form has open (the folders, the identity to check, the folder to make) before the dialog.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || saving) return;
+            if (browse) (e.stopPropagation(), closeFolders());
+            else if (challenged) (e.stopPropagation(), setChallenge(null), submitRef.current?.focus());
+            else if (offered) (e.stopPropagation(), setOffer(null), folderRef.current?.focus());
+          }}
+          noValidate
+          data-testid="web-server-form"
+        >
           {/* Three groups, in the order the author fills them in: how to reach the server, who signs in, where the site goes. */}
           <fieldset className="web-server-group">
-            <legend className="web-server-legend">Connection</legend>
+            <legend className="web-server-legend" id={`${ids}-protocol`}>
+              Connection
+            </legend>
             <div className="field">
-              <span className="field-label" id={`${ids}-protocol`}>
-                Connect with
-              </span>
               <Segmented
                 radio
                 labelledBy={`${ids}-protocol`}
@@ -688,9 +796,14 @@ export function WebServerPanel({
               />
               <span className="field-hint" id={`${ids}-protocol-hint`}>
                 {draft.protocol === 'ftps'
-                  ? 'FTP with encryption, what most cPanel hosting uses. Your host’s welcome email lists the server and user name.'
-                  : 'Needs SSH access turned on for your account. Most cPanel hosting uses FTPS instead.'}{' '}
-                <span id={`${ids}-port-hint`}>Leave Port empty for {WEB_SERVER_DEFAULT_PORTS[draft.protocol]}.</span>
+                  ? 'Encrypted FTP, used by most cPanel hosting. Your host’s welcome email lists the server.'
+                  : app
+                    ? 'Needs SSH access turned on for your account. With it, Builder can set the Node.js app up itself.'
+                    : 'Needs SSH access turned on for your account. Most cPanel hosting uses FTPS instead.'}{' '}
+                {/* Port's own description: its placeholder already shows the default. */}
+                <span className="sr-only" id={`${ids}-port-hint`}>
+                  Leave Port empty for {WEB_SERVER_DEFAULT_PORTS[draft.protocol]}.
+                </span>
               </span>
             </div>
             <div className="web-server-row">
@@ -740,12 +853,11 @@ export function WebServerPanel({
             )}
           </fieldset>
           <fieldset className={`web-server-group${draft.auth === 'password' ? ' is-paired' : ''}`}>
-            <legend className="web-server-legend">Sign in</legend>
+            <legend className="web-server-legend" id={`${ids}-auth`}>
+              Sign in
+            </legend>
             {draft.protocol === 'sftp' && (
               <div className="field">
-                <span className="field-label" id={`${ids}-auth`}>
-                  Sign in with
-                </span>
                 <Segmented
                   radio
                   labelledBy={`${ids}-auth`}
@@ -776,11 +888,6 @@ export function WebServerPanel({
                 )}
                 onChange={(e) => set('username', e.target.value)}
               />
-              {fieldProblem?.field === 'username' && (
-                <p className="field-error" id={`${ids}-user-problem`} role="alert">
-                  {fieldProblem.message}
-                </p>
-              )}
             </div>
             {draft.auth === 'password' ? (
               <div className="field web-server-half">
@@ -803,16 +910,6 @@ export function WebServerPanel({
                   )}
                   onChange={(e) => set('password', e.target.value)}
                 />
-                {refused && (
-                  <p className="field-error" id={`${ids}-refused`} role="alert" data-testid="web-server-refused">
-                    {refusedText}
-                  </p>
-                )}
-                {fieldProblem?.field === 'credential' && (
-                  <p className="field-error" id={`${ids}-credential-problem`} role="alert">
-                    {fieldProblem.message}
-                  </p>
-                )}
               </div>
             ) : (
               <>
@@ -825,7 +922,8 @@ export function WebServerPanel({
                     rows={4}
                     value={draft.privateKey}
                     readOnly={off}
-                    placeholder={keepsCredential && !refused ? 'Saved: leave empty to keep it' : ''}
+                    // An example of the key's first line, so the empty field never reads as holding the gutter's 1.
+                    placeholder={keepsCredential && !refused ? 'Saved: leave empty to keep it' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
                     aria-invalid={refused || fieldProblem?.field === 'credential' || undefined}
                     aria-describedby={described(
                       refused && `${ids}-refused`,
@@ -871,13 +969,30 @@ export function WebServerPanel({
                 </div>
               </>
             )}
+            {/* Under the pair, a full row rather than a column's half, so a line of it doesn't wrap at every few words. */}
+            {fieldProblem?.field === 'username' && (
+              <p className="field-error" id={`${ids}-user-problem`} role="alert">
+                {fieldProblem.message}
+              </p>
+            )}
+            {fieldProblem?.field === 'credential' && draft.auth === 'password' && (
+              <p className="field-error" id={`${ids}-credential-problem`} role="alert">
+                {fieldProblem.message}
+              </p>
+            )}
+            {/* Under both fields, as either may be what is wrong: a full row rather than the Password column's half. */}
+            {refused && draft.auth === 'password' && (
+              <p className="field-error" id={`${ids}-refused`} role="alert" data-testid="web-server-refused">
+                {refusedText}
+              </p>
+            )}
             {/* Outside the field, so after the pair it keeps a full row instead of making the User name column tall. */}
             {draft.protocol === 'ftps' && (
               <span className="field-hint" id={`${ids}-user-hint`}>
                 Your cPanel user name, or a cPanel FTP account’s full name, such as name@example.com.
               </span>
             )}
-            <span className={`field-hint web-server-kept${draft.auth === 'password' ? ' is-tight' : ''}`} id={`${ids}-kept`}>
+            <span className="field-hint web-server-kept" id={`${ids}-kept`}>
               {TOKEN_KEPT}
             </span>
           </fieldset>
@@ -908,7 +1023,7 @@ export function WebServerPanel({
                   aria-controls={`${ids}-browser`}
                   onClick={() => (browse ? closeBrowse() : void openFolder('.'))}
                 >
-                  <FolderOpen size={13} aria-hidden /> {browse ? 'Close folders' : 'Browse…'}
+                  <FolderOpen size={13} aria-hidden /> Browse…
                 </button>
               </div>
               {fieldProblem?.field === 'folder' && (
@@ -924,7 +1039,7 @@ export function WebServerPanel({
                   : draft.folder.trim() === '.'
                     ? 'The account’s home folder, written as a dot.'
                     : 'Where the website is served from, usually public_html.'}
-                {browse ? '' : ' Browse… signs in and lists your folders.'}
+                {browse ? '' : ' Browse… signs in to list them.'}
               </span>
               {browse && (
                 <FolderBrowser
@@ -949,6 +1064,24 @@ export function WebServerPanel({
                       ? `${folderTrail(browse.directory)}: ${browse.folders.length === 1 ? '1 folder' : `${browse.folders.length} folders`}`
                       : ''}
               </span>
+              {/* What Test and connect met at the server: its identity to check, asked where browsing asks it. */}
+              {challenged && (
+                <TrustPrompt
+                  className="web-server-callout"
+                  focusOnMount
+                  identity={challenged.identity}
+                  message={challenged.message}
+                  off={off}
+                  trust={() => {
+                    if (browse?.status === 'loading') return;
+                    setAccepted({ endpoint: challenged.endpoint, fingerprint: challenged.identity.fingerprint });
+                    // The prompt goes as it is answered: focus waits on the button whose test it was part of.
+                    submitRef.current?.focus();
+                    void save(undefined, challenged.identity.fingerprint, challenged.make === folderKey(draft));
+                  }}
+                  close={() => (setChallenge(null), submitRef.current?.focus())}
+                />
+              )}
               {offered && !app && (
                 <div
                   ref={offerRef}
@@ -974,64 +1107,80 @@ export function WebServerPanel({
                     >
                       <FolderPlus size={13} aria-hidden /> {server ? 'Make it and save' : 'Make it and connect'}
                     </button>
+                    <button type="button" className="btn" onClick={() => (setOffer(null), folderRef.current?.focus())}>
+                      Change the folder
+                    </button>
                   </div>
                 </div>
               )}
             </div>
-            {app && (
-              <div className="field">
-                <label htmlFor={`${ids}-root`}>Application root in cPanel (if different)</label>
-                <input
-                  id={`${ids}-root`}
-                  className="input"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={draft.folder.trim() || 'apps/mysite'}
-                  value={draft.appRoot}
-                  readOnly={off}
-                  aria-describedby={`${ids}-root-hint`}
-                  onChange={(e) => set('appRoot', e.target.value)}
-                />
-                <span className="field-hint" id={`${ids}-root-hint`}>
-                  Leave it empty unless your FTP account is limited to the app’s folder, which it sees as /: then enter the Application root
-                  cPanel shows.
-                </span>
-              </div>
+            {/* Only for an FTP account limited to the app's folder: folded until it is, or until it has a value. */}
+            {app && (draft.protocol === 'ftps' || !!draft.appRoot.trim()) && (
+              <Disclosure
+                className="host-panel-more"
+                summary="FTP account limited to the app’s folder?"
+                open={!!draft.appRoot.trim() || undefined}
+                testId="web-server-root-more"
+              >
+                <div className="field">
+                  <label htmlFor={`${ids}-root`}>Application root in cPanel</label>
+                  <input
+                    id={`${ids}-root`}
+                    className="input"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="apps/mysite"
+                    value={draft.appRoot}
+                    readOnly={off}
+                    aria-describedby={`${ids}-root-hint`}
+                    onChange={(e) => set('appRoot', e.target.value)}
+                  />
+                  <span className="field-hint" id={`${ids}-root-hint`}>
+                    Such an account sees the app’s folder as /. Enter the Application root cPanel shows for the app.
+                  </span>
+                </div>
+              </Disclosure>
             )}
             <div className="field">
               <label htmlFor={`${ids}-url`}>Website address</label>
-              <input
-                ref={urlRef}
-                id={`${ids}-url`}
-                className="input"
-                type="url"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="https://example.com"
-                value={draft.publicUrl}
-                readOnly={off}
-                aria-invalid={fieldProblem?.field === 'url' || undefined}
-                aria-describedby={described(fieldProblem?.field === 'url' && `${ids}-url-problem`, `${ids}-url-hint`)}
-                onChange={(e) => set('publicUrl', e.target.value)}
-              />
+              {/* The last field has the form's action beside it, as each host's token field has Test and connect (#3429).
+                  A site with a server's app is set up in cPanel first, so there the action comes after that, below. */}
+              {app ? (
+                urlInput
+              ) : (
+                <div className="host-panel-row web-server-submit-row">
+                  {urlInput}
+                  {submitButtons}
+                </div>
+              )}
               {fieldProblem?.field === 'url' && (
                 <p className="field-error" id={`${ids}-url-problem`} role="alert">
                   {fieldProblem.message}
                 </p>
               )}
+              {!app && shownProblem}
+              {!app && shownProblemReport}
               <span className="field-hint" id={`${ids}-url-hint`}>
                 {app
                   ? 'The https:// address visitors reach the app at: its domain and Application URL in cPanel. Search and sharing links use it.'
                   : 'The https:// address visitors reach that folder at. Search and sharing links use it.'}
               </span>
+              {!app && submitFoot}
             </div>
           </fieldset>
-          {/* The app is set up in cPanel before Test and connect finds its folder (#3343): the values it takes, as typed above. */}
+          {/* The app is set up in cPanel before Test and connect finds its folder (#3343): the values it takes, as typed above,
+              before the button that needs it. */}
           {app && noNode && (
-            <p className="web-server-problem" role="alert" data-testid="web-server-app-unavailable">
-              <CircleAlert size={13} aria-hidden />{' '}
-              <span>{`${webServerNodeUnavailableMessage(noNode)} ${server ? 'Save changes' : 'Test and connect'} checks it again.`}</span>
-            </p>
+            <div className="web-server-app-unavailable">
+              <HostProblem id={`${ids}-no-node`} testId="web-server-app-unavailable">
+                {`${webServerNodeUnavailableMessage(noNode.reason)} ${
+                  draft.protocol === 'sftp'
+                    ? `${server ? 'Save changes' : 'Test and connect'} checks it again.`
+                    : 'Only a connection over SFTP can check it again.'
+                }`}
+              </HostProblem>
+              <HostReportCopy report={noNode.report} />
+            </div>
           )}
           {app && !noNode && setupValues && (
             <div className="web-server-app-setup" data-testid="web-server-app-setup-draft">
@@ -1045,71 +1194,23 @@ export function WebServerPanel({
               ) : (
                 // Over SFTP Builder sets the app up itself: cPanel's steps are the way round, folded until wanted.
                 <Disclosure summary="Set the app up in cPanel instead">
-                  <p className="web-server-note">
-                    If Builder can’t set the app up over SFTP, create it in cPanel with these values. Test and connect then finds its
-                    folder.
-                  </p>
                   <WebServerAppSetupSteps values={setupValues} />
                 </Disclosure>
               )}
             </div>
           )}
-          <div className="web-server-actions">
-            <button
-              ref={submitRef}
-              type="submit"
-              className={asked ? 'btn' : 'btn btn-primary'}
-              aria-disabled={off || browse?.status === 'loading' || undefined}
-              aria-describedby={described(problem && `${ids}-problem`, !saving && `${ids}-submit-note`)}
-            >
-              <Server size={13} aria-hidden /> {saving ? 'Connecting…' : server ? 'Save changes' : 'Test and connect'}
-            </button>
-            {server && (
-              <button
-                type="button"
-                className="btn"
-                aria-disabled={saving || undefined}
-                onClick={() => !saving && (setEditing(false), reset(), setProblem(''), setNote(''))}
-              >
-                Cancel
-              </button>
-            )}
-            {!saving && (
-              <span className="web-server-actions-note" id={`${ids}-submit-note`}>
-                Signs in and checks the folder takes a file, then saves.{' '}
-                {server ? 'The live website doesn’t change until you publish.' : 'Nothing is published yet.'}
-              </span>
-            )}
-            {/* Progress where the note was, beside the button, so the card keeps its height while it connects. */}
-            <span className="web-server-status web-server-actions-note" role="status">
-              {saving && (
-                <>
-                  <Spinner decorative /> Signing in and checking the folder…
-                </>
-              )}
-            </span>
-          </div>
-          {challenge && challenge.endpoint === endpointOf(draft) && (
-            <TrustPrompt
-              className="web-server-callout"
-              focusOnMount
-              identity={challenge.identity}
-              message={challenge.message}
-              off={off}
-              trust={() => {
-                if (browse?.status === 'loading') return;
-                setAccepted({ endpoint: challenge.endpoint, fingerprint: challenge.identity.fingerprint });
-                // The prompt goes as it is answered: focus waits on the button whose test it was part of.
-                submitRef.current?.focus();
-                void save(undefined, challenge.identity.fingerprint, challenge.make === folderKey(draft));
-              }}
-              close={() => (setChallenge(null), submitRef.current?.focus())}
-            />
+          {app && (
+            <div className="web-server-app-submit">
+              <div className="host-panel-actions">{submitButtons}</div>
+              {shownProblem}
+              {shownProblemReport}
+              {submitFoot}
+            </div>
           )}
         </form>
       )}
-      {shownProblem}
-      {shownProblemReport}
+      {!editing && shownProblem}
+      {!editing && shownProblemReport}
     </div>
   );
 }
@@ -1152,6 +1253,7 @@ function TrustPrompt({
       role={changed ? 'alert' : 'group'}
       aria-labelledby={titleId}
       data-testid="web-server-trust"
+      onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), close())}
     >
       <strong className="web-server-trust-title" id={titleId}>
         {changed && <TriangleAlert size={14} aria-hidden />}
@@ -1241,7 +1343,6 @@ function FolderBrowser({
   // Opening a folder, or trusting the server, takes away the button that was pressed: once the browser has its answer,
   // focus that was lost with it comes back to the browser rather than to the top of the dialog.
   useEffect(() => {
-    if (browse.status === 'loading') return;
     const active = document.activeElement;
     if (!active || active === document.body) ref.current?.focus();
   }, [browse.status, dir]);
@@ -1255,9 +1356,11 @@ function FolderBrowser({
       aria-label="Folders on the server"
       data-testid="web-server-browser"
       aria-busy={browse.status === 'loading' || undefined}
+      onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), close())}
     >
       {browse.status === 'trust' ? (
         <TrustPrompt
+          focusOnMount
           identity={browse.identity}
           message={browse.message}
           off={off}
@@ -1270,7 +1373,7 @@ function FolderBrowser({
             <Tooltip label="Up one folder">
               <button
                 type="button"
-                className={up === null ? 'btn btn-ghost' : 'btn'}
+                className="btn"
                 aria-label="Up one folder"
                 aria-disabled={off || up === null || browse.status === 'loading' || undefined}
                 onClick={() => !off && up !== null && browse.status !== 'loading' && open(up)}
@@ -1287,9 +1390,12 @@ function FolderBrowser({
               <Spinner decorative /> Looking at the server’s folders…
             </span>
           ) : browse.status === 'error' ? (
-            <p className="web-server-problem" role="alert" data-testid="web-server-browse-problem">
-              <CircleAlert size={13} aria-hidden /> <span>{browse.message}</span>
-            </p>
+            <HostProblem testId="web-server-browse-problem">
+              {browse.message}{' '}
+              <button type="button" className="link-btn" aria-disabled={off || undefined} onClick={() => !off && open(dir)}>
+                Try again
+              </button>
+            </HostProblem>
           ) : (
             <>
               {suggested && <p className="web-server-note">cPanel serves your main domain’s website from public_html.</p>}

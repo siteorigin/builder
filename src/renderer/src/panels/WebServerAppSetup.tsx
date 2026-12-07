@@ -24,6 +24,7 @@ import {
 import { CopyText } from '../components/CopyText';
 import { targetChanges } from '../lib/hosting-run';
 import { Disclosure } from '../components/Disclosure';
+import { HostProblem } from './HostPanelParts';
 import { api, getState } from '../store';
 import './WebServerPanel.css';
 
@@ -55,13 +56,24 @@ export function setupRows(v: WebServerAppSetupValues): Row[] {
 }
 
 /** The steps in cPanel, with every field's value to give it. */
-export function WebServerAppSetupSteps({ values, id }: { values: WebServerAppSetupValues; id?: string }) {
+export function WebServerAppSetupSteps({
+  values,
+  id,
+  create = true
+}: {
+  values: WebServerAppSetupValues;
+  id?: string;
+  /** How to create the app, said first; not for an app already set up, whose values are only to check. */
+  create?: boolean;
+}) {
   return (
     <div className="web-server-app-steps" id={id} data-testid="web-server-app-steps">
-      <p className="web-server-note">
-        In cPanel, open Setup Node.js App and choose Create Application. Give it these values, then choose Create. If your cPanel has no
-        Setup Node.js App, ask your host whether it can run Node.js apps.
-      </p>
+      {create && (
+        <p className="web-server-note">
+          In cPanel, open Setup Node.js App and choose Create Application. Give it these values, then choose Create. If your cPanel has no
+          Setup Node.js App, ask your host whether it can run Node.js apps.
+        </p>
+      )}
       <dl className="web-server-app-fields">
         {setupRows(values).map((row) => (
           <div className="web-server-app-field" key={row.label} data-testid="web-server-app-field">
@@ -116,10 +128,14 @@ export function WebServerAppCard({
   if (!app || !binding.server) return null;
   if (app.nodeUnavailable)
     return (
-      <p className="web-server-problem" id={describedId} role="note" data-testid="web-server-app-unavailable">
-        <TriangleAlert size={13} aria-hidden />{' '}
-        <span>{webServerNodeUnavailableMessage(app.nodeUnavailable, app.minNode)} Change the web server to publish it.</span>
-      </p>
+      // Held until the web server changes: the amber cause line every destination's held target has (HostBlocked), as a note
+      // rather than an alert, since it is said each time the card shows.
+      <div className="host-panel-blocked is-warning" data-testid="web-server-app-unavailable">
+        <p className="host-panel-blocked-text" id={describedId} role="note">
+          <TriangleAlert aria-hidden />
+          <span>{webServerNodeUnavailableMessage(app.nodeUnavailable, app.minNode)} Change the web server to publish it.</span>
+        </p>
+      </div>
     );
   if (!app.manualSetup) return null;
   const values = webServerAppSetupValues(app, binding.server.publicUrl);
@@ -175,11 +191,7 @@ export function WebServerAppCard({
             <Check size={13} aria-hidden /> {confirming ? 'Saving…' : 'I’ve set up the app'}
           </button>
         </div>
-        {problem && (
-          <p className="web-server-problem" role="alert">
-            <TriangleAlert size={13} aria-hidden /> <span>{problem}</span>
-          </p>
-        )}
+        {problem && <HostProblem>{problem}</HostProblem>}
       </div>
     );
   }
@@ -199,7 +211,7 @@ export function WebServerAppCard({
           values and is started, then publish again.
         </p>
       )}
-      <WebServerAppSetupSteps values={values} />
+      <WebServerAppSetupSteps values={values} create={false} />
     </Disclosure>
   );
 }

@@ -6,9 +6,9 @@
  * open, for the target it was found for (the same server, account, folder, way of signing in and server identity) in
  * the same project, and no other.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy } from 'lucide-react';
-import type { HostingBinding } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, type HostingBinding } from '@shared/hosting';
 import {
   webServerSameNodeAccount,
   type WebServerHostReport as HostReport,
@@ -52,8 +52,12 @@ const kept = () => found;
  * What host reports found of the Node.js apps behind each way in to an account, latest last, by the project they were
  * found from (#3343): why they are unavailable, or null where a report found them running.
  */
-let nodeApps: readonly { account: WebServerNodeAccount; workspace: string | undefined; unavailable: WebServerNodeUnavailable | null }[] =
-  [];
+let nodeApps: readonly {
+  account: WebServerNodeAccount;
+  workspace: string | undefined;
+  unavailable: WebServerNodeUnavailable | null;
+  report: HostReport;
+}[] = [];
 const nodeAppsNow = () => nodeApps;
 const sameWayIn = (a: WebServerNodeAccount, b: WebServerNodeAccount) =>
   a.protocol === b.protocol && a.host === b.host && a.port === b.port && a.username === b.username;
@@ -68,7 +72,7 @@ export function rememberNodeApps(account: WebServerNodeAccount, workspace: strin
   const way = { protocol: account.protocol, host: account.host, port: account.port, username: account.username };
   nodeApps = [
     ...nodeApps.filter((u) => u.workspace !== workspace || !sameWayIn(u.account, way)),
-    { account: way, workspace, unavailable: report.status === 'unavailable' ? report.reason : null }
+    { account: way, workspace, unavailable: report.status === 'unavailable' ? report.reason : null, report }
   ];
   for (const listener of listeners) listener();
 }
@@ -77,12 +81,18 @@ export function rememberNodeApps(account: WebServerNodeAccount, workspace: strin
  * Why the Node.js apps of the account `account` reaches are unavailable, as the latest host report from the open project
  * that reached that account (webServerSameNodeAccount, as the main process takes it) found it; null when none did.
  */
-export function useNodeAppsUnavailable(account: WebServerNodeAccount | null): WebServerNodeUnavailable | null {
+export function useNodeAppsUnavailable(
+  account: WebServerNodeAccount | null
+): { reason: WebServerNodeUnavailable; report: HostReport } | null {
   const workspace = useStore((s) => s.snapshot?.workspaceKey);
   const known = useSyncExternalStore(subscribe, nodeAppsNow);
   if (!account) return null;
   for (let i = known.length - 1; i >= 0; i--)
-    if (known[i].workspace === workspace && webServerSameNodeAccount(known[i].account, account)) return known[i].unavailable;
+    if (known[i].workspace === workspace && webServerSameNodeAccount(known[i].account, account)) {
+      const { unavailable, report } = known[i];
+      // With the report that found it, for the author to send their host.
+      return unavailable ? { reason: unavailable, report } : null;
+    }
   return null;
 }
 
@@ -93,11 +103,80 @@ export function rememberHostReport(binding: HostingBinding, workspace: string | 
   for (const listener of listeners) listener();
 }
 
-export function WebServerHostReport({ binding }: { binding: HostingBinding }) {
+/**
+ * Where a saved web server target uploads, in one line: how, to which server, as whom (one server can hold several
+ * accounts), and into which folder or app.
+ */
+export function webServerWhere(binding: HostingBinding): string | null {
+  const server = binding.server;
+  if (binding.provider !== 'web-server' || !server) return null;
+  const port = server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`;
+  const into = binding.app
+    ? `Node.js app in ${binding.app.root ?? server.folder}`
+    : server.folder === '.'
+      ? 'the home folder'
+      : `folder ${server.folder}`;
+  return `${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.host}${port} as ${server.username}, ${into}`;
+}
+
+/**
+ * What saving the target set, and what its first publish will ask (the Public URL now in use, a website already in the
+ * folder), for the target it was said of. The form that said it goes as the target is saved, so its card says it
+ * instead, until the target is published to or changed.
+ */
+interface SavedNote {
+  key: string;
+  workspace: string | undefined;
+  /** The last publish when it was said: one since then has answered what it said. */
+  published: string | null;
+  text: string;
+}
+let savedNote: SavedNote | null = null;
+const noteNow = () => savedNote;
+const publishedOf = (b: HostingBinding) => (b.receipt ? `${b.receipt.deployId} ${b.receipt.publishedAt}` : null);
+
+/** Keep what saving `binding` in the project at `workspace` came to, for its card: one line per fact, '\n' between them. */
+export function rememberSaveNote(binding: HostingBinding, workspace: string | undefined, text: string): void {
+  savedNote = text ? { key: hostReportKey(binding), workspace, published: publishedOf(binding), text } : null;
+  for (const listener of listeners) listener();
+}
+
+/** What saving a target came to, one line per fact (WebServerPanel's note, and the card's). */
+export function WebServerNote({ text, testId }: { text: string; testId?: string }) {
+  return (
+    <p className="web-server-note" role="status" data-testid={testId}>
+      {text.split('\n').map((line, i) => (
+        <span key={i} className="web-server-note-line">
+          {i ? ' ' : ''}
+          {line}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/**
+ * The host report for a saved target, to copy. `where`: on the target's card, where nothing else says where it uploads,
+ * that is said first on the same line, so what Publish writes to is read without opening the destination.
+ */
+export function WebServerHostReport({ binding, where = false }: { binding: HostingBinding; where?: boolean }) {
   const workspace = useStore((s) => s.snapshot?.workspaceKey);
   const last = useSyncExternalStore(subscribe, kept);
   const report = last && last.key === hostReportKey(binding) && last.workspace === workspace ? last.report : null;
-  return <HostReportCopy report={report} />;
+  const note = useSyncExternalStore(subscribe, noteNow);
+  const line = where ? webServerWhere(binding) : null;
+  if (!line) return <HostReportCopy report={report} />;
+  const said =
+    note && note.key === hostReportKey(binding) && note.workspace === workspace && note.published === publishedOf(binding) ? note.text : '';
+  return (
+    <>
+      <div className="web-server-target" data-testid="web-server-where">
+        <span className="web-server-target-where">{line}.</span>
+        <HostReportCopy report={report} />
+      </div>
+      {said && <WebServerNote text={said} testId="web-server-saved-note" />}
+    </>
+  );
 }
 
 /** The host report to copy, for a report found: beside a saved target, or beside the error a test stopped with (#4241). */
@@ -108,6 +187,7 @@ export function HostReportCopy({ report }: { report: HostReport | null }) {
   const [shown, setShown] = useState(false);
   /** Counts each copy, and each report found: only the latest copy's outcome is said. */
   const attempt = useRef(0);
+  const ids = useId();
   useEffect(() => {
     if (copied !== 'yes') return;
     const timer = setTimeout(() => setCopied(null), 3000);
@@ -139,12 +219,14 @@ export function HostReportCopy({ report }: { report: HostReport | null }) {
   };
   return (
     <div className="web-server-report" data-testid="web-server-host-report">
-      <p className="web-server-report-note">
-        Test and connect also checked what this server can run. The host report says what it found, to send if you ask for help.
-      </p>
-      <button type="button" className="btn btn-sm" onClick={copy}>
-        <Copy size={13} aria-hidden /> Copy host report
+      {/* A support aid, not a step: a quiet link in the card's secondary ink, as Change where it publishes is. What it holds
+          is its description. */}
+      <button type="button" className="web-server-report-copy" aria-describedby={`${ids}-what`} onClick={copy}>
+        <Copy size={12} aria-hidden /> <span>Copy host report for support</span>
       </button>
+      <span className="sr-only" id={`${ids}-what`}>
+        What this server can run, as Test and connect found it, to send if you ask for help.
+      </span>
       <span className="web-server-report-said" role="status">
         {copied === 'yes' ? 'Copied.' : copied === 'no' ? 'Couldn’t copy it. Select the report below and copy it instead.' : ''}
       </span>

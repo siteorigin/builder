@@ -168,7 +168,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   'host-password': '[data-testid="publish-host-password"] input',
   // The first variable the host doesn't have, or a static website's public one with no value here (#3041), once they
   // are read; or why they couldn't be.
-  env: '[data-testid="publish-env-row"][data-missing], .publish-env-problem'
+  env: '[data-testid="publish-env-row"][data-missing], [data-testid="publish-env-problem"]'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];

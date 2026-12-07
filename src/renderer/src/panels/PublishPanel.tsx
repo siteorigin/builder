@@ -2121,9 +2121,11 @@ export function PublishPanel({
               </span>
             </p>
           )}
-          {/* What Test and connect found the author's own web server can run (#3336), to copy and send: here, unless the
-              web server's own controls are open below, which offer it then. */}
-          {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
+          {/* Where the author's own web server target uploads, and what Test and connect found it can run (#3336), to copy and
+              send: here, unless the web server's own controls are open below, which say and offer both then. */}
+          {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && (
+            <WebServerHostReport binding={binding} where />
+          )}
           {/* Its Node.js app (#3343): the Setup Node.js App step until the author says it is done, then its values to hand. */}
           {!(changing && boundReady) && binding.provider === 'web-server' && (
             <WebServerAppCard
@@ -2209,9 +2211,17 @@ export function PublishPanel({
           />
           <div className="publish-dest-about" id={`${targetId}-dest-about`}>
             {/* What choosing it costs (#2663), until it is connected. The author's own web server has nothing to connect:
-                what it is stays said (#2659). A Git repository says what it is in its own controls. */}
+                what it is stays said (#2659). A Git repository says what it is here too, until it is connected. */}
             {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && (
               <HostPlan provider={shown} recommended={shown === RECOMMENDED_STATIC_HOST && mode === 'static'} />
+            )}
+            {gitChosen && gitConnected === false && (
+              <p className="host-plan" data-testid="git-plan">
+                <span>
+                  Sends your website’s SvelteKit source to a branch of a Git repository, for a host that builds from it: Cloudflare,
+                  Netlify, Vercel, GitLab Pages or your own server.
+                </span>
+              </p>
             )}
             {movedFrom && mode === 'full' && (
               <p className="publish-dest-note" data-testid="publish-host-moved">

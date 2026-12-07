@@ -155,7 +155,7 @@ try {
   await dialog.getByRole('button', { name: 'Change where it publishes' }).click();
   await panel.getByRole('button', { name: 'Change', exact: true }).waitFor();
   await pause(300);
-  await shot('saved-head', '.modal .web-server-head', LIGHT, { reveal: true });
+  await shot('saved-head', '.modal [data-testid="web-server-host"] .host-panel-head', LIGHT, { reveal: true });
   await panel.getByRole('button', { name: 'Change', exact: true }).click();
   await panel.getByLabel('Folder', { exact: true }).fill('public_html/new-site');
   await panel.getByRole('button', { name: 'Save changes' }).click();
