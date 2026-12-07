@@ -309,6 +309,9 @@ const crumbClass = (c: Crumb & { def?: boolean }) =>
  * the selection alone fits beside the first item; when nothing fits, the path folds to the selection (if that is
  * narrower than the whole path) and the stylesheet's ellipses take the rest.
  */
+/** The least room, in pixels, the narrowest fold leaves the selection's own item: a few letters of its name. */
+const PATH_MIN_SELECTION = 40;
+
 export function pathFit(widths: number[], more: number, gap: number, room: number): number {
   const span = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, ws.length - 1);
   const folded = (keep: number) => span([widths[0], more, ...widths.slice(-keep)]);
@@ -316,8 +319,10 @@ export function pathFit(widths: number[], more: number, gap: number, room: numbe
   const fits = (w: number) => w <= room + 0.05;
   if (fits(span(widths))) return Infinity;
   for (let keep = widths.length - 2; keep >= 1; keep--) if (fits(folded(keep))) return keep;
-  // A short ancestor can be narrower than the `…` button that would hold it.
-  return widths.length > 2 && folded(1) < span(widths) ? 1 : Infinity;
+  // Nothing fits. Fold to the selection only when that is narrower than the whole path (a short ancestor can be
+  // narrower than the `…` button that would hold it) and the first item and the button, which never shrink as far as
+  // the ancestors do, leave the selection a few letters; otherwise every item gives way to the ellipses together.
+  return widths.length > 2 && folded(1) < span(widths) && widths[0] + more + 2 * gap + PATH_MIN_SELECTION <= room ? 1 : Infinity;
 }
 
 /**
@@ -350,7 +355,8 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
   const keep = crumbs.length > 2 ? Math.max(1, Math.min(fit, crumbs.length - 1)) : crumbs.length - 1;
   const hidden = crumbs.slice(1, crumbs.length - keep);
   const shown = hidden.length ? [crumbs[0], null, ...crumbs.slice(-keep)] : crumbs;
-  const pathKey = crumbs.map((c) => `${c.label}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
+  // What each item selects as well as how it draws: a new selection whose names match the old still renews the buttons.
+  const pathKey = crumbs.map((c) => `${c.ref ? refKey(c.ref) : ''}\u0000${c.label}\u0000${crumbClass(c) ?? ''}`).join('\u0001');
   // Measured before the browser paints, so a new selection never shows a frame folded for the old one.
   useLayoutEffect(measure, [measure, pathKey, count]);
   // The window, a side panel, the count beside the path or a font that loads late (which can change one name's width

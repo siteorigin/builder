@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * The status bar's selection path folds by the room it has, not by how many items it holds (#4075). A deep path shows
  * every item while it fits; a narrower window folds the items after the first into the `…` menu from the top down,
@@ -8,7 +7,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -16,6 +15,21 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { breadcrumb } from '@shared/model';
+
+/** What page code here reads of an element and the document. */
+type El = {
+  textContent: string;
+  classList: { contains(name: string): boolean };
+  scrollWidth: number;
+  clientWidth: number;
+  inert: boolean;
+  contains(other: unknown): boolean;
+  getBoundingClientRect(): { width: number };
+};
+declare const document: { activeElement: unknown };
+declare function getComputedStyle(el: El): { visibility: string };
+const on = <R>(fn: (el: El) => R) => fn as unknown as (el: unknown) => R;
+const onAll = <R>(fn: (els: El[]) => R) => fn as unknown as (els: unknown[]) => R;
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://status-bar-path.test';
@@ -122,7 +136,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
   beforeEach(async () => {
     page = await (await browser.newContext({ viewport: { width: 1600, height: 400 } })).newPage();
     errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (e) => errors.push(`${e.message}\n${e.stack ?? ''}`));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -139,6 +153,9 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     expect(errors).toEqual([]);
   });
 
+  // Code run in the page: this file is compiled without the DOM's types (a `lib` reference would bring them to every test).
+  const isFocused = (l: Locator) => l.evaluate(on((el) => el === document.activeElement)) as Promise<boolean>;
+  const texts = (l: Locator) => l.evaluateAll(onAll((els) => els.map((el) => el.textContent.trim())));
   const nav = () => page.getByRole('navigation', { name: 'Selected element' });
   /** The path's drawn list, not the measuring copy beside it. */
   const path = () => nav().locator(':scope > ol:not(.crumbs-measure)');
@@ -146,35 +163,33 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
   const drawn = () =>
     path()
       .locator(':scope > li > button')
-      .evaluateAll((els) => els.map((el) => (el.classList.contains('more') ? '…' : (el.textContent ?? '').trim())));
+      .evaluateAll(onAll((els) => els.map((el) => (el.classList.contains('more') ? '…' : el.textContent.trim()))));
   const resize = async (width: number) => {
     await page.setViewportSize({ width, height: 400 });
     // The observer measures on the next frame, and the path refolds once React has rendered what it found.
-    const frame = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
+    const frame = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))');
     await frame();
     await frame();
   };
   /** Every item the bar draws beside the path ends inside the bar, and no item of the path draws past its own room. */
   const whole = () =>
-    page.evaluate(() => {
-      const bar = document.querySelector('.status-bar')!.getBoundingClientRect();
-      const nav = document.querySelector('.status-bar nav.crumbs')!.getBoundingClientRect();
-      const others = [...document.querySelectorAll('.status-bar > :not(nav, .status-sep, [role="status"])')].map((el) =>
-        el.getBoundingClientRect()
-      );
+    page.evaluate(`(() => {
+      const bar = document.querySelector('.status-bar').getBoundingClientRect();
+      const nav = document.querySelector('.status-bar nav.crumbs').getBoundingClientRect();
+      const others = [...document.querySelectorAll('.status-bar > :not(nav, .status-sep, [role="status"])')].map((el) => el.getBoundingClientRect());
       return {
         others: others.every((r) => r.left >= bar.left - 0.5 && r.right <= bar.right + 0.5 && r.width > 0),
-        path: [...document.querySelectorAll('.status-bar nav.crumbs > ol:not(.crumbs-measure) > li')].every(
-          (li) => li.getBoundingClientRect().right <= nav.right + 0.5
-        )
+        path: [...document.querySelectorAll('.status-bar nav.crumbs > ol:not(.crumbs-measure) > li')].every((li) => li.getBoundingClientRect().right <= nav.right + 0.5)
       };
-    });
+    })()`) as Promise<{ others: boolean; path: boolean }>;
 
   /** The drawn items whose names the stylesheet cuts short. */
   const cut = () =>
     path()
       .locator(':scope > li > button')
-      .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => (el.textContent ?? '').trim()));
+      .evaluateAll(onAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent.trim()))) as Promise<
+      string[]
+    >;
   const fold = (items: string[]) => expect.poll(drawn).toEqual(items);
 
   it('shows the whole path of seven items when it fits', async () => {
@@ -217,13 +232,13 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     await resize(560);
     await expect.poll(async () => (await drawn())[1]).toBe('…');
     const more = path().locator('button.more');
-    expect(await more.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await isFocused(more)).toBe(true);
     const folded = labels.slice(1, labels.length - ((await drawn()).length - 2));
     expect(await more.getAttribute('aria-label')).toBe(`${folded.length} more parent elements`);
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu', { name: 'Parent elements' });
     await menu.waitFor();
-    expect(await menu.getByRole('menuitem').evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()))).toEqual(folded);
+    expect(await texts(menu.getByRole('menuitem'))).toEqual(folded);
     // Unfolding under the open menu takes its `…` button away, and the menu with it.
     await resize(1600);
     expect(await path().locator('button.more').count()).toBe(0);
@@ -233,7 +248,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
       .poll(() =>
         nav()
           .locator('[aria-current]')
-          .evaluate((el) => el === document.activeElement)
+          .evaluate(on((el) => el === document.activeElement))
       )
       .toBe(true);
   });
@@ -254,7 +269,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     expect(
       await path()
         .locator('button.more')
-        .evaluate((el) => el === document.activeElement)
+        .evaluate(on((el) => el === document.activeElement))
     ).toBe(true);
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu', { name: 'Parent elements' });
@@ -265,7 +280,7 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
         menu
           .getByRole('menuitem')
           .first()
-          .evaluate((el) => el.contains(document.activeElement))
+          .evaluate(on((el) => el.contains(document.activeElement)))
       )
       .toBe(true);
     // Down to the second row, the path's third item, and choose it.
@@ -275,52 +290,52 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
         menu
           .getByRole('menuitem')
           .nth(1)
-          .evaluate((el) => el.contains(document.activeElement))
+          .evaluate(on((el) => el.contains(document.activeElement)))
       )
       .toBe(true);
     await page.keyboard.press('Enter');
-    expect(await page.evaluate(() => (window as unknown as { selected: () => unknown }).selected())).toEqual(
-      breadcrumb(state, selection)[2].ref
-    );
+    expect(await page.evaluate('window.selected()')).toEqual(breadcrumb(state, selection)[2].ref);
     await expect.poll(async () => (await drawn()).at(-1)).toBe(labels[2]);
     await expect.poll(() => menu.count()).toBe(0);
     await expect
       .poll(() =>
         nav()
           .locator('[aria-current]')
-          .evaluate((el) => el === document.activeElement)
+          .evaluate(on((el) => el === document.activeElement))
       )
       .toBe(true);
     // Radix's roving focus reaches for a row the chosen ancestor's shorter path removed, and may throw; it does the same
     // on develop with the count-based fold, and the menu still closes and focus still lands as above. Nothing else may.
-    errors = errors.filter((m) => m !== "Cannot read properties of null (reading 'focus')");
+    errors = errors.filter((m) => !(m.startsWith("Cannot read properties of null (reading 'focus')") && /\bat focusFirst\b/.test(m)));
   });
 
   it('folds only when it saves room, and keeps the parent while the selection and it fit', async () => {
     const fit = (w: number[], more: number, room: number) =>
-      page.evaluate(([w, more, room]) => (window as unknown as { pathFit: (...a: unknown[]) => number }).pathFit(w, more, 2, room), [
-        w,
-        more,
-        room
-      ] as const);
+      page.evaluate(`window.pathFit(${JSON.stringify(w)}, ${more}, 2, ${room})`) as Promise<number>;
     // Whole when it fits.
     expect(await fit([40, 60, 60, 80], 30, 400)).toBe(Infinity);
     // The parent stays beside the selection while both fit: 40 + 30 + 60 + 80 + 6.
     expect(await fit([40, 60, 60, 80], 30, 216)).toBe(2);
     // Then the selection alone beside the first.
     expect(await fit([40, 60, 60, 80], 30, 215)).toBe(1);
-    // Nothing fits: fold only when the fold is narrower than the whole path.
-    expect(await fit([40, 20, 80], 35, 50)).toBe(Infinity);
-    expect(await fit([40, 20, 80], 20, 50)).toBe(Infinity);
-    expect(await fit([40, 20, 80], 15, 50)).toBe(1);
+    // Nothing fits: fold to the selection when that is narrower than the whole path and leaves it some room…
+    expect(await fit([40, 20, 80], 15, 110)).toBe(1);
+    // …never when the fold is no narrower,
+    expect(await fit([40, 20, 80], 35, 110)).toBe(Infinity);
+    expect(await fit([40, 20, 80], 20, 110)).toBe(Infinity);
+    // nor when the first item and the `…` button would leave the selection next to nothing.
+    expect(await fit([60, 44, 200], 41, 70)).toBe(Infinity);
   });
 
   it('keeps the measuring copy out of the accessibility tree and off the keyboard', async () => {
     const copy = nav().locator('ol.crumbs-measure');
     expect(await copy.getAttribute('aria-hidden')).toBe('true');
-    expect(await copy.evaluate((el) => (el as HTMLElement).inert)).toBe(true);
+    expect(await copy.evaluate(on((el) => el.inert))).toBe(true);
     expect(await nav().getByRole('button').count()).toBe(labels.length);
     expect(await nav().locator('[aria-current]').count()).toBe(1);
-    expect(await copy.evaluate((el) => [getComputedStyle(el).visibility, el.getBoundingClientRect().width > 0])).toEqual(['hidden', true]);
+    expect(await copy.evaluate(on((el) => [getComputedStyle(el).visibility, el.getBoundingClientRect().width > 0]))).toEqual([
+      'hidden',
+      true
+    ]);
   });
 });
