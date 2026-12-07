@@ -1616,6 +1616,12 @@ let nextFocus = await next();
 let reviews = 0;
 for (let i = 0; i < 12 && nextFocus.name !== 'Show in folder'; i++) {
   assert.equal(nextFocus.row, -1, 'focus stays on review actions before export history');
+  // The hosting note's disclosure (#4115) sits in the tab order too, before the export's own actions.
+  if (nextFocus.name?.startsWith('Show every host')) {
+    await win.keyboard.press('Tab');
+    nextFocus = await next();
+    continue;
+  }
   assert.match(nextFocus.name ?? '', /^Review(?: sample content)?$/, 'the intermediate action reviews sample content');
   reviews++;
   await win.keyboard.press('Tab');
@@ -1935,13 +1941,19 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   assert.equal(await guide.isVisible(), true, 'the hosting guidance can be seen');
   const describedBy = (await outcome.getAttribute('aria-describedby')) ?? '';
   assert.ok(
-    describedBy && describedBy === (await guide.getAttribute('id')),
+    describedBy && describedBy.startsWith(await guide.getAttribute('id')),
     'the result that takes focus is described by the guidance, so a screen reader reads it too'
   );
   assert.match(
     await guide.innerText(),
-    /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html/s,
-    'the guidance names the hosts the Redirects setting offers'
+    /Cloudflare Pages, Netlify and Vercel need nothing.*any other host needs \/404\.html set as its 404 error document/s,
+    'the guidance summarises the hosts the Redirects setting offers (#4115)'
+  );
+  await guide.getByText('Show every host’s steps').click();
+  assert.match(
+    await guide.innerText(),
+    /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html.*Show Hidden Files/s,
+    'the full steps, cPanel included, open on demand'
   );
   const latest = dialog.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
   assert.equal(await latest.locator('.export-row-notes-wrap').count(), 0, 'the export row lists no notes');

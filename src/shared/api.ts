@@ -1283,6 +1283,8 @@ export interface ExportResult {
    * never one of the warnings, which are what the author may need to fix.
    */
   hosting?: string;
+  /** The short form of `hosting` for a website (#4115): shown first, with `hosting` itself one click away. */
+  hostingSummary?: string;
   /** The library image the export stopped for, so the author can open it in Assets. */
   assetId?: string;
   /** The page a failed website build was working on, so the author can open it to fix it. */
