@@ -563,6 +563,19 @@ describe('hand-edited definitions', () => {
   });
 });
 
+describe('a Max width written as a spacing length', () => {
+  it('is left alone: its menu offers no spacing size to link it to', () => {
+    const s = fresh();
+    addDef(s, {
+      name: 'Narrow',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      build: (b) => b.el('root', 'section', { styles: { maxWidth: '72px', gap: '72px' } }, [])
+    });
+    expect(reusability(s).map((d) => field(d).at(-1))).toEqual(['gap']);
+  });
+});
+
 describe('hand-edited values the checks read', () => {
   it('read links, labels and styles of any shape without failing', () => {
     const s = fresh();

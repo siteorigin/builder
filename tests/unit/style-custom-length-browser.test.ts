@@ -33,7 +33,7 @@ const ENTRY = [
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  };',
   "  if (window.__view === 'custom') return h(CustomTokens, { state, onEditText: () => {} });",
-  "  return h(StyleControls, { styles, inherited: undefined, allowed: ['maxWidth', 'minHeight', 'paddingBlock'], tokens: window.__theme.tokens, onSet });",
+  "  return h(StyleControls, { styles, inherited: window.__inherited, allowed: ['maxWidth', 'minHeight', 'paddingBlock'], tokens: window.__theme.tokens, onSet });",
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
 ].join('\n');
@@ -143,17 +143,16 @@ describe.skipIf(!browserInstalled)('A custom style length (#4100)', { timeout: 6
     expect(await sets()).toEqual([]);
   });
 
-  const choices = (name: string) =>
-    page
-      .getByLabel(name, { exact: true })
-      .locator('optgroup[label="Site styles"] option')
-      .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value.replace(/^token:/, '')));
+  const choices = async (name: string) => {
+    const options = await page.getByLabel(name, { exact: true }).locator('optgroup[label="Site styles"] option').all();
+    return Promise.all(options.map((o) => o.getAttribute('value')));
+  };
 
   it('offers Max width the page widths, and padding the spacing sizes as before', async () => {
-    expect(await choices('Max width')).toEqual(['container.reading', 'container.content']);
+    expect(await choices('Max width')).toEqual(['token:container.reading', 'token:container.content']);
     expect(await page.getByLabel('Max width', { exact: true }).locator('option[value="custom"]').count()).toBe(1);
     const spacing = findTheme(state.site.themeId)!.tokens.filter((t) => t.group === 'space');
-    expect(await choices('Vertical padding')).toEqual(spacing.map((t) => t.id));
+    expect(await choices('Vertical padding')).toEqual(spacing.map((t) => `token:${t.id}`));
   });
 
   it.each(['560px', '60vh', '40rem'])('sets Min height to %s typed straight into its field, and clearing it removes it', async (text) => {
@@ -175,11 +174,17 @@ describe.skipIf(!browserInstalled)('A custom style length (#4100)', { timeout: 6
       ]);
   });
 
+  it('shows the Min height coming through from the design where none is set', async () => {
+    await page.addInitScript("window.__inherited = { base: { minHeight: '30rem' } };");
+    await page.reload();
+    expect(await page.getByRole('textbox', { name: 'Min height', exact: true }).getAttribute('placeholder')).toBe('30rem');
+  });
+
   it('keeps a refused Min height in its field with the reason', async () => {
     const field = page.getByRole('textbox', { name: 'Min height', exact: true });
     await field.fill('abc');
     await field.press('Enter');
-    await expect.poll(() => page.getByRole('alert').textContent()).toContain('Not saved.');
+    await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/not a valid length.*Not saved\./);
     expect(await field.inputValue()).toBe('abc');
     await field.press('Escape');
     expect(await page.getByRole('alert').count()).toBe(0);

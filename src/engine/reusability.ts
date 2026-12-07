@@ -306,9 +306,13 @@ export function componentReusabilityDiagnostics(def: ComponentDefinition, tokens
           const px = lengthPx(value);
           // A hairline adjustment is meant as it is, whatever the spacing scale holds; so is a chip's own padding.
           if ((px !== null && Math.abs(px) < MIN_SPACE_PX) || (PADDING_PROPS.has(prop) && isChip(n))) continue;
+          // Only a style the property's menu offers is one to suggest.
           matches = ofGroups(groups).filter(
             ({ t, value: tv }) =>
-              (t.group !== 'container' || !style.containerTokens || style.containerTokens.includes(t.id)) && sameLength(value, tv)
+              (t.group !== 'container' || !style.containerTokens || style.containerTokens.includes(t.id)) &&
+              !style.menuHides?.includes(t.group) &&
+              !style.menuHides?.includes(t.id) &&
+              sameLength(value, tv)
           );
           // A length a site style has exactly is always worth linking. Any other is judged as spacing: a size such as a
           // maximum width, or a negative pull, is often meant as it is.
