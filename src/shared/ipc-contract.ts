@@ -825,10 +825,12 @@ export const IPC = {
       opening: str,
       assetId: str,
       pageId: opt(str),
-      context: opt(shape({ pageTitle: opt(str), nearbyText: opt(str) }))
+      context: opt(shape({ pageTitle: opt(str), nearbyText: opt(str) })),
+      route: opt(shape({ provider: str, model: str, server: opt(str) }))
     })
   ),
   'ai:cancelDescribeImage': ch('ai.cancelDescribeImage', str),
+  'ai:describerChoice': ch('ai.describerChoice'),
   'notes:list': ch('notes.list', str),
   'notes:add': ch('notes.add', str, noteDraft),
   'notes:resolve': ch('notes.resolve', str, str, bool),

@@ -1113,6 +1113,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'asset.relink',
   'asset.edit',
   'asset.convert',
+  // Alt text a bulk run wrote and the author accepted in its review (#4266): the editor's own.
+  'asset.fillAlt',
   'component.import',
   'theme.refresh',
   'node.paste',

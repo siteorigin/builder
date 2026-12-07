@@ -104,7 +104,8 @@ const REFUSED_OPERATIONS = [
   'asset.replace',
   'asset.relink',
   'asset.edit',
-  'asset.convert'
+  'asset.convert',
+  'asset.fillAlt'
 ];
 
 /** Host-only BuilderApi methods: projects, dialogs, export, settings and credentials, AI, source, versions, conflicts and history. */
@@ -246,6 +247,7 @@ const HOST_ONLY_METHODS = [
   // Describing a library image sends its picture to the host's provider (#4262).
   'ai.describeImage',
   'ai.cancelDescribeImage',
+  'ai.describerChoice',
   'on',
   'platform',
   'constructor',

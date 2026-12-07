@@ -1,0 +1,177 @@
+@layer components {
+  /* ---------- Write missing alt text (#4266) ----------
+   * Each picture beside what was written for it, to accept, edit or discard; the run's progress above them. */
+  .alt-run {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .alt-run p {
+    margin: 0;
+  }
+  .alt-run-scope {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .alt-run-scope label,
+  .alt-run-pick label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .alt-run-pick {
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 8px 12px 12px;
+    margin: 0;
+  }
+  .alt-run-pick legend {
+    padding: 0 4px;
+    font-weight: 600;
+  }
+  .alt-run-count {
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .alt-run-pick-all {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 8px;
+  }
+  .alt-run-pick ul,
+  .alt-run-rows,
+  .alt-run-uses ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .alt-run-pick ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 6px 12px;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .alt-run-thumb {
+    flex: none;
+    width: 64px;
+  }
+  .alt-run-thumb.sm {
+    width: 32px;
+  }
+  .alt-run-thumb .asset-thumb {
+    width: 100%;
+  }
+  .alt-run-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .alt-run-model {
+    color: var(--text-2);
+  }
+  .alt-run-problem {
+    color: var(--red-ink);
+  }
+  .alt-run-progress {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .alt-run-progress progress {
+    flex: 1;
+    min-width: 0;
+  }
+  .alt-run-bulk {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .alt-run-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: min(56vh, 560px);
+    overflow: auto;
+  }
+  .alt-run-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border);
+  }
+  .alt-run-row[data-decision='discard'] .alt-run-body {
+    opacity: 0.6;
+  }
+  .alt-run-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .alt-run-body .textarea {
+    width: 100%;
+    resize: vertical;
+  }
+  .alt-run-note {
+    color: var(--text-2);
+  }
+  .alt-run-uses {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .alt-run-how {
+    color: var(--text-3);
+  }
+  .alt-run-acts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: none;
+  }
+  @media (max-width: 560px) {
+    .alt-run-row {
+      flex-wrap: wrap;
+    }
+    .alt-run-acts {
+      flex-direction: row;
+    }
+  }
+}
+@layer components {
+  .alt-run-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text-2);
+  }
+  .alt-run-strip > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .alt-run-strip .link-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .alt-run-strip progress {
+    width: 64px;
+  }
+}

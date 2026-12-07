@@ -156,7 +156,7 @@ import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources,
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
-import { createImageDescriber, describeTarget } from './image-describer';
+import { createImageDescriber, describeRoute, describeTarget } from './image-describer';
 import { AI_OFF_MESSAGE } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import { setSlowStartLog, setToolsCheck, setToolsStore, stopWarmers, sweepToolsStore } from './runtime/manager';
@@ -2930,12 +2930,17 @@ function registerIpc() {
     const target = describeTarget(session.state, session.dir, request);
     if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
     const opening = r.opening;
+    const route = describeRoute((request as { route?: unknown }).route);
+    if (route === null) return { ok: false, reason: 'failed', message: 'That model isn’t one Builder knows.' };
     return imageDescriber.describe(target, {
       requestId: r.requestId,
+      ...(route ? { route } : {}),
       current: () => !controller.quitting && controller.session === session && controller.openingKey === opening
     });
   });
   handle('ai:cancelDescribeImage', (requestId: unknown) => typeof requestId === 'string' && imageDescriber.cancel(requestId));
+  // Which model a bulk run of descriptions would use (#4266): it opens the model as a description would, and sends nothing.
+  handle('ai:describerChoice', () => imageDescriber.choose());
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the
   // Appearance saved since. Answered synchronously from memory, and always, since the page waits for it.
   ipcMain.on('app:appearance', (event) => {

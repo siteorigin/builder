@@ -1295,6 +1295,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           `Converted ${quoted(assetName(op.assetId))} to ${op.mime === 'image/avif' ? 'AVIF' : 'WebP'}`,
           view({ kind: 'assets', assetId: op.assetId })
         );
+      case 'asset.fillAlt':
+        return plain(
+          op,
+          `Gave ${quoted(assetName(op.assetId))} alt text written with AI, and filled its uses that had none`,
+          view({ kind: 'assets', assetId: op.assetId })
+        );
       case 'collection.create':
         return plain(
           op,

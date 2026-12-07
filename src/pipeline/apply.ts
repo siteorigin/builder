@@ -151,6 +151,7 @@ import { themeApply } from '@engine/apply-themes';
 import { assetAdd, assetRelink, assetRemove, assetReplace, assetUpdate } from '@engine/apply-assets';
 import { editAsset } from './edit-asset';
 import { convertAsset } from './convert-asset';
+import { assetFillAlt } from '@engine/alt-fill';
 
 export type { OpResult, Clipboard, ApplyContext } from '@engine/apply-types';
 export type { CollectionAssetValue } from '@engine/apply-helpers';
@@ -642,6 +643,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return editAsset(state, op);
     case 'asset.convert':
       return convertAsset(state, op);
+    case 'asset.fillAlt':
+      return assetFillAlt(state, op);
   }
   fail(`Unsupported operation "${(op as { type: string }).type}".`);
 }

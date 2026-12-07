@@ -22,6 +22,7 @@ import { sameValue } from '@shared/same';
 import { walkOperations } from './apply';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { imageUses } from '@engine/image-uses';
+import { altFillUses, fillSkip } from '@engine/alt-fill';
 import { placedItemIndex } from '@engine/install';
 import { getTree } from '@engine/tree';
 import { normalizeRichText } from '@engine/values';
@@ -266,6 +267,12 @@ function operationProblem(
       return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
     case 'asset.replace':
       return replaceProblem(state, op, formDestination);
+    // A picture's alt text, in the library and in the places that show it with none (#4266), is content; the starting
+    // picture of a component every copy shows is its design.
+    case 'asset.fillAlt':
+      return !fillSkip(state, op) && altFillUses(state, op.assetId).some((u) => u.how === 'fill' && 'definitionId' in u.place)
+        ? DESIGN
+        : null;
     default:
       return op.type.startsWith('token.') ||
         op.type.startsWith('theme.') ||

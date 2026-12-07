@@ -7,7 +7,7 @@
  * Every description is registered the moment it is asked for, before anything is awaited, so AI features turning off,
  * a test's deadline, a provider's key being removed or the caller cancelling always stops it: nothing is sent after.
  */
-import type { DescribeImageRequest, DescribeImageResult, ProviderId } from '@shared/api';
+import type { DescribeImageRequest, DescribeImageResult, DescriberChoice, DescriberRoute, ProviderId } from '@shared/api';
 import type { FrontierProvider } from '@shared/ai-routing';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
@@ -19,10 +19,13 @@ import {
   NEARBY_TEXT_LIMIT,
   parseDescription,
   unavailableMessages,
+  type Describer,
   type DescriberFacts,
   type Unavailable
 } from '@agent/describe-image';
 import { readImage } from '@agent/read-image';
+import { modelInfo } from '@agent/models';
+import { leavesComputer, PROVIDER_LABELS, providerLabel } from '@shared/turn-model';
 import type { AgentModelAdapter } from '@agent/types';
 import type { ModelCopyResult } from './project/media-client';
 
@@ -63,11 +66,17 @@ export interface DescriberDeps<L = unknown> {
 /** What a description is told by its caller: its ID (an editor request), a signal of its own, and whether its project is still the one open. */
 export interface DescribeOptions {
   requestId?: string;
+  /** Describe with this model alone, on this server for a local one: the one a bulk run named before it started. Never another. */
+  route?: DescriberRoute;
   signal?: AbortSignal;
   current?: () => boolean;
 }
 
 const CANCELLED: DescribeImageResult = { ok: false, reason: 'cancelled', message: 'Canceled' };
+/** A run's model is no longer the one Settings describe with: nothing is sent to another. */
+/** A choice of model stopped before it was made (AI turned off, the project closing). */
+const STOPPED: DescriberChoice = { ok: false, unavailable: 'ai-off', message: 'Stopped before a model was chosen.' };
+const CHANGED: Unavailable = { unavailable: 'no-vision-model', message: unavailableMessages.changed };
 
 /**
  * What an editor's request names, read from the project open now: an image of the library, the page it is placed on
@@ -112,6 +121,15 @@ export function describeTarget(state: ProjectState, dir: string, raw: unknown): 
   };
 }
 
+/** A request's route (#4266): undefined when it names none, null when what it names is no model Builder knows. */
+export function describeRoute(raw: unknown): DescriberRoute | null | undefined {
+  if (raw === undefined) return undefined;
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof DescriberRoute, unknown>>;
+  if (typeof r.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, r.provider) || typeof r.model !== 'string') return null;
+  if (r.server !== undefined && typeof r.server !== 'string') return null;
+  return { provider: r.provider as ProviderId, model: r.model, ...(typeof r.server === 'string' ? { server: r.server } : {}) };
+}
+
 export type ImageDescriber = ReturnType<typeof createImageDescriber>;
 
 export function createImageDescriber<L>(deps: DescriberDeps<L>) {
@@ -131,33 +149,31 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
     for (const [ctl, at] of running) if (match(at.provider)) ctl.abort();
   };
 
-  async function run(
-    target: DescribeTarget,
-    ctl: AbortController,
+  /**
+   * Open the first model of `plan` that can take a picture now, or say why none can. A local model is kept only if it
+   * says it sees pictures; a provider only with its key. Nothing is sent.
+   */
+  async function open(
+    tries: readonly Describer[],
+    local: L,
+    signal: AbortSignal,
+    withdrawn: (provider: ProviderId) => boolean,
     at: { provider: ProviderId | null },
-    current: () => boolean,
-    revokedAt: ReadonlyMap<ProviderId, number>
-  ) {
-    const signal = ctl.signal;
-    /** Whether `provider` has been withdrawn since this description was asked for, or its key is being removed now. */
-    const withdrawn = (provider: ProviderId) =>
-      (changing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
-    const { facts, local } = await deps.facts();
-    if (signal.aborted) return CANCELLED;
-    const plan = describerPlan(facts, deps.profiles);
-    if ('unavailable' in plan) return { ok: false as const, reason: 'unavailable' as const, ...plan };
-    // The copy is made while a model is opened: it is needed whichever one takes it.
-    const copying = deps.copy(target.dir, target.asset, signal);
-    const instruction = describeInstruction(target);
+    from = 0
+  ): Promise<
+    | { ok: true; index: number; provider: ProviderId; opened: { adapter: AgentModelAdapter; model: string } }
+    | { ok: false; result: DescribeImageResult }
+    | { ok: false; last: Unavailable | null }
+  > {
     let last: Unavailable | null = null;
-    for (const t of plan.tries) {
+    for (let index = from; index < tries.length; index++) {
+      const t = tries[index];
       at.provider = t.provider;
-      let opened: { adapter: AgentModelAdapter; model: string };
       if (t.provider === 'local') {
         // The server, and its key, as Settings were read: never once either has been withdrawn since.
-        if (withdrawn('local')) return CANCELLED;
+        if (withdrawn('local')) return { ok: false, result: CANCELLED };
         const made = await deps.openLocal(t.model, local, signal);
-        if (signal.aborted) return CANCELLED;
+        if (signal.aborted) return { ok: false, result: CANCELLED };
         if ('error' in made) {
           last = { unavailable: 'local-unavailable', message: made.error };
           continue;
@@ -166,27 +182,74 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
           last = { unavailable: 'local-no-vision', message: unavailableMessages.localNoVision(made.model) };
           continue;
         }
-        opened = made;
-      } else {
-        const provider = t.provider;
-        let key: string | null;
-        try {
-          key = withdrawn(provider) ? null : await deps.key(provider);
-        } catch (e) {
-          if (signal.aborted) return CANCELLED;
-          last = { unavailable: 'keys-unreadable', message: e instanceof Error ? e.message : String(e) };
-          continue;
-        }
-        if (signal.aborted) return CANCELLED;
-        if (!key || withdrawn(provider)) {
-          last = { unavailable: 'no-key', message: unavailableMessages.noKey(provider) };
-          continue;
-        }
-        const made = await deps.openHosted(provider, key, t.model);
-        if (signal.aborted) return CANCELLED;
-        if ('error' in made) return { ok: false as const, reason: 'failed' as const, message: made.error };
-        opened = { adapter: made.adapter, model: t.model };
+        return { ok: true, index, provider: 'local', opened: made };
       }
+      const provider = t.provider;
+      let key: string | null;
+      try {
+        key = withdrawn(provider) ? null : await deps.key(provider);
+      } catch (e) {
+        if (signal.aborted) return { ok: false, result: CANCELLED };
+        last = { unavailable: 'keys-unreadable', message: e instanceof Error ? e.message : String(e) };
+        continue;
+      }
+      if (signal.aborted) return { ok: false, result: CANCELLED };
+      if (!key || withdrawn(provider)) {
+        last = { unavailable: 'no-key', message: unavailableMessages.noKey(provider) };
+        continue;
+      }
+      const made = await deps.openHosted(provider, key, t.model);
+      if (signal.aborted) return { ok: false, result: CANCELLED };
+      if ('error' in made) return { ok: false, result: { ok: false, reason: 'failed', message: made.error } };
+      return { ok: true, index, provider, opened: { adapter: made.adapter, model: t.model } };
+    }
+    return { ok: false, last };
+  }
+
+  /**
+   * The models to try for a request: `route` keeps the one a bulk run named alone, on the server it named for a local
+   * model, so its pictures never go anywhere the author wasn't told of.
+   */
+  function planFor(facts: DescriberFacts, route?: DescriberRoute): ReturnType<typeof describerPlan> {
+    const plan = describerPlan(facts, deps.profiles);
+    if ('unavailable' in plan || !route) return plan;
+    const server = route.provider === 'local' ? facts.local.server || undefined : undefined;
+    const tries = server === (route.server || undefined) ? plan.tries.filter((t) => t.provider === route.provider) : [];
+    if (tries.length) return { tries };
+    return CHANGED;
+  }
+
+  async function run(
+    target: DescribeTarget,
+    ctl: AbortController,
+    at: { provider: ProviderId | null },
+    current: () => boolean,
+    revokedAt: ReadonlyMap<ProviderId, number>,
+    route?: DescriberRoute
+  ): Promise<DescribeImageResult> {
+    const signal = ctl.signal;
+    /** Whether `provider` has been withdrawn since this description was asked for, or its key is being removed now. */
+    const withdrawn = (provider: ProviderId) =>
+      (changing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
+    const { facts, local } = await deps.facts();
+    if (signal.aborted) return CANCELLED;
+    const plan = planFor(facts, route);
+    if ('unavailable' in plan) return { ok: false as const, reason: 'unavailable' as const, ...plan };
+    // The copy is made while a model is opened: it is needed whichever one takes it.
+    const copying = deps.copy(target.dir, target.asset, signal);
+    const instruction = describeInstruction(target);
+    let last: Unavailable | null = null;
+    for (let from = 0; from < plan.tries.length;) {
+      const found = await open(plan.tries, local, signal, withdrawn, at, from);
+      if (!found.ok) {
+        if ('result' in found) return found.result;
+        last = found.last ?? last;
+        break;
+      }
+      from = found.index + 1;
+      const { provider, opened } = found;
+      // A local server now serving another model than the one named: nothing goes to it.
+      if (route && opened.model !== route.model) return { ok: false as const, reason: 'unavailable' as const, ...CHANGED };
       const copy = await copying;
       if (signal.aborted) return CANCELLED;
       if (!copy.ok)
@@ -200,27 +263,27 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
               : 'This image’s file could not be read, so it wasn’t described.'
         };
       // The last moment anything can stop it: after this the request is sent.
-      if (withdrawn(t.provider) || !current()) return CANCELLED;
+      if (withdrawn(provider) || !current()) return CANCELLED;
       const refused = deps.admit();
       if (refused) return { ok: false as const, reason: 'failed' as const, message: refused };
       const reading = await readImage(
-        { ...opened, provider: t.provider },
+        { ...opened, provider },
         { instruction, image: { mediaType: copy.copy.mime, data: copy.copy.data.toString('base64') } },
         signal
       );
       if (signal.aborted || !current()) return CANCELLED;
       if (!reading.ok && reading.reason === 'no-vision') {
         // A local server that would not take the picture: the next model may.
-        last = { unavailable: t.provider === 'local' ? 'local-no-vision' : 'no-vision-model', message: reading.message };
+        last = { unavailable: provider === 'local' ? 'local-no-vision' : 'no-vision-model', message: reading.message };
         continue;
       }
       if (!reading.ok) return { ok: false as const, reason: 'failed' as const, message: reading.message };
       const parsed = parseDescription(reading.text);
       if (!parsed.ok) return { ok: false as const, reason: 'failed' as const, message: parsed.message };
-      return { ok: true as const, description: parsed.description, by: { provider: t.provider, model: opened.model } };
+      return { ok: true as const, description: parsed.description, by: { provider, model: opened.model } };
     }
     // The author's own provider's reason says what to change; otherwise, why the last model tried could not describe it.
-    return { ok: false as const, reason: 'unavailable' as const, ...(plan.otherwise ?? last!) };
+    return { ok: false as const, reason: 'unavailable' as const, ...(('otherwise' in plan && plan.otherwise) || last!) };
   }
 
   return {
@@ -246,7 +309,7 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       if (opts.signal?.aborted) ctl.abort();
       else opts.signal?.addEventListener('abort', stop, { once: true });
       try {
-        return await run(target, ctl, at, opts.current ?? (() => true), revokedAt);
+        return await run(target, ctl, at, opts.current ?? (() => true), revokedAt, opts.route);
       } catch (e) {
         return ctl.signal.aborted ? CANCELLED : { ok: false, reason: 'failed', message: e instanceof Error ? e.message : String(e) };
       } finally {
@@ -254,6 +317,50 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
         running.delete(ctl);
         if (requestId !== undefined && byRequest.get(requestId) === ctl) byRequest.delete(requestId);
         // A copy still waiting for the worker is not made for nothing.
+        ctl.abort();
+      }
+    },
+    /**
+     * The model that would describe a picture now, and its provider (#4266), opened as a description would open it
+     * (a local model asked whether it sees pictures, a provider's key read) but sent nothing; or why none would.
+     */
+    async choose(): Promise<DescriberChoice> {
+      if (!deps.aiOn()) return { ok: false, unavailable: 'ai-off', message: AI_OFF_MESSAGE };
+      const ctl = new AbortController();
+      const at = { provider: null as ProviderId | null };
+      running.set(ctl, at);
+      const revokedAt = new Map(revoked);
+      const withdrawn = (provider: ProviderId) =>
+        (changing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
+      try {
+        const { facts, local } = await deps.facts();
+        if (ctl.signal.aborted) return STOPPED;
+        const plan = planFor(facts);
+        if ('unavailable' in plan) return { ok: false, ...plan };
+        const found = await open(plan.tries, local, ctl.signal, withdrawn, at);
+        if (found.ok) {
+          const { provider } = found;
+          const model = found.opened.model;
+          const server = provider === 'local' ? facts.local.server : null;
+          return {
+            ok: true,
+            provider,
+            model,
+            ...(server ? { server } : {}),
+            label: modelInfo(provider, model).label || model,
+            providerName: providerLabel(provider, server),
+            leaves: leavesComputer({ provider, localServer: server })
+          };
+        }
+        if ('result' in found)
+          return found.result.ok || found.result.reason === 'cancelled'
+            ? STOPPED
+            : { ok: false, unavailable: 'no-vision-model', message: found.result.message };
+        return { ok: false, ...(plan.otherwise ?? found.last!) };
+      } catch (e) {
+        return { ok: false, unavailable: 'no-vision-model', message: e instanceof Error ? e.message : String(e) };
+      } finally {
+        running.delete(ctl);
         ctl.abort();
       }
     },

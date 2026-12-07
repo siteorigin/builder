@@ -2261,6 +2261,18 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // Alt text a bulk run wrote is the author's to accept, in its review (#4266).
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.fillAlt'))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message:
+                  'Only the editor can apply alt text written in Assets. Give the image its suggested alt text with asset.update instead.',
+                recoverable: true
+              }
+            };
           // So is the picture a conversion makes (#4635).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.convert'))
             return {

@@ -320,7 +320,30 @@ export interface DescribeImageRequest {
   entryId?: string;
   /** Context for the model: the title of what the picture is placed in (the page's own when omitted), and the text around it. */
   context?: { pageTitle?: string; nearbyText?: string };
+  /**
+   * Describe with this model alone (#4266): the one a bulk run named before it started (`DescriberChoice`), on the
+   * same local server for a local model, so a picture never goes to a model or server the author wasn't told of.
+   * Without it, the next model is tried when one can't take the picture.
+   */
+  route?: DescriberRoute;
 }
+
+/** A model that describes pictures, as a run names it: its provider, its ID, and a local model's server (`localServerKey`). */
+export interface DescriberRoute {
+  provider: ProviderId;
+  model: string;
+  server?: string;
+}
+
+/**
+ * The model that would describe a library image now, and its provider (#4266), which a bulk run names before it starts
+ * (a local model `model` names as the server reports it); or why none would. `label` is the model's name as the app shows
+ * it, `providerName` the provider's (a local server on another computer named as one), and `leaves` whether pictures
+ * leave this computer.
+ */
+export type DescriberChoice =
+  | ({ ok: true; label: string; providerName: string; leaves: boolean } & DescriberRoute)
+  | { ok: false; unavailable: DescribeImageUnavailable; message: string };
 
 /** What a model made of a picture: alt text, or the verdict that it looks purely decorative, which a caller only ever offers. */
 export type ImageDescription = { kind: 'alt'; text: string } | { kind: 'decorative' };
@@ -4559,6 +4582,8 @@ export interface BuilderApi {
     describeImage(request: DescribeImageRequest): Promise<DescribeImageResult>;
     /** Cancel the describeImage request with this ID; false when it is not under way. */
     cancelDescribeImage(requestId: string): Promise<boolean>;
+    /** The model and provider that would describe a library image now (#4266), sending nothing; or why none would. */
+    describerChoice(): Promise<DescriberChoice>;
   };
   /**
    * The open project's pinned notes (#770): short feedback left on a page or an element, kept in the project's local

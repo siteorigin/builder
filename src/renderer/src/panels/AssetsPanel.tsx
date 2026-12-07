@@ -105,6 +105,7 @@ import { aiFeaturesOn } from '../lib/ai-features';
 import { rowStep } from '../lib/row-keys';
 import { contentMode } from '../lib/content-mode';
 import './AssetsPanel.css';
+import { AltRunStrip } from './AltRunDialog';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
 const assetAlive = (id: string) => () => Object.hasOwn(getState().snapshot?.state.assets.assets ?? {}, id);
@@ -2208,6 +2209,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </button>
         </div>
       )}
+      {!replacing && <AltRunStrip />}
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
           ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`

@@ -3079,6 +3079,15 @@ export const OPERATION_SCHEMAS = {
     width: z.number().int().positive(),
     height: z.number().int().positive(),
     copiesPending: z.literal(true).optional()
+  }),
+  // Editor only (#4266): alt text written with AI for a library image and accepted in a bulk run's review. It becomes
+  // the image's suggested alt text, checked, and fills each of its uses that has none of its own and isn't decorative.
+  // An image removed, given a suggestion meanwhile, or whose file is no longer `hash`, is left as it is.
+  'asset.fillAlt': z.object({
+    type: z.literal('asset.fillAlt'),
+    assetId: z.string(),
+    alt: limited(TEXT_LIMITS.altSuggestion),
+    hash: z.string().optional()
   })
 } as const;
 
