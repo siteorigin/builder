@@ -315,16 +315,21 @@ export function SpacingHandles({
     };
     // Padding and margin, placed clear of `reserved` (the layout handle being dragged, which keeps its place) and of
     // each other, in order. The padding being dragged keeps its place too, so it goes first and the rest go round it:
-    // across its edge where the pointer or the keyboard has it, along it where it was pressed.
+    // across its edge where the pointer or the keyboard has it, along it where it was pressed. One being dragged that
+    // its plan no longer offers is drawn where it was (see shownDragged), and the rest go round that.
     const placeSpacing = (reserved: Spot[]) => {
-      const heldPad = SPACING_HANDLES.find((h) => h.box === 'padding' && dragged?.id === `spacing-padding-${h.side}`);
+      const heldH = SPACING_HANDLES.find((h) => dragged?.id === `spacing-${h.box}-${h.side}`);
       let pinned: { x: number; y: number } | null = null;
-      if (heldPad && dragged) {
-        const at = spaceAt(heldPad);
-        pinned = heldPad.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
-        padAt[heldPad.side] = pinned;
+      let ahead = reserved;
+      if (heldH && dragged) {
+        if (!planHandle(heldH, t, scope, shown, rtl)) ahead = [...reserved, { ...dragged.at, axis: dragged.axis, kind: dragged.kind }];
+        else if (heldH.box === 'padding') {
+          const at = spaceAt(heldH);
+          pinned = heldH.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
+          padAt[heldH.side] = pinned;
+          ahead = [...reserved, { ...pinned, axis: heldH.axis, kind: heldH.box }];
+        }
       }
-      const ahead = heldPad && pinned ? [...reserved, { ...pinned, axis: heldPad.axis, kind: heldPad.box }] : reserved;
       for (const h of SPACING_HANDLES) {
         const plan = planHandle(h, t, scope, shown, rtl);
         if (!plan) continue;
@@ -333,8 +338,9 @@ export function SpacingHandles({
         // Padding handles on a box smaller than two of them, and a margin handle that would touch one already drawn (a
         // box shorter than two handles), slide along their edge to the nearest clear place (see edgeSpot). One with no
         // room anywhere is not drawn.
-        let at = h === heldPad && pinned ? pinned : spaceAt(h);
-        if (h !== heldPad) {
+        const isPinned = h === heldH && pinned !== null;
+        let at = isPinned && pinned ? pinned : spaceAt(h);
+        if (!isPinned) {
           const alongX = h.axis === 'y';
           const got = edgeSpot(
             [...ahead, ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))],
