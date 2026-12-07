@@ -189,6 +189,7 @@ import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
+import { refusedUnderDialog } from './lib/menu-dialogs';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 
@@ -327,9 +328,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   }
   // ⌘E opens the Publish dialog; ⇧⌘E publishes changes to the project's host in one click (#2650).
   if (mod && key.toLowerCase() === 'e') {
-    // Never over another dialog, as Find and replace: Publish changes may open the Publish dialog.
-    if (shift) void (!s.modal && !openDialogs.length && publishChanges());
-    else setState({ modal: { kind: 'export' } });
+    // Never over another dialog, as Find and replace: the Publish dialog would take its place, and with it any unsaved
+    // work it holds (a key forwarded from the page, #4119), and Publish changes may open the Publish dialog.
+    if (!s.modal && !openDialogs.length) {
+      if (shift) void publishChanges();
+      else setState({ modal: { kind: 'export' } });
+    }
     return true;
   }
   if (!mod && (key === 'Delete' || key === 'Backspace') && s.selection && !covered) {
@@ -1125,7 +1129,9 @@ export function Editor() {
       api.menuViewState(next);
     };
     const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
-      if (openDialogs.length || openMenus.count || getState().leaving) return;
+      // A dialog takes no View command (#4119): the menu shows them unavailable meanwhile, and one that slips through is
+      // said, not dropped without a word.
+      if (refusedUnderDialog() || openMenus.count || getState().leaving) return;
       runViewMenuAction(action, target);
     });
     publishView(editorViewMenuSnapshot(getState()));

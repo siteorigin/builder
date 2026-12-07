@@ -69,7 +69,7 @@ import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
 import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
-import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
+import { appMenuTemplate, menuCommandsOffered, noticesFile, offersDeveloperItems, viewMenuAiAvailable, viewMenuItems } from './app-menu';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
@@ -2693,6 +2693,22 @@ function registerIpc() {
     cachedViewState = { win, state: { target: raw.target, sidebar: raw.sidebar, rightPanel: raw.rightPanel, ai: raw.ai, mode: raw.mode } };
     updateViewMenu();
   });
+  // Whether a dialog is open over the screen (#4119): Welcome or the editor drops every menu command meanwhile, so the
+  // menu shows them unavailable.
+  ipcMain.on('menu:dialog-state', (event, open: unknown) => {
+    if (
+      !win ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isEditorUrl(event.senderFrame.url) ||
+      typeof open !== 'boolean'
+    )
+      return;
+    if (open === (dialogWindow === win)) return;
+    dialogWindow = open ? win : null;
+    updateProjectMenu();
+  });
   ipcMain.on('inspect:result', (event, requestId: string, report: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
     pendingInspections.get(requestId)?.(report);
@@ -3079,19 +3095,16 @@ function chooseCommand(cmd: MenuCommand) {
  * only while this app is not already in one.
  */
 function updateProjectMenu() {
-  const open = controller.openingKey !== null;
-  for (const id of ['publish', 'publish-changes', 'export', 'close-project']) {
+  // Export and Close Project with a project open; nothing of this computer's own while it is in another computer's live
+  // session, or asking to join one; no command at all while a dialog is open over the window's screen (#4119).
+  const offered = menuCommandsOffered({
+    projectOpen: controller.openingKey !== null,
+    remoteActive: controller.remote.active,
+    dialogOpen: dialogOpen()
+  });
+  for (const [id, enabled] of Object.entries(offered)) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
-    if (item) item.enabled = open;
-  }
-  const importWp = Menu.getApplicationMenu()?.getMenuItemById('import');
-  if (importWp) importWp.enabled = open && !controller.remote.active;
-  const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
-  if (duplicate) duplicate.enabled = open && !controller.remote.active;
-  // While this app is in another computer's live session, or asking to join one, no project of its own opens.
-  for (const id of ['join-live', 'new-project', 'open-project', 'open-project-folder']) {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(id);
-    if (item) item.enabled = !controller.remote.active;
+    if (item) item.enabled = enabled;
   }
   updateViewMenu();
 }
@@ -3104,6 +3117,11 @@ let aiFeaturesOn = true;
 let askAiShortcut = DEFAULT_SHORTCUTS.askAi;
 /** The mounted editor window's latest View menu state, keyed to the window and opening it came from (#2889). */
 let cachedViewState: { win: BrowserWindow; state: EditorViewMenuSnapshot } | null = null;
+/** The editor window whose page last said a dialog is open over its screen (#4119), until it says none is or the page
+ *  goes: the menu offers none of the commands that screen would drop meanwhile. */
+let dialogWindow: BrowserWindow | null = null;
+/** Whether a dialog is open over the editor window's screen, Welcome's or the editor's (#4119). */
+const dialogOpen = () => !!win && !win.isDestroyed() && dialogWindow === win;
 /** The project opening captured when the Windows/Linux application popup menu opened; undefined when no popup is open. */
 let activePopupTarget: string | null | undefined = undefined;
 
@@ -3132,28 +3150,26 @@ function updateViewMenu() {
   const appMenu = Menu.getApplicationMenu();
   if (!appMenu) return;
   const { view, guestRole } = currentViewMenuState();
-  const active = view !== null;
-  const modeAvailable = active && view.mode !== 'other';
-  const aiAvailable = active && aiFeaturesOn && viewMenuAiAvailable(guestRole);
-  const set = (id: string, enabled: boolean, checked: boolean) => {
+  // A live session's guest has no preview of their own to open: Open in Browser answers only the editor's window (#3775).
+  for (const [id, { enabled, checked }] of Object.entries(
+    viewMenuItems(view, { aiFeatures: aiFeaturesOn, guestRole, dialogOpen: dialogOpen() })
+  )) {
     const item = appMenu.getMenuItemById(id);
-    if (!item) return;
+    if (!item) continue;
     item.enabled = enabled;
-    item.checked = enabled && checked;
-  };
-  set('view-sidebar', active, view?.sidebar ?? false);
-  set('view-right-panel', active, view?.rightPanel ?? false);
-  set('view-ai', aiAvailable, view?.ai ?? false);
-  set('view-edit', modeAvailable, view?.mode === 'edit');
-  set('view-preview', modeAvailable, view?.mode === 'preview');
-  // A live session's guest has no preview of their own to open: it answers only the editor's window (#3775).
-  set('view-open-in-browser', modeAvailable && !guestRole, false);
+    item.checked = checked;
+  }
 }
 
+/** The page in `w` has gone (it crashed, was replaced or its window closed): what it said about its View menu state and
+ *  its dialogs goes with it. */
 function clearViewState(w: BrowserWindow) {
-  if (cachedViewState?.win !== w) return;
-  cachedViewState = null;
-  updateViewMenu();
+  const hadDialog = dialogWindow === w;
+  if (hadDialog) dialogWindow = null;
+  const hadView = cachedViewState?.win === w;
+  if (hadView) cachedViewState = null;
+  if (hadDialog) updateProjectMenu();
+  else if (hadView) updateViewMenu();
 }
 
 /** The commit and time this build was made from, as electron.vite.config.ts stamped them (none when run unbundled). */
@@ -3367,7 +3383,8 @@ function buildMenu() {
     aiFeatures: aiFeaturesOn,
     guestRole,
     view: currentView,
-    updates: updates?.state() ?? null
+    updates: updates?.state() ?? null,
+    dialogOpen: dialogOpen()
   };
   const checkForUpdates = () => void updates?.check(true);
   Menu.setApplicationMenu(

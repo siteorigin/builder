@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
 import {
   appMenuTemplate,
+  menuCommandsOffered,
   offersDeveloperItems,
   viewMenuAiAvailable,
+  viewMenuItems,
   type AppMenuActions,
   type AppMenuOptions
 } from '../../src/main/app-menu';
@@ -411,5 +413,108 @@ describe('the application menu (#810)', () => {
         `${p} collaborator`
       ).toMatchObject({ enabled: true, checked: true });
     }
+  });
+});
+
+describe('the menu while a dialog is open (#4119)', () => {
+  /** Every item of every menu, flattened. */
+  const all = (p: NodeJS.Platform, opts: Partial<AppMenuOptions>) =>
+    appMenuTemplate(p, { projectOpen: true, developer: false, ...opts }, actions()).flatMap((m) =>
+      Array.isArray(m.submenu) ? m.submenu : []
+    );
+  const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id);
+  const COMMANDS = [
+    'new-project',
+    'open-project',
+    'open-project-folder',
+    'join-live',
+    'publish',
+    'publish-changes',
+    'export',
+    'import',
+    'duplicate-project',
+    'close-project',
+    'settings'
+  ];
+  const VIEW_ITEMS = ['view-sidebar', 'view-right-panel', 'view-ai', 'view-edit', 'view-preview', 'view-open-in-browser'];
+  const shown = { sidebar: true, rightPanel: false, ai: true, mode: 'edit' as const };
+
+  it('offers none of the commands Welcome or the editor would drop, nor the View menu’s, keeping their check marks', () => {
+    for (const p of PLATFORMS) {
+      for (const projectOpen of [true, false]) {
+        const where = `${p} ${projectOpen ? 'editor' : 'Welcome'}`;
+        const view = projectOpen ? shown : null;
+        const free = all(p, { projectOpen, view });
+        const covered = all(p, { projectOpen, view, dialogOpen: true });
+        for (const id of COMMANDS) {
+          // macOS's Open Project… takes a folder too, so it has no Open Project Folder….
+          if (id === 'open-project-folder' && p === 'darwin') {
+            expect(byId(covered, id), where).toBeUndefined();
+            continue;
+          }
+          expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
+        }
+        // With no dialog, as before: starting or choosing a project, joining and Settings always; the rest with a project.
+        for (const id of ['new-project', 'open-project', 'join-live', 'settings'])
+          expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
+        for (const id of ['publish', 'publish-changes', 'export', 'import', 'duplicate-project', 'close-project'])
+          expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(projectOpen);
+        for (const id of VIEW_ITEMS) expect(byId(covered, id)?.enabled, `${where} ${id} under a dialog`).toBe(false);
+        // The editor's panels and mode still show as they are.
+        expect(byId(covered, 'view-sidebar')?.checked, where).toBe(projectOpen);
+        expect(byId(covered, 'view-ai')?.checked, where).toBe(projectOpen);
+        expect(byId(covered, 'view-edit')?.checked, where).toBe(projectOpen);
+        if (projectOpen) for (const id of VIEW_ITEMS.slice(0, -1)) expect(byId(free, id)?.enabled, `${where} ${id}`).toBe(true);
+        // Leaving stays (it settles what the dialog holds), and so do Undo and Redo, which a dialog's fields use, and Help.
+        const leave = covered.filter((i) => i.role === 'close' || i.role === 'quit');
+        expect(leave.length, where).toBeGreaterThan(0);
+        for (const i of leave) expect(i.enabled, `${where} ${i.role}`).not.toBe(false);
+        for (const id of ['edit-undo', 'edit-redo', 'report-problem', 'show-log'])
+          expect(byId(covered, id)?.enabled, `${where} ${id}`).not.toBe(false);
+      }
+    }
+  });
+
+  it('gives the main process’s in-place update the same File commands as the template, in every state', () => {
+    for (const p of PLATFORMS)
+      for (const projectOpen of [true, false])
+        for (const remoteActive of [true, false])
+          for (const dialogOpen of [true, false]) {
+            const offered = menuCommandsOffered({ projectOpen, remoteActive, dialogOpen });
+            expect(Object.keys(offered).sort()).toEqual([...COMMANDS].sort());
+            const items = all(p, { projectOpen, remoteActive, dialogOpen });
+            for (const [id, enabled] of Object.entries(offered)) {
+              const item = byId(items, id);
+              if (!item) {
+                expect(`${p} ${id}`).toBe('darwin open-project-folder');
+                continue;
+              }
+              expect(item.enabled, `${p} ${id} open=${projectOpen} remote=${remoteActive} dialog=${dialogOpen}`).toBe(enabled);
+            }
+          }
+  });
+
+  it('gives the main process’s in-place update the same View items as the template, in every state', () => {
+    const views = [null, shown, { ...shown, mode: 'other' as const }, { sidebar: false, rightPanel: true, ai: false, mode: 'preview' as const }];
+    for (const p of PLATFORMS)
+      for (const view of views)
+        for (const guestRole of [null, 'viewer', 'collaborator'] as const)
+          for (const aiFeatures of [true, false])
+            for (const dialogOpen of [true, false]) {
+              const states = viewMenuItems(view, { aiFeatures, guestRole, dialogOpen });
+              const items = all(p, { view, guestRole, aiFeatures, dialogOpen });
+              const where = `${p} ${JSON.stringify({ view, guestRole, aiFeatures, dialogOpen })}`;
+              for (const [id, { enabled, checked }] of Object.entries(states)) {
+                const item = byId(items, id);
+                if (!item) {
+                  // AI Assistant is left out altogether while AI features are off (#3385).
+                  expect(`${id} ${aiFeatures}`, where).toBe('view-ai false');
+                  continue;
+                }
+                expect(item.enabled, `${where} ${id}`).toBe(enabled);
+                if (item.type === 'checkbox') expect(item.checked, `${where} ${id}`).toBe(checked);
+                if (dialogOpen) expect(enabled, `${where} ${id}`).toBe(false);
+              }
+            }
   });
 });
