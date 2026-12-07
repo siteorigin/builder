@@ -840,7 +840,9 @@ describe('in-app updates (#3870)', () => {
   it('on Linux, index.ts hands replaceAppImage the install’s signal and holds every other quit while it is held (#4294)', () => {
     const index = readFileSync('src/main/index.ts', 'utf8');
     expect(index).toMatch(/installAppImage: appImage \? \(downloaded, signal\) => replaceAppImage\(appImage, downloaded, signal\)/);
-    expect(index).toMatch(/app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*return;/);
+    expect(index).toMatch(
+      /app\.on\('before-quit', \(e\) => \{\s*if \(handingOver \|\| updates\?\.holdsQuit\(\)\) \{\s*e\.preventDefault\(\);\s*return;/
+    );
   });
 
   it('installs nothing without a downloaded update', async () => {
