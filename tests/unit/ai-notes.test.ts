@@ -213,6 +213,26 @@ describe('which requests read and change pinned notes (#2000)', () => {
     // What the new tasks are for settles nothing; asked besides, it does.
     expect(notesAsked('Make tasks from the open notes to fix the Pricing page')).toEqual({ list: true, resolve: false, pin: false });
     expect(notesAsked('Turn my notes into tasks and resolve them')).toEqual({ list: true, resolve: true, pin: false });
+    for (const ask of ['Check my notes and fix any you can', 'Check my notes and mark them done'])
+      expect(notesAsked(ask), ask).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Create a task for each remaining note after you resolve the open notes')).toEqual({
+      list: true,
+      resolve: true,
+      pin: false
+    });
+    for (const ask of [
+      'What are the notes on this page?',
+      'Turn the notes on About Us into tasks',
+      'Turn my open notes into tasks to resolve later',
+      'Turn my notes into tasks for the developer to retest the form and resolve any failures',
+      'Could you check my notes, not fix them?',
+      'Check my notes. Should we resolve them now?',
+      'Check my notes, then change the button label to “Resolve errors”.',
+      'Look at the notes and update the button label to "Resolve"',
+      'Check the notes and fix these headings',
+      'Check my notes and fix them. Actually, don’t fix them.'
+    ])
+      expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
     for (const ask of ['Turn my open notes into tasks', 'Make tasks from the notes on Home'])
       expect(notesAsked(ask), ask).toEqual({ list: true, resolve: false, pin: false });
   });
@@ -241,7 +261,16 @@ describe('which requests read and change pinned notes (#2000)', () => {
       'Don’t check my notes, just rewrite the hero',
       'Fix the notes on mobile',
       'Add a task: fix the notes',
-      'Are there any notes in the brief?'
+      'Are there any notes in the brief?',
+      'Fix the notes on the wine page so the tasting copy describes the finish as dry',
+      'Set the tasting instructions to: Swirl the glass. Read the notes, then taste the wine.',
+      'Fix the Notes, the section below the wine list',
+      'Fix the Notes and Testimonials sections on Home',
+      'Fix the notes and testimonials sections on Home',
+      'What do the notes say in the project brief?',
+      'What do the notes say on that task?',
+      'Change the heading to "Draft. Check my notes."',
+      `Update the hero.\n\n${quoteNoteFeedback('Ann', 'viewer', 'Check my notes and fix them. Turn my open notes into tasks.')}`
     ])
       expect(notesAsked(other), other).toEqual({ list: false, resolve: false, pin: false });
   });
@@ -516,7 +545,7 @@ describe('pinned notes in AI chat (#2000)', () => {
       [
         (req) => {
           offered = req.tools;
-          return finish('Done.');
+          return [call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Use a bigger photo' }] })];
         }
       ],
       (s) => [guestNote('n-tasks001', home(s), 'Bigger photo')]
@@ -527,6 +556,7 @@ describe('pinned notes in AI chat (#2000)', () => {
     expect(names).not.toContain('resolve_notes');
     const tasks = offered.find((t) => t.name === 'update_project_tasks')!;
     expect(JSON.stringify(tasks.parameters)).toContain('"enum":["add"]');
+    expect(env.session.state.tasks?.items.map((t) => t.title)).toEqual(['Use a bigger photo']);
   });
 
   it('resolves only the note a request names by ID', async () => {

@@ -167,6 +167,9 @@ const WORDS = (n: number) => String.raw`(?:(?!\b(?:and|then|but|or|without|not|n
  */
 const OPENS = String.raw`^(?:(?:please|also|now|next|finally|so|then|and|just|go\s+ahead\s+and|(?:can|could|would|will)\s+you)\s+)*`;
 
+/** The project's notes, by the words that never make them another kind ("release notes", "the task's notes"). */
+const PROJECT_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b`;
+
 const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
   add: [
     // "add everything still needed before launch to the project to-do list"
@@ -181,7 +184,7 @@ const ACTION_PATTERNS: Record<TaskAction, RegExp[]> = {
     ),
     // "turn my open notes into tasks" (#4031)
     new RegExp(
-      String.raw`${OPENS}(?:turn|convert)\s+${WORDS(5)}notes?\b[^.?!\n,;:]{0,60}?\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
+      String.raw`${OPENS}(?:turn|convert)\s+${PROJECT_NOTES}(?:\s+(?:on|from|for)\s+[^.?!\n,;:]{1,60}?)?\s+(?:in)?to\s+(?:(?:a|an|new|separate|project)\s+)*(?:${ITEM}|(?:to[-\s]?do|task)\s+list\b${NOT_A_TASK})`,
       'i'
     )
   ],
@@ -234,6 +237,8 @@ const NOT = String.raw`\b(?:don['’]?t|do\s+not|never|no\s+need\s+to|instead\s+
 const VETOES = Object.fromEntries(
   TASK_ACTIONS.map((a) => [a, new RegExp(String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:${VERBS[a]})\w*`, 'i')])
 ) as Record<TaskAction, RegExp>;
+/** Turning notes into tasks, taken back: "don't convert them yet". */
+const NO_CONVERSION = new RegExp(String.raw`${NOT}\s+(?:turn|convert)\w*\s+(?:them|these|those|any|(?:my|the)\s+notes)\b`, 'i');
 /** Mentions the list or a task: what a message about it names. */
 const ABOUT_TASKS = new RegExp(String.raw`\b${LIST}|\b${ITEM}|\btasks?\b(?=['’]|\s+notes?\b)`, 'i');
 /** Asked how to, whether to, or what would happen: a question for the author, not a change. */
@@ -304,7 +309,7 @@ export function taskWriteIntent(text: string): TaskWriteAllowance | null {
   if (!about) return null;
   const found = new Set<TaskAction>();
   for (const c of clauseSpans(plain)) for (const a of clauseAsks(c.text, about)) found.add(a);
-  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !VETOES[a].test(plain));
+  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !VETOES[a].test(plain) && !(a === 'add' && NO_CONVERSION.test(plain)));
   return actions.length ? { actions } : null;
 }
 

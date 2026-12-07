@@ -177,6 +177,7 @@ describe('what the author asks of the to-do list (#1928)', () => {
       'Turn my open notes into tasks',
       'Make tasks from the notes on Home',
       'Convert the pinned notes into tasks',
+      'Turn the notes on About Us into tasks',
       'Can you turn the client notes into to-do items?',
       'Create a task for each note'
     ])
@@ -185,6 +186,12 @@ describe('what the author asks of the to-do list (#1928)', () => {
       'Turn the release notes into a task list section',
       'Turn the open notes into a checklist section on Home',
       'Don’t turn my notes into tasks',
+      'Turn the release notes into tasks',
+      'Turn the task’s notes into tasks',
+      'Turn the tasting notes on the Wine page into a task list for visitors',
+      'Turn my notes into tasks, but don’t convert them yet.',
+      'Turn my open notes into tasks. Actually, don’t turn them into tasks.',
+      'Turn my open notes into tasks. Actually, don’t add any tasks.',
       'How do I turn notes into tasks?'
     ])
       expect(actions(text), text).toEqual([]);
