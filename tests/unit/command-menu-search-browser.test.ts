@@ -105,6 +105,7 @@ function withAccentedPages(state: ProjectState): ProjectState {
   add('pg_routes', 'Routes', '/departments/transport/routes/');
   add('pg_ka', 'Plain', '/か/');
   add('pg_ga', 'Voiced', '/が/');
+  add('pg_plaid', 'Plaid', '/plaid/');
   return state;
 }
 
@@ -334,6 +335,34 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     await expect.poll(() => page.locator('[role="option"] mark').allTextContents()).toContain('Zürich');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('cafe terrace');
     await expect.poll(() => options.allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('Café Terrace')]));
+    expect(errors).toEqual([]);
+  });
+
+  it('finds commands despite a typo, exact matches first, and never for a short word (#4197)', async () => {
+    const box = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const options = page.locator('[role="option"]');
+    await page.evaluate('window.__reopen()');
+    for (const [typo, name] of [
+      ['stlyes', 'Site styles'],
+      ['pubish', 'Publish'],
+      ['seting', 'ettings']
+    ]) {
+      await box.fill(typo);
+      await expect.poll(async () => (await options.allTextContents()).some((t) => t.includes(name))).toBe(true);
+      expect(await page.getByText(`No matches for “${typo}”`).count()).toBe(0);
+    }
+    // A word of three letters or fewer matches exactly or not at all.
+    await box.fill('sxy');
+    await expect.poll(() => page.getByText('No matches for “sxy”').count()).toBeGreaterThan(0);
+    // The exact match leads its near misses: the page Plain before the page Plaid.
+    await box.fill('plain');
+    await expect
+      .poll(async () => {
+        const rows = await options.allTextContents();
+        const at = (title: string) => rows.findIndex((t) => t.includes(title));
+        return at('Plain') >= 0 && at('Plaid') > at('Plain');
+      })
+      .toBe(true);
     expect(errors).toEqual([]);
   });
 
