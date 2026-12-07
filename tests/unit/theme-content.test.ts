@@ -421,21 +421,21 @@ describe('what Add page says a layout starts with (renderer/lib/theme-content.ts
     expect(layoutNote(pack(), intro)).not.toMatch(/Page introduction\.$/);
   });
 
-  it('lists the sections of any other layout by their Insert names, as one labelled sentence', () => {
+  it('lists the sections of any other layout by their Insert names, as a sentence of its own', () => {
     const name = (id: string) => pack().components.find((c) => c.componentId === id)!.name;
     const about = layout('about-test');
-    expect(layoutNote(pack(), about)).toBe(`Who we are. Sections: ${name('intro.page')} and ${name('content.media')}.`);
+    expect(layoutNote(pack(), about)).toBe(`Who we are. Starts with ${name('intro.page')} and ${name('content.media')}.`);
     const three = { ...about, tree: { ...about.tree, rootIds: [...about.tree.rootIds, ...layout('cta-only').tree.rootIds] } };
     three.tree.nodes = { ...about.tree.nodes, ...layout('cta-only').tree.nodes };
     expect(layoutNote(pack(), three)).toBe(
-      `Who we are. Sections: ${name('intro.page')}, ${name('content.media')} and ${name('content.media')}.`
+      `Who we are. Starts with ${name('intro.page')}, ${name('content.media')} and ${name('content.media')}.`
     );
   });
 
   it('names a lone section called something else, and ends a description without a stop before the list', () => {
     const one = { name: 'Welcome', description: 'A first word', tree: layout('intro').tree };
-    expect(layoutNote(pack(), one)).toBe('A first word. Section: Page introduction.');
-    expect(layoutNote(pack(), { ...one, description: '' })).toBe('Section: Page introduction.');
+    expect(layoutNote(pack(), one)).toBe('A first word. Starts with Page introduction.');
+    expect(layoutNote(pack(), { ...one, description: '' })).toBe('Starts with Page introduction.');
     expect(layoutNote(pack(), { ...one, tree: { rootIds: [], nodes: {} } })).toBe('A first word.');
   });
 });

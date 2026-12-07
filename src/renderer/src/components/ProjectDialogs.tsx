@@ -29,6 +29,7 @@ import type { StyleVariation } from '@catalogue/content';
 import { defaultTheme, getTheme, listThemes, type ThemePack } from '@catalogue/index';
 import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
+import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
@@ -110,17 +111,7 @@ function PathReadout({ path, pending, id, className = '' }: { path: string; pend
 
 // ---------- Starting points ----------
 
-type PageSketch = { name: string; sections: Array<{ id: string; variant?: string; whole?: boolean }> };
-
-/** A tree's top-level sections, as the thumbnails of the components they place (the first variant option each sets). */
-function treeSketch(tree: { rootIds: string[]; nodes: Record<string, unknown> } | undefined): PageSketch['sections'] {
-  return (tree?.rootIds ?? []).flatMap((id) => {
-    const n = tree!.nodes[id] as { kind?: string; componentId?: string; variants?: Record<string, string> } | undefined;
-    if (n?.kind !== 'instance' || !n.componentId || n.componentId.startsWith('shell.')) return [];
-    const variant = Object.values(n.variants ?? {})[0];
-    return [{ id: n.componentId, ...(variant ? { variant } : {}) }];
-  });
-}
+type PageSketch = { name: string; sections: Array<SheetSection & { whole?: boolean }> };
 
 /** A starter's pages on this theme: a kit's pages and sections, or the showcase's kinds of component (catalogue/showcase.ts). */
 function starterPages(starter: StarterId, themeId: string): PageSketch[] {
@@ -128,17 +119,14 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
   if (starter !== 'showcase') {
     const theme = getTheme(themeId);
     const kit = theme.siteKits?.find((k) => k.id === starter);
-    if (!kit) return [{ name: 'Home', sections: [] }];
-    return kit.pages
-      .slice(0, 3)
-      .map((p) => ({ name: p.title, sections: treeSketch(p.layout ? theme.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree) }));
+    return kit ? kitSheetPages(theme, kit) : [{ name: 'Home', sections: [] }];
   }
   const kinds = showcasePages(themeId);
   return [
-    { name: 'Home', sections: showcaseHome(themeId).map((id) => ({ id })) },
+    { name: 'Home', sections: showcaseHome(themeId).map((componentId) => ({ componentId })) },
     ...kinds.map((k) => ({
       name: k.title,
-      sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ id: c.componentId }))
+      sections: k.components.filter((c) => c.insertAs !== 'element').map((c) => ({ componentId: c.componentId }))
     }))
   ];
 }
@@ -161,33 +149,41 @@ function siteLook(themeId: string, variationId?: string): CSSProperties {
   return siteLookVars(theme.tokens, variationId ? theme.styleVariations?.find((v) => v.id === variationId) : undefined) as CSSProperties;
 }
 
-/** One section's thumbnail, cropped to where its content ends, as the Insert panel shows it. */
+/**
+ * One section's thumbnail, cropped to where its content ends, as the Insert panel shows it: in the style variation the
+ * sheet is drawn in when the theme drew the section in it (#4053), so the page and its sections share one look.
+ */
 function SectionShot({
   themeId,
-  id,
-  variant,
+  section,
+  variation,
   whole,
   onReady
 }: {
   themeId: string;
-  id: string;
-  variant?: string;
+  section: SheetSection;
+  variation?: string;
   whole?: boolean;
   onReady: (ready: boolean) => void;
 }) {
-  const shots = getTheme(themeId).previews?.[id];
-  // A variant is an option on one of the section's axes (a tone, a layout); its own thumbnail when the pack drew one.
-  const file = (variant && Object.values(shots?.variants ?? {}).find((axis) => axis[variant])?.[variant]) || shots?.default;
+  const file = sheetPreviewFile(getTheme(themeId).previews?.[section.componentId], section, variation);
   const url = usePackPreview(file ? themeId : undefined, file);
   // Cropped where its content ends, unless that content is drawn too close to the page colour to be told from it.
   const measured = usePreviewExtent(file && !whole ? themeId : undefined, file, url);
   const extent = whole ? 1 : measured;
   const ready = !file || !!url;
   useEffect(() => onReady(ready), [ready, onReady]);
-  if (!url || extent <= 0) return null;
+  // Another style's thumbnail is fetched when the style changes: the one shown until then stays while it comes, so
+  // the sheet keeps its height rather than closing up and opening again.
+  const [held, setHeld] = useState<{ url: string; extent: number } | null>(null);
+  useEffect(() => {
+    if (url) setHeld({ url, extent });
+  }, [url, extent]);
+  const shown = url ? { url, extent } : file ? held : null;
+  if (!shown || shown.extent <= 0) return null;
   return (
-    <div className="sheet-shot" style={{ aspectRatio: `320 / ${Math.max(24, Math.round(200 * extent))}` }}>
-      <img src={url} alt="" draggable={false} />
+    <div className="sheet-shot" style={{ aspectRatio: `320 / ${Math.max(24, Math.round(200 * shown.extent))}` }}>
+      <img src={shown.url} alt="" draggable={false} />
     </div>
   );
 }
@@ -195,6 +191,7 @@ function SectionShot({
 /** A page of the site: its header (with the name being typed, as the site's own header has it) and its sections. */
 function PageSheet({
   themeId,
+  variation,
   page,
   nav,
   siteName,
@@ -202,6 +199,7 @@ function PageSheet({
   onReady
 }: {
   themeId: string;
+  variation?: string;
   page: PageSketch;
   nav: string[];
   siteName: string;
@@ -222,14 +220,14 @@ function PageSheet({
       </div>
       {page.sections.length ? (
         <div className="sheet-page">
-          {page.sections.map((s) => (
+          {page.sections.map((s, i) => (
             <SectionShot
-              key={s.id}
+              key={`${i}:${s.componentId}`}
               themeId={themeId}
-              id={s.id}
-              variant={s.variant}
+              section={s}
+              variation={variation}
               whole={s.whole}
-              onReady={(r) => onReady(`${page.name}:${s.id}`, r)}
+              onReady={(r) => onReady(`${page.name}:${i}:${s.componentId}`, r)}
             />
           ))}
         </div>
@@ -267,7 +265,7 @@ function StarterArt({
 }) {
   // The showcase draws Home and the first two of its kind pages, each showing its top; the rest would be slivers.
   const pages = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
-  const keys = () => pages.flatMap((p) => p.sections.map((s) => `${p.name}:${s.id}`));
+  const keys = () => pages.flatMap((p) => p.sections.map((s, i) => `${p.name}:${i}:${s.componentId}`));
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
   const onReady = useRef((key: string, ready: boolean) =>
     setWaiting((w) => {
@@ -289,13 +287,23 @@ function StarterArt({
       data-theme={themeId}
       style={siteLook(themeId, variation)}
     >
-      <PageSheet key={themeId} themeId={themeId} page={home} nav={nav} siteName={name} className="home" onReady={onReady} />
+      <PageSheet
+        key={themeId}
+        themeId={themeId}
+        variation={variation}
+        page={home}
+        nav={nav}
+        siteName={name}
+        className="home"
+        onReady={onReady}
+      />
       {rest.length > 0 && (
         <div className="sheet-side">
           {rest.map((p) => (
             <PageSheet
               key={`${themeId}:${p.name}`}
               themeId={themeId}
+              variation={variation}
               page={p}
               nav={[p.name]}
               siteName={name}

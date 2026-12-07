@@ -70,5 +70,5 @@ export function layoutNote(pack: ThemePack, layout: Pick<PageLayout, 'name' | 'd
   const lead = said && !/[.!?…]$/.test(said) ? `${said}.` : said;
   const own = names.length === 1 && names[0].trim().toLowerCase() === layout.name.trim().toLowerCase();
   if (!names.length || own) return lead;
-  return `${lead ? `${lead} ` : ''}${names.length === 1 ? 'Section' : 'Sections'}: ${andList(names)}.`;
+  return `${lead ? `${lead} ` : ''}Starts with ${andList(names)}.`;
 }

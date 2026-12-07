@@ -19,6 +19,7 @@ import {
   type ThemePack
 } from '@catalogue/pack';
 import { sha256Hex } from '@shared/sha256';
+import { kitSheetCases } from '@catalogue/kit-sheets';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
@@ -301,7 +302,8 @@ export function staticHtmlDifferences(
 
 /**
  * The thumbnails a release lacks: every component the Insert panel offers (all but the shell) needs one of its
- * defaults and one per option of each variant axis other than the default, as the pack build draws them.
+ * defaults and one per option of each variant axis other than the default, and every look a site kit's pages show in
+ * New project needs one in each of the theme's style variations, as the pack build draws them.
  */
 export function missingPreviews(pack: ThemePack): string[] {
   const out: string[] = [];
@@ -313,6 +315,12 @@ export function missingPreviews(pack: ThemePack): string[] {
       for (const option of Object.keys(a.options))
         if (option !== a.default && !p?.variants?.[axis]?.[option]) out.push(`${def.componentId} ${axis}=${option}`);
   }
+  for (const v of pack.styleVariations ?? [])
+    for (const c of kitSheetCases(pack)) {
+      const styled = pack.previews?.[c.componentId]?.variations?.[v.id];
+      if (!(c.axis ? styled?.variants?.[c.axis]?.[c.option!] : styled?.default))
+        out.push(`${c.componentId}${c.axis ? ` ${c.axis}=${c.option}` : ''} in ${v.id}`);
+    }
   return out;
 }
 
