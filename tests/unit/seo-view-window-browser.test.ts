@@ -21,11 +21,12 @@ const SITE = 'http://seo-window.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
-  "import { createElement as h, Fragment } from 'react';",
+  "import { createElement as h, Fragment, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { SeoPanel, SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { Hideable } from ${src('renderer/src/lib/hideable')};`,
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
   'window.subject = () => useStore.getState().seoSubject;',
   'window.mount = (state, subject) => {',
@@ -33,7 +34,13 @@ const ENTRY = [
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId,",
   "    leftTab: 'seo', mode: 'edit', seoSubject: subject",
   '  }));',
-  "  const View = () => { const tab = useStore((s) => s.leftTab); return h(Fragment, null, h('aside', null, h(SeoPanel)), h('main', null, h(SeoView, { shown: tab === 'seo' }))); };",
+  // The sidebar's view: hidden while another panel shows, as the editor hides it (never unmounted).
+  '  const View = () => {',
+  '    const tab = useStore((s) => s.leftTab);',
+  '    const [hidden, setHidden] = useState(false);',
+  '    window.setHidden = (v) => flushSync(() => setHidden(v));',
+  "    return h(Fragment, null, h('aside', { hidden }, h(Hideable, { hidden }, h(SeoPanel))), h('main', null, h(SeoView, { shown: tab === 'seo' })));",
+  '  };',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(View)));",
   '};'
 ].join('\n');
@@ -47,7 +54,7 @@ const BRIDGE = `
 `;
 
 /** The sidebar and the view side by side, as tall as a short window: the panel's body and the view's own scroll. */
-const FRAME = `#root { height: 600px; display: flex; } aside { width: 280px; display: flex; flex-direction: column; min-height: 0; }
+const FRAME = `#root { height: 600px; display: flex; } aside { width: 280px; display: flex; flex-direction: column; min-height: 0; } aside[hidden] { display: none; }
 main { width: 920px; display: flex; min-height: 0; }`;
 
 async function bundle(): Promise<string> {
@@ -146,6 +153,23 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
       },
       [of.row(key), of.scroller] as const
     );
+  /** Whether the row at the middle of the view is a document's, well away from both ends of the site. */
+  const middleShown = (of: typeof LIST) =>
+    page.evaluate(
+      ([scroller, rows, posts]) => {
+        const doc = (globalThis as unknown as { document: Doc & { querySelectorAll(s: string): Iterable<El> } }).document;
+        const b = doc.querySelector(scroller as string)!.getBoundingClientRect();
+        const middle = (b.top + b.bottom) / 2;
+        for (const el of doc.querySelectorAll(rows as string)) {
+          const r = el.getBoundingClientRect();
+          if (r.top > middle || r.bottom < middle) continue;
+          const place = Number(el.getAttribute('aria-rowindex') ?? el.getAttribute('aria-posinset'));
+          return place > (posts as number) / 4 && place < ((posts as number) * 3) / 4;
+        }
+        return false;
+      },
+      [of.scroller, of.rows, POSTS] as const
+    );
   /** The key of the document whose row has the focus, in the list or the table. */
   const focused = () =>
     page.evaluate(() => {
@@ -193,7 +217,9 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
       await expect.poll(() => drawn(of)).toBeLessThan(50);
       expect(await page.locator(of.scroller).evaluate((el) => (el as unknown as El).scrollHeight)).toBeGreaterThan(POSTS * 40);
       await scroll(of, 'half');
-      await expect.poll(() => drawn(of)).toBeLessThan(50);
+      // The rows there are the ones drawn in view, not the first or last ones kept.
+      await expect.poll(() => middleShown(of)).toBe(true);
+      expect(await drawn(of)).toBeLessThan(50);
       await scroll(of, 'end');
       await expect.poll(() => drawn(of)).toBeLessThan(50);
     }
@@ -293,5 +319,36 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     // The search is still in view: a table whose head shows is not held to a row.
     expect(await page.locator(TABLE.scroller).evaluate((el) => (el as unknown as El).scrollTop)).toBeLessThanOrEqual(20);
     await expect.poll(() => drawn(TABLE)).toBeLessThan(50);
+  });
+
+  it('keeps the sidebar’s place while hidden, and reveals a document chosen meanwhile', async () => {
+    await mount();
+    const at = () => page.locator(LIST.scroller).evaluate((el) => (el as unknown as El).scrollTop);
+    const hide = (v: boolean) => page.evaluate((v) => (globalThis as unknown as { setHidden(v: boolean): void }).setHidden(v), v);
+    await scroll(LIST, 'half');
+    await expect.poll(() => middleShown(LIST)).toBe(true);
+    const was = await at();
+    await hide(true);
+    await hide(false);
+    await expect.poll(() => middleShown(LIST)).toBe(true);
+    expect(Math.abs((await at()) - was)).toBeLessThan(60);
+    await hide(true);
+    await set({ seoSubject: { kind: 'entry', collectionId: 'posts', entryId: id(10) } });
+    await hide(false);
+    await expect.poll(() => inView(LIST, entry(10))).toBe(true);
+  });
+
+  it('adds no column for its spacers where the narrow view drops one', async () => {
+    await mount();
+    await page.locator('main').evaluate((el) => void ((el as unknown as { style: { width: string } }).style.width = '760px'));
+    await scroll(TABLE, 'half');
+    await expect.poll(() => middleShown(TABLE)).toBe(true);
+    const sizes = await page.locator('.seo-ov-table').evaluate((el) => {
+      type Sized = { offsetWidth: number };
+      const table = el as unknown as Sized & { querySelectorAll(s: string): Iterable<Sized> };
+      return { table: table.offsetWidth, head: [...table.querySelectorAll('thead th')].map((th) => th.offsetWidth) };
+    });
+    expect(sizes.head.filter(Boolean)).toHaveLength(4);
+    expect(Math.abs(sizes.head.reduce((a, b) => a + b, 0) - sizes.table)).toBeLessThan(3);
   });
 });
