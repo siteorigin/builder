@@ -1981,10 +1981,22 @@ export interface SiteIdentity {
   sameAs?: string[];
   /** The publisher's X (Twitter) handle, with its @. */
   twitterSite?: string;
-  /** A postal address, as one line. */
+  /** A postal address, as one line: the one the site shows, written as its country writes addresses. */
   address?: string;
   telephone?: string;
   email?: string;
+  /**
+   * A local business's postal address in parts, for search engines only (Schema.org's PostalAddress): each part is
+   * optional, and none of them changes the line the site shows (`address`).
+   */
+  streetAddress?: string;
+  /** The city, town or locality. */
+  addressLocality?: string;
+  /** The state, province or region. */
+  addressRegion?: string;
+  postalCode?: string;
+  /** The country, best as its two-letter ISO 3166-1 code ("US", "ZA"). */
+  addressCountry?: string;
   /** Where a local business works, one area per line ("Cape Town Southern Suburbs"), for one with no street address to give. */
   areaServed?: string[];
   /** When a local business is open, one Schema.org period per line ("Mo-Fr 09:00-17:00"). */

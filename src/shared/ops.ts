@@ -2137,9 +2137,41 @@ export const OPERATION_SCHEMAS = {
             'Every https:// address of a profile that says who the publisher is (Wikidata, LinkedIn, GitHub, X, YouTube). Replaces the list.'
           ),
         twitterSite: z.string().max(IDENTITY_LIMITS.twitterSite).nullable().optional().describe('X (Twitter) handle, e.g. "@riverside".'),
-        address: z.string().max(IDENTITY_LIMITS.address).nullable().optional().describe('Postal address on one line.'),
+        address: z
+          .string()
+          .max(IDENTITY_LIMITS.address)
+          .nullable()
+          .optional()
+          .describe('Postal address on one line, as the site shows it (footer, contact details).'),
         telephone: z.string().max(IDENTITY_LIMITS.telephone).nullable().optional(),
         email: z.string().max(IDENTITY_LIMITS.email).nullable().optional(),
+        streetAddress: z
+          .string()
+          .max(IDENTITY_LIMITS.streetAddress)
+          .nullable()
+          .optional()
+          .describe(
+            'Local business only: the street part of its postal address, for search engines only (with addressLocality, addressRegion, postalCode and addressCountry). The site still shows address.'
+          ),
+        addressLocality: z
+          .string()
+          .max(IDENTITY_LIMITS.addressLocality)
+          .nullable()
+          .optional()
+          .describe('Local business only: the city or town.'),
+        addressRegion: z
+          .string()
+          .max(IDENTITY_LIMITS.addressRegion)
+          .nullable()
+          .optional()
+          .describe('Local business only: the state or province.'),
+        postalCode: z.string().max(IDENTITY_LIMITS.postalCode).nullable().optional().describe('Local business only.'),
+        addressCountry: z
+          .string()
+          .max(IDENTITY_LIMITS.addressCountry)
+          .nullable()
+          .optional()
+          .describe('Local business only: the two-letter country code, e.g. "US".'),
         areaServed: z
           .array(z.string().max(IDENTITY_LIMITS.areaLine))
           .max(IDENTITY_LIMITS.areas)
@@ -2178,7 +2210,7 @@ export const OPERATION_SCHEMAS = {
       .nullable()
       .optional()
       .describe(
-        'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
+        'Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. The address parts, service areas, opening hours, hoursNote, price range and geo belong to a LocalBusiness: another kind clears them.'
       )
   }),
   'redirect.add': z
