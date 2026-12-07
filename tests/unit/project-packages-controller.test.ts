@@ -694,7 +694,11 @@ describe('looking packages up on the npm registry (#4631)', () => {
     });
     try {
       expect((await c.projectPackages()).registryAllowed).toBe(false);
-      expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, retry: false, message: expect.stringMatching(/isn’t turned on/) });
+      expect(await c.searchPackages(opening, 'zod')).toMatchObject({
+        ok: false,
+        retry: false,
+        message: expect.stringMatching(/isn’t turned on/)
+      });
       expect(await c.packageDetails(opening, 'zod', null)).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
       expect(fetches).toEqual([]);
       // Only for the project open now.

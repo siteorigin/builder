@@ -24,7 +24,7 @@ const ENTRY = [
   `import { PackagesDialog } from ${renderer('panels/PackagesDialog')};`,
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'packages' }, runtime: { state: 'ready' }, settings: { developerMode: true, ai: {} }, providers: [], snapshot: { dir: '/projects/site', workspaceKey: 'w1', revision: 1, conflicts: [], diagnostics: [], readOnly: window.__readOnly ?? null } }));",
-  "window.__modal = () => useStore.getState().modal;",
+  'window.__modal = () => useStore.getState().modal;',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(PackagesDialog)));"
 ].join('\n');
 
@@ -227,7 +227,9 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await page.getByRole('searchbox', { name: 'Search npm' }).fill('date');
     const results = page.getByRole('list', { name: 'Packages on npm' });
     await results.locator('[data-result="datez"] .packages-cautions').waitFor();
-    expect(await results.locator('[data-result="datez"]').getByRole('list', { name: 'Cautions' }).getByRole('listitem').allTextContents()).toEqual([
+    expect(
+      await results.locator('[data-result="datez"]').getByRole('list', { name: 'Cautions' }).getByRole('listitem').allTextContents()
+    ).toEqual([
       'Deprecated. Use date-fns',
       'Very new. First published less than 14 days ago.',
       'Few downloads. Downloaded fewer than 500 times last week.',
@@ -263,16 +265,20 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     const box = page.getByRole('searchbox', { name: 'Search npm' });
     await page.evaluate("window.__hold = 'slow'");
     await box.fill('slow');
-    await page.waitForFunction(() => (window as unknown as { __held: Record<string, unknown> }).__held.slow);
+    await page.waitForFunction('!!window.__held.slow');
     await box.fill('fast');
     const results = page.getByRole('list', { name: 'Packages on npm' });
     await results.locator('[data-result="fast-pkg"]').waitFor();
     await page.evaluate('window.__held.slow()');
     await page.waitForTimeout(100);
-    expect(await results.locator('[data-result]').evaluateAll((els) => els.map((e) => e.getAttribute('data-result')))).toEqual(['fast-pkg']);
+    expect(await results.locator('[data-result="slow-pkg"]').count()).toBe(0);
+    expect(await results.locator('[data-result]').count()).toBe(1);
     // Offline: said so, and tried again on asking.
     await box.fill('offline');
-    await page.getByRole('alert').getByText(/couldn’t be reached/).waitFor();
+    await page
+      .getByRole('alert')
+      .getByText(/couldn’t be reached/)
+      .waitFor();
     await page.getByRole('button', { name: 'Try again' }).click();
     await results.locator('[data-result="offline-pkg"]').waitFor();
     // Taken back: the search goes, and the registry is asked nothing more.
