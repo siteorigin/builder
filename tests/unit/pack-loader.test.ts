@@ -465,7 +465,14 @@ describe('loading a theme pack release', () => {
     ],
     [
       'a style variation’s preview that is not listed (#4053)',
-      (d) => edit(d, (m) => (m.previews!['hero.split'].variations = { night: { variants: { tone: { inverse: 'previews/night_hero.split--tone-inverse.webp' } } } })),
+      (d) =>
+        edit(
+          d,
+          (m) =>
+            (m.previews!['hero.split'].variations = {
+              night: { variants: { tone: { inverse: 'previews/night_hero.split--tone-inverse.webp' } } }
+            })
+        ),
       /previews\/night_hero\.split--tone-inverse\.webp is used but not listed/
     ],
     [

@@ -5,7 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, previewFiles, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import {
+  BUNDLED_PACKS,
+  BUNDLED_PACK_IDS,
+  PACK_ID_RE,
+  PACK_MANIFEST,
+  previewFiles,
+  type AuthoredPack,
+  type ThemePack
+} from '@catalogue/pack';
 import { createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { findTheme } from '@catalogue/index';

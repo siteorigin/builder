@@ -145,7 +145,11 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
     expect(await corner(intro.variations!.night.default!)).toBeLessThan(60);
     // Every file the manifest names is among the bytes, and nothing else is.
     expect([...bytes.keys()].sort()).toEqual(
-      [intro.default, ...Object.values(intro.variants ?? {}).flatMap((o) => Object.values(o)), ...Object.values(intro.variations!).map((v) => v.default!)].sort()
+      [
+        intro.default,
+        ...Object.values(intro.variants ?? {}).flatMap((o) => Object.values(o)),
+        ...Object.values(intro.variations!).map((v) => v.default!)
+      ].sort()
     );
   }, 120_000);
 

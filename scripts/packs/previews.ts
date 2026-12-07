@@ -208,7 +208,13 @@ export function previewProject(
         nodes
       };
       state.site.pageOrder.push(pageId);
-      cases.push({ componentId: entry.componentId, block: def.insertAs === 'element', ...o, ...(opts.variation ? { variation: opts.variation } : {}), pageId });
+      cases.push({
+        componentId: entry.componentId,
+        block: def.insertAs === 'element',
+        ...o,
+        ...(opts.variation ? { variation: opts.variation } : {}),
+        pageId
+      });
     }
   }
   return { state, cases };
@@ -389,7 +395,9 @@ export async function renderPreviews(
   const sheets = kitSheetCases(pack).filter((c) => pack.components.some((d) => d.componentId === c.componentId));
   const projects = [
     withFixedIds(() => previewProject(pack)),
-    ...(sheets.length ? (pack.styleVariations ?? []) : []).map((v) => withFixedIds(() => previewProject(pack, { variation: v.id, only: sheets })))
+    ...(sheets.length ? (pack.styleVariations ?? []) : []).map((v) =>
+      withFixedIds(() => previewProject(pack, { variation: v.id, only: sheets }))
+    )
   ];
   const cases: Case[] = [];
   const rendered: string[] = [];

@@ -56,7 +56,9 @@ describe('a kit’s sheets', () => {
     expect(variations.length).toBeGreaterThan(0);
     const night = structuredClone(pack.previews!['cta.banner']);
     delete night.variations![variations[0]].variants;
-    expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': night } })).toEqual([`cta.banner tone=inverse in ${variations[0]}`]);
+    expect(missingPreviews({ ...pack, previews: { ...pack.previews, 'cta.banner': night } })).toEqual([
+      `cta.banner tone=inverse in ${variations[0]}`
+    ]);
   });
 });
 

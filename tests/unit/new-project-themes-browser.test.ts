@@ -346,7 +346,9 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     const kit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
     // The thumbnails the chosen kit's sheets show in `variation`, as the pack drew them.
     const shots = (variation?: string) =>
-      kitSheetPages(foundation, kit).flatMap((p) => p.sections.map((s) => sheetPreviewFile(foundation.previews?.[s.componentId], s, variation)!));
+      kitSheetPages(foundation, kit).flatMap((p) =>
+        p.sections.map((s) => sheetPreviewFile(foundation.previews?.[s.componentId], s, variation)!)
+      );
     const asked = () => page.evaluate<string[]>('window.__previews.slice()');
     const missing = async (want: string[]) => {
       const got = new Set(await asked());
@@ -358,7 +360,10 @@ describe.skipIf(!browserInstalled)('New project’s theme switcher (#3756)', { t
     for (const v of foundation.styleVariations!) {
       const want = shots(v.id);
       // Every one of the sheet's sections has its own thumbnail in the style.
-      expect(want.every((f) => f.startsWith(`previews/${v.id}_`)), JSON.stringify(want)).toBe(true);
+      expect(
+        want.every((f) => f.startsWith(`previews/${v.id}_`)),
+        JSON.stringify(want)
+      ).toBe(true);
       await page.getByRole('radiogroup', { name: 'Style' }).getByRole('radio', { name: v.name, exact: true }).click();
       await expect.poll(() => missing(want)).toEqual([]);
     }

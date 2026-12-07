@@ -73,10 +73,7 @@ try {
   assert.equal(await startsWith.inputValue(), 'foundation/intro');
   // The layout is named for its one section, so the note doesn't name it again, and says the page starts with the title
   // alone, as the layout leaves its introduction empty (#4053).
-  assert.equal(
-    await form.locator('#pages-add-starter-note').innerText(),
-    'The page title on its own, ready for the sections you add.'
-  );
+  assert.equal(await form.locator('#pages-add-starter-note').innerText(), 'The page title on its own, ready for the sections you add.');
   await startsWith.selectOption('foundation/services');
   assert.equal(
     await form.locator('#pages-add-starter-note').innerText(),
