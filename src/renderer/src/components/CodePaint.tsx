@@ -11,11 +11,10 @@ const PAD = 8;
 const SPARE = 20;
 
 /**
- * A line longer than this (minified code) is coloured only around where it is scrolled to: the rest stays plain text,
- * which takes the same room, so thousands of tokens are never thousands of elements.
+ * A line longer than this (minified code) shows uncoloured, as code editors leave such lines: thousands of tokens on one
+ * line would be thousands of elements drawn again at every keystroke.
  */
-const LONG = 2000;
-const STEP = LONG / 4;
+const LONG = 10_000;
 
 /**
  * `text` between `from` and `to` as spans. `tokens` are in order and never overlap; `marks`, few and in order, add their
@@ -61,13 +60,9 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
   const code = useMemo(() => text.replace(/\r\n?/g, '\n'), [text]);
   const parsed = useRef<EditorState>(undefined);
   const state = useMemo(() => (parsed.current = parseCode(language, code, parsed.current)), [language, code]);
-  // How many characters the longest line has: what the textarea's scroll width is the width of.
-  const longest = useMemo(() => code.split('\n').reduce((most, line) => Math.max(most, line.length), 1), [code]);
-  const measured = useRef(longest);
-  measured.current = longest;
   const clip = useRef<HTMLSpanElement>(null);
   const moved = useRef<HTMLSpanElement>(null);
-  const [view, setView] = useState({ first: 0, count: 2 * SPARE, column: 0 });
+  const [view, setView] = useState({ first: 0, count: 2 * SPARE });
   const [caret, setCaret] = useState<number | null>(null);
   const [composing, setComposing] = useState(false);
 
@@ -81,10 +76,7 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
     moved.current.style.transform = `translate(${-el.scrollLeft}px, ${-el.scrollTop}px)`;
     const first = Math.max(0, Math.floor(el.scrollTop / LINE) - SPARE);
     const count = Math.ceil(el.clientHeight / LINE) + 2 * SPARE;
-    // The first character of a long line to colour, in steps, so scrolling along it draws only now and then.
-    // Measured from the field, so tabs and wide characters count for the room they take.
-    const column = Math.max(0, Math.floor(((el.scrollLeft / el.scrollWidth) * measured.current) / STEP) - 1) * STEP;
-    setView((was) => (was.first === first && was.count === count && was.column === column ? was : { first, count, column }));
+    setView((was) => (was.first === first && was.count === count ? was : { first, count }));
   };
   // After every draw too: typing scrolls the textarea, and a new line number can widen the gutter.
   useLayoutEffect(follow);
@@ -126,21 +118,15 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
   const first = Math.min(view.first, doc.lines - 1);
   const last = Math.min(doc.lines, first + view.count);
   const lines = Array.from({ length: last - first }, (_, i) => doc.line(first + i + 1));
+  const tokens = tokenRanges(state, lines[0].from, lines[lines.length - 1].to);
   return (
     <span className="code-paint" ref={clip} aria-hidden="true" data-composing={composing || undefined}>
       <span className="code-paint-text" ref={moved}>
-        {lines.map((line) => {
-          const long = line.length > LONG;
-          const from = long ? Math.min(line.to, line.from + view.column) : line.from;
-          const to = long ? Math.min(line.to, from + LONG) : line.to;
-          return (
-            <span key={line.number} className="code-paint-line" style={{ top: PAD + (line.number - 1) * LINE }}>
-              {code.slice(line.from, from)}
-              {spans(code, from, to, tokenRanges(state, from, to), matches)}
-              {code.slice(to, line.to)}
-            </span>
-          );
-        })}
+        {lines.map((line) => (
+          <span key={line.number} className="code-paint-line" style={{ top: PAD + (line.number - 1) * LINE }}>
+            {line.length > LONG ? line.text : spans(code, line.from, line.to, tokens, matches)}
+          </span>
+        ))}
       </span>
     </span>
   );

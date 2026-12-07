@@ -802,27 +802,23 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await paintOf('site-global-css').locator('.code-paint-line').count()).toBeLessThan(80);
   });
 
-  it('colours a minified line only around where it is scrolled to (#4122)', async () => {
+  it('leaves a very long minified line uncoloured, its text still on show (#4122)', async () => {
     await mount('code', site());
     await styled();
-    // Wide characters take about twice a Latin one's room: where to colour is measured, not assumed.
-    await css().fill('a{--x:"漢字漢字漢字"}'.repeat(4000));
-    await inCss('el.scrollLeft = 0;');
-    const tokens = paintOf('site-global-css').locator('.code-paint-line span');
-    await expect.poll(() => tokens.count()).toBeGreaterThan(100);
-    expect(await tokens.count()).toBeLessThan(2000);
-    expect(await paintOf('site-global-css').textContent()).toHaveLength(60_000);
-    // Scrolled to the far end, the colours are there.
-    await inCss('el.scrollLeft = el.scrollWidth;');
-    const end = () =>
-      page.evaluate<boolean>(`(() => {
-        const field = document.getElementById('site-global-css').getBoundingClientRect();
-        return [...document.querySelectorAll('.code-body:has(#site-global-css) .code-paint-line span')].some((s) => {
-          const x = s.getBoundingClientRect().left;
-          return x > field.right - 100 && x < field.right;
-        });
-      })()`);
-    await expect.poll(end).toBe(true);
+    await css().fill(`a { color: red }\n${'a{top:0}'.repeat(8000)}`);
+    const lines = paintOf('site-global-css').locator('.code-paint-line');
+    await expect.poll(() => lines.nth(1).locator('span').count()).toBe(0);
+    expect(await lines.nth(1).textContent()).toHaveLength(64_000);
+    expect(await lines.nth(0).locator('.tok-attr').allTextContents()).toEqual(['color']);
+  });
+
+  it('stays quiet while its section is out of sight, and draws once it shows (#4122)', async () => {
+    // Site settings keeps a closed section's fields mounted, with no size at all.
+    await page.addStyleTag({ content: '#root { display: none }' });
+    await mount('code', site({ globalCss: `a { color: red }\n${'b{}'.repeat(2000)}` }));
+    await styled();
+    await page.addStyleTag({ content: '#root { display: block }' });
+    await expect.poll(() => paintOf('site-global-css').locator('.tok-attr').allTextContents()).toEqual(['color']);
   });
 
   it('marks the matching bracket at the caret, only while the field has it (#4122)', async () => {

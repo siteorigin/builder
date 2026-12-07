@@ -57,10 +57,11 @@ const TAGS = new Set(['OpenTag', 'CloseTag', 'SelfClosingTag', 'MismatchedCloseT
 function tagMatch(state: EditorState, pos: number): CodeRange[] | null {
   let alone = false;
   for (const side of [-1, 1] as const) {
+    // In an attribute's value (a style's calc()), the brackets are what is matched. `resolve` reads the HTML alone,
+    // never the CSS or script read inside a value.
+    if (/AttributeValue$/.test(syntaxTree(state).resolve(pos, side).name)) return null;
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
-    // In an attribute's value (a style's calc()), the brackets are what is matched.
-    while (node && !TAGS.has(node.name) && node.name !== 'Element' && node.name !== 'AttributeValue') node = node.parent;
-    if (node?.name === 'AttributeValue') return null;
+    while (node && !TAGS.has(node.name) && node.name !== 'Element') node = node.parent;
     if (!node || node.name === 'Element' || !node.parent) continue;
     const mismatched = node.name === 'MismatchedCloseTag';
     const open = node.parent.getChild('OpenTag');
@@ -111,7 +112,8 @@ function opened(language: FieldLanguage, state: EditorState, end: number): strin
   const node = syntaxTree(state).resolveInner(end, -1);
   if (char in CLOSERS) {
     // An escaped brace is part of a name or value.
-    const escaped = state.doc.sliceString(end - 2, end - 1) === '\\';
+    // One of an odd run of backslashes escapes it; an even run is backslashes alone.
+    const escaped = /\\*$/.exec(state.doc.sliceString(Math.max(0, end - 20), end - 1))![0].length % 2 === 1;
     return escaped || /comment|string|AttributeValue/i.test(node.name) ? null : CLOSERS[char];
   }
   const name = language === 'html' && node.name === 'EndTag' && node.parent?.name === 'OpenTag' && node.parent.getChild('TagName');
@@ -141,6 +143,9 @@ export function enterEdit(language: FieldLanguage, text: string, from: number, t
   if (!closer) return { from, to, insert: `\n${indent}`, caret: 1 + indent.length };
   const deeper = `\n${indent}${indentStep(text)}`;
   const gap = /^[ \t]*/.exec(text.slice(to))![0].length;
-  const closes = text.slice(to + gap, to + gap + closer.length).toLowerCase() === closer.toLowerCase();
+  const next = text.slice(to + gap, to + gap + closer.length + 1);
+  // A tag's closer ends its name there: "</stylesheet>" closes no <style>.
+  const closes =
+    next.toLowerCase().startsWith(closer.toLowerCase()) && (!closer.startsWith('</') || /^[\s/>]?$/.test(next.slice(closer.length)));
   return { from, to: closes ? to + gap : to, insert: closes ? `${deeper}\n${indent}` : deeper, caret: deeper.length };
 }

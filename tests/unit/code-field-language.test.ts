@@ -105,6 +105,7 @@ describe('Enter in a field of code', () => {
     expect(entered('html', '<style>\n  a {|}\n</style>')).toBe('<style>\n  a {\n    |\n  }\n</style>');
     // Only the opened tag's own closer moves down.
     expect(entered('html', '<div>|</span>')).toBe('<div>\n  |</span>');
+    expect(entered('html', '<style>|</stylesheet>')).toBe('<style>\n  |</stylesheet>');
   });
 
   it('takes no step after a void tag, a closed tag, or a bracket in a comment or string', () => {
@@ -114,6 +115,7 @@ describe('Enter in a field of code', () => {
     expect(entered('css', '/* { |*/')).toBe('/* { \n|*/');
     expect(entered('css', 'a::after { content: "(|" }')).toBe('a::after { content: "(\n|" }');
     expect(entered('css', '--x: \\{| }')).toBe('--x: \\{\n| }');
+    expect(entered('css', '.a\\\\{|}')).toBe('.a\\\\{\n  |\n}');
   });
 
   it('replaces what is selected', () => {
