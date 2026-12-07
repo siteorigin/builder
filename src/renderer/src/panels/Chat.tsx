@@ -186,6 +186,7 @@ import {
   chipOpens,
   componentDetails,
   draftOffset,
+  editedDraft,
   insertMention,
   mentionAtCaret,
   mentionMenuShows,
@@ -238,6 +239,11 @@ import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCo
 import { UserMessage, AssistantMessage } from './chat/Messages';
 import { DeveloperModeOffer } from './chat/TurnParts';
 import { MentionMarks, MentionMenu, useMentionBox } from './chat/Mentions';
+import { DictationBar, DictationButton, useDictationState } from './chat/Dictation';
+import { ComposerDictation, type DictatedRange } from '../lib/dictation/composer';
+import { joinDictated } from '../lib/dictation/commands';
+import { startDictation } from '../lib/dictation/session';
+import { DEFAULT_DICTATION_SETTINGS } from '@shared/dictation';
 import './Chat.css';
 
 export { Md } from './chat/Markdown';
@@ -540,6 +546,57 @@ export function Chat() {
   // so a copy pastes back into the same project after it is opened again, and into no other.
   const mentionBox = useMentionBox(draft, conversation?.id, snap ? `${snap.dir}\n${snap.state.manifest?.projectId ?? ''}` : null);
   const boxText = asking ? answerText : mentionBox.shown.text;
+  /**
+   * Dictation into the message (#4536): the composer's microphone. Its words are written as the author's own edits of
+   * the box (each one step of its Undo), and what is still being said is only painted at the caret. The edits it
+   * makes read the box and the draft as they are when its words arrive, through `dictationEdits`.
+   */
+  const dictationEdits = useRef<{
+    write: (make: (before: string, after: string) => string) => DictatedRange | null;
+    erase: (range: DictatedRange) => boolean;
+    before: () => string;
+    submit: () => void;
+    submitNow: () => void;
+  } | null>(null);
+  /** Dictation is writing into the box: the edit is not the author's own. */
+  const dictationWriting = useRef(false);
+  /**
+   * The draft as dictation's last edit left it, and where its words ended: the place for the next ones while the box
+   * has yet to show that draft, and the proof that nothing else has changed the draft since (`scratch that`).
+   */
+  const dictatedTo = useRef<{ draft: string; at: number; pending: boolean } | null>(null);
+  /** The interim words put away by a click in the box, so what is clicked is the box's own words where they are. */
+  const [interimHidden, setInterimHidden] = useState<string | null>(null);
+  const [dictation] = useState(
+    () =>
+      new ComposerDictation({
+        start: (handlers, signal, tier) => startDictation(handlers, signal, { previews: true, tier }),
+        status: () => api.dictation.status(),
+        download: (tier) => api.dictation.download(tier),
+        onModels: (cb) => api.on('dictation:models', cb),
+        tier: () => getState().settings?.dictation.tier ?? DEFAULT_DICTATION_SETTINGS.tier,
+        write: (words) => dictationEdits.current?.write((before, after) => joinDictated(before, words, after)) ?? null,
+        writeBreak: (text) => dictationEdits.current?.write(() => text) ?? null,
+        erase: (range) => dictationEdits.current?.erase(range) ?? false,
+        before: () => dictationEdits.current?.before() ?? '',
+        submit: () => dictationEdits.current?.submit(),
+        toast: (text, kind, action) => toast(text, kind, action),
+        switchToFast: () => {
+          void saveSettings({ dictation: { tier: 'fast' } }).catch((e: unknown) =>
+            toast(`The Fast model couldn’t be chosen: ${(e as Error)?.message ?? e}`, 'error')
+          );
+          void api.dictation.status().then(
+            (s) => s.models.fast.state !== 'ready' && s.models.fast.state !== 'downloading' && void api.dictation.download('fast'),
+            () => {}
+          );
+        }
+      })
+  );
+  useEffect(() => () => dictation.dispose(), [dictation]);
+  // Another conversation, project or question, or the AI column closed: what was being dictated was for the message
+  // that was in front of them.
+  useEffect(() => dictation.cancel(), [dictation, conversation?.id, askingKey, snap?.workspaceKey, aiOpen]);
+  const dictationState = useDictationState(dictation);
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
   useEffect(() => setMentionShut(null), [conversation?.id]);
@@ -3178,6 +3235,129 @@ export function Chat() {
       )}
     </div>
   ) : null;
+
+  /** Send, queue or answer what the composer holds, as Enter does. */
+  const submitComposer = () => {
+    const action = composerAction({
+      text: composerText,
+      waiting: !!asking || waiting,
+      running,
+      queue: runHere,
+      sinceAnswerMs: Date.now() - answeredAt.current
+    });
+    // Anything still being dictated is let go: the message goes as it stands.
+    if (action !== 'none') dictation.cancel();
+    if (action === 'answer') {
+      // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
+      if (asking) void answer(asking, composerText, true);
+    } else if (action === 'queue') queueDraft();
+    else if (action === 'hold')
+      toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
+    else if (action === 'send') void send();
+    else if (action === 'clear') void clearCommand();
+  };
+  /** Write into the message box as the author would: at the caret (after a selection), never inside a mention. */
+  /** Whether dictation may write into the message box now: it is in front of the author, for this conversation. */
+  const dictationWritable = () => !!taRef.current && !!conversation && !asking && getState().aiOpen;
+  /**
+   * Where dictation's next words go in what the box shows: the caret (after a selection) while the box shows the draft,
+   * else just after dictation's last words while the draft is as they left it, else the end; never inside a mention.
+   */
+  const dictationPoint = (shown: { text: string; mentions: Array<{ start: number; end: number }> }): number => {
+    const box = taRef.current;
+    const last = dictatedTo.current;
+    const mine = !!last && last.draft === selectChatDraft(getState());
+    // The box's caret once it shows the draft, unless dictation's own edit has yet to put the caret after its words
+    // (the box given them from the store, its caret set on the next frame, and the author not in it since).
+    let at = box && box.value === shown.text && !(mine && last!.pending) ? box.selectionEnd : mine ? last!.at : shown.text.length;
+    at = Math.min(at, shown.text.length);
+    return shown.mentions.find((m) => at > m.start && at < m.end)?.end ?? at;
+  };
+  /** Write into the message box as the author would, its caret left after the words: whether it could. */
+  const dictatedEdit = (start: number, end: number, words: string): boolean => {
+    const box = taRef.current;
+    if (!box || !conversation || !dictationWritable()) return false;
+    const edit = { start, end, shown: words, draft: words };
+    const caretAt = start + words.length;
+    dictationWriting.current = true;
+    let native = false;
+    try {
+      native = document.activeElement === box && mentionBox.write(box, edit);
+    } finally {
+      dictationWriting.current = false;
+    }
+    if (!native) {
+      // Out of the box's focus (or it could not take the edit so): the draft is changed, without a step of the box's
+      // Undo, and once the box shows it, its caret goes after the words and it is sized to them.
+      const now = selectChatDraft(getState());
+      const shown = shownDraft(now).text;
+      const next = editedDraft(now, shown.slice(0, start) + words + shown.slice(end), { known: edit }).draft;
+      setChatDraft(conversation.id, next);
+      const want = shownDraft(next).text;
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        const last = dictatedTo.current;
+        if (!ta || !last || last.draft !== next) return;
+        // Not if the author has clicked or typed in the box since: their caret is theirs.
+        if (last.pending && ta.value === want) ta.setSelectionRange(caretAt, caretAt);
+        last.pending = false;
+        if (ta.value === want) sizeToFit(ta);
+      });
+    }
+    dictatedTo.current = { draft: selectChatDraft(getState()), at: caretAt, pending: !native };
+    return true;
+  };
+  dictationEdits.current = {
+    write: (make) => {
+      if (!dictationWritable()) return null;
+      // The draft changed since dictation last wrote, by other means (replaced from a queued message, say): what it
+      // wrote before can no longer be told from the rest, so none of it is scratched.
+      if (dictatedTo.current && dictatedTo.current.draft !== selectChatDraft(getState())) dictation.edited();
+      // The draft as it is now: the words just written may not have been shown yet.
+      const shown = shownDraft(selectChatDraft(getState()));
+      const at = dictationPoint(shown);
+      const words = make(shown.text.slice(0, at), shown.text.slice(at));
+      if (!words || !dictatedEdit(at, at, words)) return null;
+      return { start: at, end: at + words.length, text: words };
+    },
+    before: () => {
+      const shown = shownDraft(selectChatDraft(getState()));
+      return shown.text.slice(0, dictationPoint(shown));
+    },
+    erase: (range) => {
+      const now = selectChatDraft(getState());
+      // Changed since dictation last wrote (by hand, or replaced whole): what it wrote can't be told from the rest.
+      if (dictatedTo.current?.draft !== now) return false;
+      if (shownDraft(now).text.slice(range.start, range.end) !== range.text) return false;
+      return dictatedEdit(range.start, range.end, '');
+    },
+    submit: () => {
+      const from = conversation?.id;
+      const words = selectChatDraft(getState());
+      // Once the words just written are the composer's, and only the message as dictation left it, in the conversation
+      // it was written in: anything changed meanwhile is the author's to send.
+      setTimeout(() => {
+        const now = getState();
+        if (now.conversation?.id !== from || !now.aiOpen || selectChatDraft(now) !== words) return;
+        dictationEdits.current?.submitNow();
+      });
+    },
+    submitNow: () => {
+      if (asking) return;
+      if (!configured) return void toast('Connect an AI provider to send your message.', 'info');
+      submitComposer();
+    }
+  };
+  // Interim words put away by a click come back with the next ones (and the next dictation's).
+  if (interimHidden !== null && dictationState.partial !== interimHidden) setInterimHidden(null);
+  /** What is being dictated, painted at the caret until its words are written (#4536). */
+  const interim =
+    !asking && dictationState.partial && dictationState.partial !== interimHidden
+      ? (() => {
+          const at = dictationPoint(mentionBox.shown);
+          return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
+        })()
+      : null;
   return (
     // Marked while a question waits (its card below), so the stylesheet need not ask with `:has()` at every change.
     <div className={`chat${asking ? ' asking' : ''}`} ref={chatRoot}>
@@ -4017,9 +4197,20 @@ export function Chat() {
             </span>
           )}
           <div className="composer-field">
-            {!asking && mentionBox.shown.mentions.length > 0 && <MentionMarks shown={mentionBox.shown} box={taRef} />}
+            {!asking && (mentionBox.shown.mentions.length > 0 || interim) && (
+              <MentionMarks shown={mentionBox.shown} box={taRef} interim={interim} />
+            )}
             <textarea
               ref={taRef}
+              // Dictation's words still being spoken are painted by the layer behind, with the box's own around them.
+              className={interim ? 'has-interim' : undefined}
+              // A click in the box while interim words show puts them away until the next ones, so the words clicked
+              // and selected are where the box has them.
+              onPointerDown={() => {
+                // A click sets the caret: dictation's own is not put back over it.
+                if (dictatedTo.current) dictatedTo.current.pending = false;
+                if (interim) setInterimHidden(dictationState.partial);
+              }}
               value={boxText}
               // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
               // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay
@@ -4080,7 +4271,11 @@ export function Chat() {
               }}
               // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
               // one is (#1410). Text pastes as it always has.
-              onInput={(e) => !asking && mentionBox.input(e)}
+              onInput={(e) => {
+                // An edit by hand: dictation's earlier words can no longer be told from the author's (#4536).
+                if (!dictationWriting.current) dictation.edited();
+                if (!asking) mentionBox.input(e);
+              }}
               onCompositionStart={(e) => !asking && mentionBox.compositionStart(e)}
               onCompositionEnd={() => mentionBox.compositionEnd()}
               onCopy={(e) => !asking && mentionBox.copy(e, false)}
@@ -4117,6 +4312,8 @@ export function Chat() {
               }}
               aria-keyshortcuts={!asking && chipKeys ? 'Alt+ArrowDown' : undefined}
               onKeyDown={(e) => {
+                // A key in the box is the author's: their caret, not dictation's, is where the next words go.
+                if (dictatedTo.current) dictatedTo.current.pending = false;
                 if (!asking) mentionBox.keyDown(e);
                 // Alt+Down at a token or component chip opens its popover, as a click on it does (#4544).
                 if (
@@ -4158,6 +4355,13 @@ export function Chat() {
                     return;
                   }
                 }
+                // Escape stops dictating at once: what is still being said is never written, what was is kept (#4536).
+                if (e.key === 'Escape' && dictation.active && !isImeComposing(e)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  dictation.cancel();
+                  return;
+                }
                 // ArrowUp in an empty box brings back the last message sent in this conversation, to edit and send again
                 // (#1410). Its images and target stay as the composer has them now.
                 if (
@@ -4198,21 +4402,7 @@ export function Chat() {
                   // by an Enter meant for the answer.
                   if (e.repeat) return;
                   // An empty box sends nothing; a waiting question takes the text as its answer.
-                  const action = composerAction({
-                    text: composerText,
-                    waiting: !!asking || waiting,
-                    running,
-                    queue: runHere,
-                    sinceAnswerMs: Date.now() - answeredAt.current
-                  });
-                  if (action === 'answer') {
-                    // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
-                    if (asking) void answer(asking, composerText, true);
-                  } else if (action === 'queue') queueDraft();
-                  else if (action === 'hold')
-                    toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
-                  else if (action === 'send') void send();
-                  else if (action === 'clear') void clearCommand();
+                  submitComposer();
                 }
               }}
             />
@@ -4388,6 +4578,7 @@ export function Chat() {
                 </button>
               </Tooltip>
             )}
+            {!asking && conversation && <DictationButton dictation={dictation} state={dictationState} />}
             {asking ? (
               <Tooltip label="Send answer">
                 <button
@@ -4418,7 +4609,11 @@ export function Chat() {
                 <button
                   className="send-btn queue-btn"
                   disabled={!draft.trim() || sending || waiting || dropping || !!queued}
-                  onClick={(e) => e.detail <= 1 && queueDraft()}
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    dictation.cancel();
+                    queueDraft();
+                  }}
                 >
                   <Clock aria-hidden="true" /> Queue
                 </button>
@@ -4433,13 +4628,19 @@ export function Chat() {
                   className="send-btn"
                   disabled={running || !draft.trim() || sending || switching}
                   aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
-                  onClick={(e) => e.detail <= 1 && void send()}
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    dictation.cancel();
+                    void send();
+                  }}
                 >
                   <ArrowUp />
                 </button>
               </Tooltip>
             )}
           </div>
+          {/* While dictating (#4536): the microphone's waveform and what dictation is doing, under the composer. */}
+          {!asking && <DictationBar dictation={dictation} state={dictationState} />}
         </div>
       ) : null}
       {/* Outside the composer, so its presses never reach the composer's own (which put the caret in the message). */}

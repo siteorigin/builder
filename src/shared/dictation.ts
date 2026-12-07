@@ -140,6 +140,17 @@ export interface DictationModelChange {
 export type DictationStart =
   { ok: true; session: number } | { ok: false; reason: 'model' | 'microphone' | 'engine' | 'stopped'; message: string };
 
+/** How a dictation starts (BuilderApi.dictation.start). */
+export interface DictationStartOptions {
+  /** Say what the stretch being spoken says so far, as `partial` events (the chat's composer, #4536). */
+  previews?: boolean;
+  /**
+   * The tier to dictate with, in place of the one in Settings: the one the editor saw ready (or downloaded for this
+   * dictation), so a tier chosen in Settings meanwhile is not used without being checked.
+   */
+  tier?: DictationTier;
+}
+
 /** The dictation settings: the tier used and the language spoken ('' detects it). */
 export interface DictationSettings {
   tier: DictationTier;
@@ -271,6 +282,12 @@ export const DICTATION_IDLE_MS = 2 * 60_000;
 export type DictationEvent =
   /** The model is loaded and the session is listening. */
   | { session: number; type: 'listening' }
+  /**
+   * What the stretch of speech still being spoken says so far (#4536), for the editor to show as a draft until its
+   * `text` comes: each replaces the one before, and '' takes it away (the stretch said nothing to be believed). Only for
+   * a session started with `previews`.
+   */
+  | { session: number; type: 'partial'; text: string }
   /** Words heard in one stretch of speech. */
   | { session: number; type: 'text'; text: string }
   /** The session's first decode ran slower than SLOW_REAL_TIME_FACTOR times real time on a tier other than Fast. */

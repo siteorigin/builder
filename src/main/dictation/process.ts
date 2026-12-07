@@ -96,6 +96,7 @@ export class DictationService {
     tier: DictationTier;
     language: string;
     paths: Record<DictationFile['role'], string>;
+    previews?: boolean;
   }): Promise<{ ok: true; session: number } | { ok: false; message: string }> {
     if (this.session) this.stop(this.session.id, 'discard');
     const id = ++this.sessions;
@@ -115,7 +116,15 @@ export class DictationService {
     if (this.running !== r) return this.refuse(id, 'Dictation stopped unexpectedly. Try again.');
     r.tier = s.tier;
     this.open.add(id);
-    r.w.postMessage({ type: 'start', session: id, tier: s.tier, language: s.language, paths: s.paths, threads: this.opts.threads });
+    r.w.postMessage({
+      type: 'start',
+      session: id,
+      tier: s.tier,
+      language: s.language,
+      paths: s.paths,
+      threads: this.opts.threads,
+      previews: !!s.previews
+    });
     return { ok: true, session: id };
   }
 

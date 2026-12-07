@@ -26,6 +26,7 @@ import { mentionSpans } from '@shared/chat-mentions';
 import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { resolveCssColor } from '../../lib/color';
+import { sizeToFit } from './layout';
 
 /** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
 const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
@@ -428,8 +429,20 @@ export function useMentionBox(draft: string, conversationId: string | null | und
  * The chips under the composer's words (#4187): a layer laid out as the box is, behind its text, that marks each
  * mention the draft holds, so one an edit has broken shows as the plain words it now is. The box's own text is what is
  * read and selected; this layer is only paint, and a screen reader never meets it.
+ *
+ * While dictation shows what is being said (#4536), `interim` at its place in the box's text, the layer paints the
+ * box's words too, with the interim words between them in a dim italic, and the box (its text made clear by Chat)
+ * keeps only its caret and selection. The interim words are never in the box: not in its text, its Undo or a message.
  */
-export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject<HTMLTextAreaElement | null> }) {
+export function MentionMarks({
+  shown,
+  box,
+  interim = null
+}: {
+  shown: ShownDraft;
+  box: RefObject<HTMLTextAreaElement | null>;
+  interim?: { at: number; text: string } | null;
+}) {
   const layer = useRef<HTMLDivElement>(null);
   /** The box's width without its scroll bar, and where it is scrolled to. */
   const follow = () => {
@@ -455,20 +468,69 @@ export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `follow` reads only refs
   }, [box]);
-  const out: ReactNode[] = [];
+  // The interim words can need more lines than the box's own: it grows for them (to its cap), and back once they go,
+  // the layer going with them too.
+  const interimText = interim?.text ?? '';
+  const grown = useRef(false);
+  useLayoutEffect(() => {
+    const ta = box.current;
+    const el = layer.current;
+    if (!ta || !el) return;
+    if (grown.current) sizeToFit(ta);
+    grown.current = false;
+    if (!interimText) return;
+    const cap = parseFloat(getComputedStyle(ta).maxHeight) || 240;
+    const need = el.offsetHeight + (ta.offsetHeight - ta.clientHeight);
+    if (need > ta.offsetHeight) {
+      ta.style.height = `${Math.min(cap, need)}px`;
+      grown.current = true;
+      follow();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `follow` reads only refs
+  }, [box, interimText, interim?.at]);
+  useLayoutEffect(
+    () => () => {
+      if (grown.current && box.current) sizeToFit(box.current);
+    },
+    [box]
+  );
+  // Where the interim words go: never inside a mention, which shows as one name.
+  const place = interim ? (shown.mentions.find((m) => interim.at > m.start && interim.at < m.end)?.end ?? interim.at) : -1;
+  const text = shown.text;
+  const segments: Array<{ start: number; end: number; mark: boolean }> = [];
   let at = 0;
   for (const m of shown.mentions) {
-    if (m.start > at) out.push(shown.text.slice(at, m.start));
-    out.push(
-      <mark key={m.start} data-start={m.start}>
-        {shown.text.slice(m.start, m.end)}
-      </mark>
-    );
+    if (m.start > at) segments.push({ start: at, end: m.start, mark: false });
+    segments.push({ start: m.start, end: m.end, mark: true });
     at = m.end;
   }
-  out.push(shown.text.slice(at));
+  segments.push({ start: at, end: text.length, mark: false });
+  const out: ReactNode[] = [];
+  let placed = !interim;
+  const em = () => (
+    <em key="interim" className="composer-interim">
+      {interimText}
+    </em>
+  );
+  for (const seg of segments) {
+    if (!placed && place <= seg.start) {
+      out.push(em());
+      placed = true;
+    }
+    if (seg.mark)
+      out.push(
+        <mark key={seg.start} data-start={seg.start}>
+          {text.slice(seg.start, seg.end)}
+        </mark>
+      );
+    else if (!placed && place < seg.end) {
+      out.push(text.slice(seg.start, place), em(), text.slice(place, seg.end));
+      placed = true;
+    } else out.push(text.slice(seg.start, seg.end));
+  }
+  if (!placed) out.push(em());
   return (
-    <div className="composer-marks" aria-hidden="true">
+    <div className={`composer-marks${interim ? ' painted' : ''}`} aria-hidden="true">
       <div ref={layer}>{out}</div>
     </div>
   );

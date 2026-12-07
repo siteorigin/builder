@@ -115,11 +115,18 @@ export function createDictation(opts: DictationOptions) {
       opts.reveal(models.root);
     },
     check: (): Promise<EngineCheck> => engine.check(),
-    /** Start a dictation with the tier and language in Settings: its session, or why it cannot start. */
-    async start(): Promise<DictationStart> {
+    /**
+     * Start a dictation with the tier and language in Settings: its session, or why it cannot start. With `previews`, it
+     * also says what the stretch being spoken says so far; with `tier`, it uses that tier rather than Settings' one.
+     */
+    async start(options?: unknown): Promise<DictationStart> {
+      const wanted = (options && typeof options === 'object' ? options : {}) as { previews?: unknown; tier?: unknown };
+      const previews = wanted.previews === true;
       const mine = ++starts;
       const lifetime = editor;
-      const { tier, language } = await opts.settings();
+      const settings = await opts.settings();
+      const { language } = settings;
+      const tier = isDictationTier(wanted.tier) ? wanted.tier : settings.tier;
       const removed = removals[tier] ?? 0;
       /** Given up since it was asked for (a newer start, or the editor gone): said before anything else. */
       const stopped = (): DictationStart | null =>
@@ -153,7 +160,7 @@ export function createDictation(opts: DictationOptions) {
       // Removed while the system was asked about the microphone.
       const after = removedSince();
       if (after) return after;
-      const started = await engine.start({ tier, language, paths });
+      const started = await engine.start({ tier, language, paths, previews });
       return started.ok ? started : { ok: false, reason: 'engine', message: started.message };
     },
     audio: (session: unknown, samples: unknown) => {

@@ -65,7 +65,7 @@ describe('the engine’s process', () => {
     const r = await s.start({ tier: 'balanced', language: 'en', paths: PATHS });
     expect(r).toEqual({ ok: true, session: 1 });
     const w = workers[0]!;
-    expect(w.sent[0]).toEqual({ type: 'start', session: 1, tier: 'balanced', language: 'en', paths: PATHS, threads: 2 });
+    expect(w.sent[0]).toEqual({ type: 'start', session: 1, tier: 'balanced', language: 'en', paths: PATHS, threads: 2, previews: false });
     expect(s.capturing()).toBe(true);
     s.audio(1, new Float32Array(1600));
     s.audio(2, new Float32Array(1600));
@@ -86,7 +86,9 @@ describe('the engine’s process', () => {
     expect(s.loaded()).toBe(false);
     expect(w.alive).toBe(false);
     // The next session starts another.
-    expect(await s.start({ tier: 'fast', language: '', paths: PATHS })).toEqual({ ok: true, session: 2 });
+    expect(await s.start({ tier: 'fast', language: '', paths: PATHS, previews: true })).toEqual({ ok: true, session: 2 });
+    // The chat's composer asks for previews of what is being said (#4536): the engine is told.
+    expect(workers.at(-1)!.sent.findLast((m) => m.type === 'start')).toMatchObject({ session: 2, previews: true });
     expect(workers).toHaveLength(2);
   });
 

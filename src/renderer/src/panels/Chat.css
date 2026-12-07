@@ -1647,6 +1647,36 @@
       outline: 1px solid CanvasText;
     }
   }
+  /* Dictation's words still being spoken (#4536): the layer paints the box's words as well, with them at the caret in a
+     dim italic, and the box keeps its caret and selection with its own text made clear, so nothing shows twice. */
+  .composer-field textarea.has-interim {
+    color: transparent;
+    caret-color: var(--text);
+  }
+  .composer-field textarea.has-interim::placeholder {
+    color: transparent;
+  }
+  .composer-marks.painted > div,
+  .composer-marks.painted mark {
+    color: var(--text);
+  }
+  .composer-interim {
+    font-style: italic;
+    color: var(--text-3);
+  }
+  @media (forced-colors: active) {
+    .composer-field textarea.has-interim {
+      forced-color-adjust: none;
+      color: transparent;
+    }
+    .composer-marks.painted > div,
+    .composer-marks.painted mark {
+      color: CanvasText;
+    }
+    .composer-interim {
+      color: GrayText;
+    }
+  }
   .composer-foot {
     display: flex;
     align-items: center;
@@ -2841,5 +2871,74 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The composer's microphone (#4536): lit while dictating, with a ring that fills as its model downloads. */
+  .icon-btn.sm.composer-mic {
+    position: relative;
+    touch-action: none;
+  }
+  .icon-btn.sm.composer-mic.on {
+    color: var(--accent);
+  }
+  .icon-btn.sm.composer-mic .composer-mic-ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+    fill: none;
+    stroke-width: 2;
+    pointer-events: none;
+  }
+  .composer-mic-ring circle {
+    stroke: var(--border);
+  }
+  .composer-mic-ring circle.done {
+    stroke: var(--accent);
+  }
+  /* Under the composer while dictating: the microphone's level, and what dictation is doing. */
+  .composer-dictation {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 12px 8px;
+    color: var(--text-3);
+    font-size: 12px;
+    cursor: default;
+  }
+  .composer-wave {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    height: 16px;
+  }
+  .composer-wave > span {
+    width: 2px;
+    min-height: 2px;
+    border-radius: 1px;
+    background: var(--text-3);
+    transition: height 120ms linear;
+  }
+  .composer-wave.live > span {
+    background: var(--accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .composer-wave > span {
+      transition: none;
+    }
+  }
+  .composer-dictation-hint {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .composer-dictation-progress {
+    flex: none;
+    font-variant-numeric: tabular-nums;
   }
 }
