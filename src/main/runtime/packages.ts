@@ -106,7 +106,8 @@ export const licenseOf = (license: unknown): string | null =>
 export const hasInstallScripts = (scripts: unknown): boolean =>
   !!scripts && typeof scripts === 'object' && INSTALL_SCRIPTS.some((k) => text((scripts as Record<string, unknown>)[k]) !== null);
 
-const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 /**
  * What may stop `manifest` (a package set up in the project) working (#4631): each package it needs alongside it (its

@@ -57,7 +57,8 @@ export async function fetchRegistryJson(
   signal?: AbortSignal
 ): Promise<unknown> {
   const u = new URL(url);
-  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) throw new RegistryError(`Packages asks only the public npm registry, not ${u.hostname}.`, false);
+  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname))
+    throw new RegistryError(`Packages asks only the public npm registry, not ${u.hostname}.`, false);
   const timeout = AbortSignal.timeout(ms);
   const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const failed = (e: unknown): RegistryError => {
@@ -110,7 +111,8 @@ export async function fetchRegistryJson(
   }
 }
 
-const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const record = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 const text = (v: unknown, max = 500): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 
 /** Whether `name` is a package name the registry can have, so it is never put in an address otherwise. */
@@ -122,7 +124,11 @@ export function registryName(name: unknown): name is string {
 
 /** A name as a path in the registry's addresses: a scope's slash escaped for a package's record (`@a%2fb`), kept for its downloads. */
 const recordPath = (name: string) => name.replace('/', '%2f');
-const downloadsPath = (name: string) => name.split('/').map((part) => (part.startsWith('@') ? `@${encodeURIComponent(part.slice(1))}` : encodeURIComponent(part))).join('/');
+const downloadsPath = (name: string) =>
+  name
+    .split('/')
+    .map((part) => (part.startsWith('@') ? `@${encodeURIComponent(part.slice(1))}` : encodeURIComponent(part)))
+    .join('/');
 
 /** The packages the registry finds for `query`, at their latest versions, each name checked. */
 export async function searchRegistry(query: string, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<PackageSearchHit[]> {
@@ -163,10 +169,21 @@ export async function registryDetails(
   version: string | null,
   { fetcher = platformFetch, signal, now = Date.now() }: { fetcher?: Fetcher; signal?: AbortSignal; now?: number } = {}
 ): Promise<PackageRegistryDetails> {
-  if (!registryName(name)) throw new RegistryError(`“${String(name).slice(0, 100)}” isn’t a package name the npm registry can have.`, false);
+  if (!registryName(name))
+    throw new RegistryError(`“${String(name).slice(0, 100)}” isn’t a package name the npm registry can have.`, false);
   const [packument, downloads] = await Promise.allSettled([
-    fetchRegistryJson(`${REGISTRY}${recordPath(name)}`, { maxBytes: PACKUMENT_MAX, ms: PACKUMENT_MS, what: `record of “${name}”` }, fetcher, signal),
-    fetchRegistryJson(`${DOWNLOADS}${downloadsPath(name)}`, { maxBytes: DOWNLOADS_MAX, ms: DOWNLOADS_MS, what: `download count of “${name}”` }, fetcher, signal)
+    fetchRegistryJson(
+      `${REGISTRY}${recordPath(name)}`,
+      { maxBytes: PACKUMENT_MAX, ms: PACKUMENT_MS, what: `record of “${name}”` },
+      fetcher,
+      signal
+    ),
+    fetchRegistryJson(
+      `${DOWNLOADS}${downloadsPath(name)}`,
+      { maxBytes: DOWNLOADS_MAX, ms: DOWNLOADS_MS, what: `download count of “${name}”` },
+      fetcher,
+      signal
+    )
   ]);
   if (packument.status === 'rejected') {
     const e = packument.reason as RegistryError;
@@ -179,7 +196,8 @@ export async function registryDetails(
   const latest = text(record(doc?.['dist-tags']).latest, 100);
   const at = doc ? (version && Object.hasOwn(record(doc.versions), version) ? version : latest) : null;
   const manifest = at ? record(record(doc?.versions)[at]) : null;
-  if (doc && !manifest) missing.record = `The npm registry’s record of “${name}” has no ${version ? `version ${version}` : 'latest version'}.`;
+  if (doc && !manifest)
+    missing.record = `The npm registry’s record of “${name}” has no ${version ? `version ${version}` : 'latest version'}.`;
   let weeklyDownloads: number | null = null;
   if (downloads.status === 'fulfilled') {
     const n = record(downloads.value).downloads;

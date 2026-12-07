@@ -3742,7 +3742,11 @@ export class ProjectLifecycle {
         e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))
       );
     const packages = await listPackages(s.dir, pkg);
-    return { packages, locked: await this.packagesLocked(s), registryAllowed: await this.registryConsent.allowed(s.state.manifest.projectId) };
+    return {
+      packages,
+      locked: await this.packagesLocked(s),
+      registryAllowed: await this.registryConsent.allowed(s.state.manifest.projectId)
+    };
   }
 
   /** Which projects' Packages may ask the public npm registry (#4631): kept in the app's settings folder, never the project. */

@@ -1089,8 +1089,7 @@ export interface ProjectPackage {
  * package it needs alongside it (a peer) missing or at a version it doesn't ask for, or a Node.js it doesn't ask for.
  */
 export type PackageWarning =
-  | { kind: 'peer'; peer: string; wants: string; installed: string | null }
-  | { kind: 'engines'; wants: string; node: string };
+  { kind: 'peer'; peer: string; wants: string; installed: string | null } | { kind: 'engines'; wants: string; node: string };
 
 /** The open project's npm packages, and why they can't be changed now (null when they can). */
 export interface ProjectPackages {

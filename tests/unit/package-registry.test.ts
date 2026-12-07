@@ -11,9 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '1.0.0' }, utilityProcess: {} }));
 
-const { DOWNLOADS, PACKUMENT_MAX, REGISTRY, cautionsOf, fetchRegistryJson, registryDetails, registryResult, searchRegistry } = await import(
-  '../../src/main/runtime/package-registry'
-);
+const { DOWNLOADS, PACKUMENT_MAX, REGISTRY, cautionsOf, fetchRegistryJson, registryDetails, registryResult, searchRegistry } =
+  await import('../../src/main/runtime/package-registry');
 const { registryConsentStore } = await import('../../src/main/runtime/registry-consent');
 
 type Answer = Response | ((init: RequestInit) => Response | Promise<Response>);
@@ -102,9 +101,9 @@ describe('asking the npm registry (#4631)', () => {
     await expect(searchRegistry('zod', fetcher)).rejects.toMatchObject({ retry: false, message: expect.stringMatching(/doesn’t follow/) });
     expect(asked.map((a) => a.url)).not.toContain(target);
     await expect(fetchRegistryJson(target, { maxBytes: 10, ms: 1000, what: 'x' }, fetcher)).rejects.toThrow(/only the public npm registry/);
-    await expect(
-      fetchRegistryJson('http://registry.npmjs.org/zod', { maxBytes: 10, ms: 1000, what: 'x' }, fetcher)
-    ).rejects.toThrow(/only the public npm registry/);
+    await expect(fetchRegistryJson('http://registry.npmjs.org/zod', { maxBytes: 10, ms: 1000, what: 'x' }, fetcher)).rejects.toThrow(
+      /only the public npm registry/
+    );
     expect(asked).toHaveLength(1);
   });
 
@@ -128,7 +127,10 @@ describe('asking the npm registry (#4631)', () => {
     });
     // One body read straight through: the cap holds without a length to go by.
     const { fetcher: plain } = registry({ [url]: streamed(PACKUMENT_MAX + 1) });
-    await expect(fetchRegistryJson(url, cap, plain)).rejects.toMatchObject({ retry: false, message: expect.stringMatching(/larger than Packages reads/) });
+    await expect(fetchRegistryJson(url, cap, plain)).rejects.toMatchObject({
+      retry: false,
+      message: expect.stringMatching(/larger than Packages reads/)
+    });
     await expect(fetchRegistryJson(url, cap, fetcher)).rejects.toThrow(/larger than Packages reads/);
     expect(cancelled).toBe(true);
     // Exactly at the cap is read.
@@ -140,10 +142,16 @@ describe('asking the npm registry (#4631)', () => {
     const { fetcher: hung } = registry({
       [url]: (init) => new Promise<Response>((_r, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
     });
-    await expect(fetchRegistryJson(url, { ...cap, ms: 30 }, hung)).rejects.toMatchObject({ retry: true, message: expect.stringMatching(/took too long/) });
+    await expect(fetchRegistryJson(url, { ...cap, ms: 30 }, hung)).rejects.toMatchObject({
+      retry: true,
+      message: expect.stringMatching(/took too long/)
+    });
     // Offline, and the registry busy: worth trying again.
     const { fetcher: offline } = registry({});
-    await expect(fetchRegistryJson(url, cap, offline)).rejects.toMatchObject({ retry: true, message: expect.stringMatching(/couldn’t be reached/) });
+    await expect(fetchRegistryJson(url, cap, offline)).rejects.toMatchObject({
+      retry: true,
+      message: expect.stringMatching(/couldn’t be reached/)
+    });
     const { fetcher: busy } = registry({ [url]: new Response('', { status: 503 }) });
     await expect(fetchRegistryJson(url, cap, busy)).rejects.toMatchObject({ retry: true });
     const { fetcher: garbled } = registry({ [url]: new Response('{not json') });
@@ -228,7 +236,10 @@ describe('asking the npm registry (#4631)', () => {
     });
     // Offline: nothing to show, and worth trying again.
     const offline = registry({});
-    expect(await registryResult(() => registryDetails('zod', null, { fetcher: offline.fetcher }))).toMatchObject({ ok: false, retry: true });
+    expect(await registryResult(() => registryDetails('zod', null, { fetcher: offline.fetcher }))).toMatchObject({
+      ok: false,
+      retry: true
+    });
   });
 });
 

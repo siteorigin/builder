@@ -2378,9 +2378,13 @@ function registerIpc() {
   handle('project:repairDependencies', () => controller.repairDependencies());
   handle('project:packages', () => controller.projectPackages());
   handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
-  handle('project:setPackageRegistryConsent', (opening: unknown, allowed: unknown) => controller.setPackageRegistryConsent(opening, allowed));
+  handle('project:setPackageRegistryConsent', (opening: unknown, allowed: unknown) =>
+    controller.setPackageRegistryConsent(opening, allowed)
+  );
   handle('project:searchPackages', (opening: unknown, query: unknown) => controller.searchPackages(opening, query));
-  handle('project:packageDetails', (opening: unknown, name: unknown, version: unknown) => controller.packageDetails(opening, name, version));
+  handle('project:packageDetails', (opening: unknown, name: unknown, version: unknown) =>
+    controller.packageDetails(opening, name, version)
+  );
   handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));

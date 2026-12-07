@@ -343,7 +343,13 @@ describe('the Packages list (#1480)', () => {
       repository: { type: 'git', url: 'git+https://github.com/scope/charts.git' },
       scripts: { postinstall: 'node build.js', test: 'vitest' }
     });
-    setUp(dir, 'zod', { version: '4.1.0', license: 'MIT', homepage: 'javascript:alert(1)', repository: 'colinhacks/zod', scripts: { test: 'x' } });
+    setUp(dir, 'zod', {
+      version: '4.1.0',
+      license: 'MIT',
+      homepage: 'javascript:alert(1)',
+      repository: 'colinhacks/zod',
+      scripts: { test: 'x' }
+    });
     setUp(dir, 'leaflet', { version: '1.9.4', homepage: 'http://leafletjs.com', repository: 'git@github.com:Leaflet/Leaflet.git' });
     const list = await listPackages(dir, pkgWith({ dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4' } }));
     const of = (name: string) => list.find((p) => p.name === name)!;
@@ -355,7 +361,13 @@ describe('the Packages list (#1480)', () => {
       installScripts: true
     });
     // Never a link that isn't a web page over HTTPS.
-    expect(of('zod')).toMatchObject({ description: null, license: 'MIT', homepage: null, repository: 'https://github.com/colinhacks/zod', installScripts: false });
+    expect(of('zod')).toMatchObject({
+      description: null,
+      license: 'MIT',
+      homepage: null,
+      repository: 'https://github.com/colinhacks/zod',
+      installScripts: false
+    });
     expect(of('leaflet')).toMatchObject({ homepage: null, repository: 'https://github.com/Leaflet/Leaflet' });
   });
 
@@ -371,7 +383,11 @@ describe('the Packages list (#1480)', () => {
       engines: { node: '>=99' }
     });
     setUp(dir, 'tippy', { version: '5.0.0' });
-    setUp(dir, 'fine', { version: '1.0.0', peerDependencies: { svelte: '^5.0.0 || ^5.60.0-next.1', odd: 'not a range!' }, engines: { node: '>=18' } });
+    setUp(dir, 'fine', {
+      version: '1.0.0',
+      peerDependencies: { svelte: '^5.0.0 || ^5.60.0-next.1', odd: 'not a range!' },
+      engines: { node: '>=18' }
+    });
     setUp(dir, 'odd', { version: '1.0.0' });
     // Not set up: nothing of it can be checked.
     const pkg = pkgWith({ dependencies: { 'svelte-charts': '1.0.0', fine: '1.0.0', 'not-there': '1.0.0' } });

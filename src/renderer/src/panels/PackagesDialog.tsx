@@ -1,0 +1,645 @@
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CircleAlert, ExternalLink, Package, PackagePlus, Search, TriangleAlert, Wrench, X } from 'lucide-react';
+import type {
+  PackageCaution,
+  PackageChange,
+  PackageRegistryDetails,
+  PackageSearchHit,
+  PackageWarning,
+  ProjectPackage,
+  ProjectPackages,
+  RegistryResult
+} from '@shared/api';
+import { api, setState, useStore } from '../store';
+import { Modal, Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
+import { isImeComposing } from '../lib/ime';
+
+/** What each caution says (#4631): never a reason not to add the package, only something to know first. */
+export const CAUTIONS: Record<PackageCaution, { label: string; detail: string }> = {
+  deprecated: { label: 'Deprecated', detail: 'Its authors say not to use this version.' },
+  'very-new': { label: 'Very new', detail: 'First published less than 14 days ago.' },
+  'few-downloads': { label: 'Few downloads', detail: 'Downloaded fewer than 500 times last week.' },
+  'install-scripts': {
+    label: 'Runs install scripts',
+    detail:
+      'It asks npm to run scripts as it installs. SiteOrigin Builder blocks install scripts by default, so it may not work as it expects.'
+  }
+};
+
+/** A warning found in the project's own files, as the author is told it. */
+export function warningText(w: PackageWarning): string {
+  if (w.kind === 'engines') return `It asks for Node.js ${w.wants}, and the website tools run on Node.js ${w.node}.`;
+  return w.installed === null
+    ? `It needs “${w.peer}” ${w.wants} alongside it, which isn’t set up.`
+    : `It needs “${w.peer}” ${w.wants} alongside it, and ${w.installed} is set up.`;
+}
+
+/** The package's page on npm's website. */
+const npmPage = (name: string) => `https://www.npmjs.com/package/${name}`;
+const open = (url: string) => void api.app.openExternal(url);
+/** Search results are asked for this long after the last key. */
+const SEARCH_DELAY = 300;
+/** Results whose cautions are looked up at once. */
+const LOOKUPS = 3;
+
+/** A result's lookup of what the registry says of it: still going, done, or why not. */
+type Lookup =
+  { state: 'loading' } | { state: 'done'; details: PackageRegistryDetails } | { state: 'failed'; message: string; retry: boolean };
+
+function Cautions({ details }: { details: PackageRegistryDetails }) {
+  if (!details.cautions.length) return null;
+  return (
+    <ul className="packages-cautions" aria-label="Cautions">
+      {details.cautions.map((c) => (
+        <li key={c} className="packages-caution" data-caution={c}>
+          <TriangleAlert aria-hidden="true" />
+          <span>
+            <strong>{CAUTIONS[c].label}.</strong> {c === 'deprecated' && details.deprecated ? details.deprecated : CAUTIONS[c].detail}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Links({ name, homepage, repository }: { name: string; homepage: string | null; repository: string | null }) {
+  const link = (label: string, url: string) => (
+    <button type="button" className="link-btn packages-link" onClick={() => open(url)}>
+      {label} <ExternalLink aria-hidden="true" />
+    </button>
+  );
+  return (
+    <p className="packages-links">
+      {homepage && link('Website', homepage)}
+      {repository && link('Source', repository)}
+      {link('npm', npmPage(name))}
+    </p>
+  );
+}
+
+const downloadsText = (n: number) => `${n.toLocaleString()} last week`;
+
+/** A package the project has, as its own files say it, and what the registry says of the version set up when allowed. */
+function InstalledDetails({
+  p,
+  opening,
+  registryAllowed,
+  actions
+}: {
+  p: ProjectPackage;
+  opening: string;
+  registryAllowed: boolean;
+  actions: ReactNode;
+}) {
+  const [online, setOnline] = useState<Lookup | null>(null);
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    setOnline(null);
+    if (!registryAllowed) return;
+    let live = true;
+    setOnline({ state: 'loading' });
+    void api.project.packageDetails(opening, p.name, p.installed ?? undefined).then(
+      (r) => live && setOnline(r.ok ? { state: 'done', details: r.value } : { state: 'failed', message: r.message, retry: r.retry }),
+      (e: Error) => live && setOnline({ state: 'failed', message: e.message || String(e), retry: true })
+    );
+    return () => {
+      live = false;
+    };
+  }, [opening, p.name, p.installed, registryAllowed, asks]);
+  const details = online?.state === 'done' ? online.details : null;
+  return (
+    <section className="packages-details" aria-labelledby="packages-details-name" data-package={p.name}>
+      <header className="packages-details-head">
+        <h3 id="packages-details-name">{p.name}</h3>
+        {p.tool && <span className="badge">Website tool</span>}
+      </header>
+      {(p.description ?? details?.description) && <p className="packages-description">{p.description ?? details?.description}</p>}
+      <dl className="packages-facts">
+        <dt>Asked for</dt>
+        <dd className="mono">{p.wanted || 'Any version'}</dd>
+        <dt>Set up</dt>
+        <dd className="mono">{p.installed ?? 'Not set up yet'}</dd>
+        <dt>Licence</dt>
+        <dd>{p.license ?? details?.license ?? 'Not given'}</dd>
+        {registryAllowed && (
+          <>
+            <dt>Downloads</dt>
+            <dd>
+              {online?.state === 'loading' ? (
+                <Spinner decorative />
+              ) : details?.weeklyDownloads != null ? (
+                downloadsText(details.weeklyDownloads)
+              ) : (
+                'Unknown'
+              )}
+            </dd>
+          </>
+        )}
+      </dl>
+      {(p.warnings.length > 0 || p.installScripts) && (
+        <ul className="packages-warnings" aria-label="Warnings">
+          {p.warnings.map((w, i) => (
+            <li key={i} className="packages-warning" data-warning={w.kind}>
+              <CircleAlert aria-hidden="true" />
+              <span>{warningText(w)}</span>
+            </li>
+          ))}
+          {p.installScripts && (
+            <li className="packages-caution" data-caution="install-scripts">
+              <TriangleAlert aria-hidden="true" />
+              <span>
+                <strong>{CAUTIONS['install-scripts'].label}.</strong> {CAUTIONS['install-scripts'].detail}
+              </span>
+            </li>
+          )}
+        </ul>
+      )}
+      {details && (
+        <Cautions details={{ ...details, cautions: details.cautions.filter((c) => c !== 'install-scripts' || !p.installScripts) }} />
+      )}
+      {online?.state === 'failed' && (
+        <p className="packages-lookup-failed" role="alert">
+          {online.message}{' '}
+          {online.retry && (
+            <button type="button" className="link-btn" onClick={() => setAsks((n) => n + 1)}>
+              Try again
+            </button>
+          )}
+        </p>
+      )}
+      <Links name={p.name} homepage={p.homepage ?? details?.homepage ?? null} repository={p.repository ?? details?.repository ?? null} />
+      {actions && <div className="packages-actions">{actions}</div>}
+    </section>
+  );
+}
+
+/**
+ * Adding a package: searching the public npm registry once the author allows it for the project, each match with
+ * the cautions of what the registry says of it; or by name, with a version or tag, as npm reads it.
+ */
+function AddPackage({
+  opening,
+  registryAllowed,
+  changeable,
+  held,
+  onConsent,
+  onAdd
+}: {
+  opening: string;
+  registryAllowed: boolean;
+  changeable: boolean;
+  held: boolean;
+  onConsent: (allowed: boolean) => void;
+  onAdd: (spec: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState<
+    | { state: 'idle' }
+    | { state: 'loading' }
+    | { state: 'done'; hits: PackageSearchHit[] }
+    | { state: 'failed'; message: string; retry: boolean }
+  >({ state: 'idle' });
+  const [lookups, setLookups] = useState<Record<string, Lookup>>({});
+  const [asks, setAsks] = useState(0);
+  const [spec, setSpec] = useState('');
+  const searchId = useId();
+  const specId = useId();
+  // Each search is numbered: an answer to one since replaced is never shown.
+  const asked = useRef(0);
+
+  useEffect(() => {
+    const q = query.trim();
+    const ask = ++asked.current;
+    setLookups({});
+    if (!registryAllowed || !q) return void setSearch({ state: 'idle' });
+    setSearch({ state: 'loading' });
+    const timer = setTimeout(() => {
+      void api.project.searchPackages(opening, q).then(
+        (r: RegistryResult<PackageSearchHit[]>) => {
+          if (ask !== asked.current) return;
+          setSearch(r.ok ? { state: 'done', hits: r.value } : { state: 'failed', message: r.message, retry: r.retry });
+        },
+        (e: Error) => ask === asked.current && setSearch({ state: 'failed', message: e.message || String(e), retry: true })
+      );
+    }, SEARCH_DELAY);
+    return () => clearTimeout(timer);
+  }, [query, opening, registryAllowed, asks]);
+
+  // What the registry says of each match, a few at a time, for this search alone.
+  const hits = search.state === 'done' ? search.hits : null;
+  useEffect(() => {
+    if (!hits?.length) return;
+    let live = true;
+    const queue = [...hits];
+    const next = async (): Promise<void> => {
+      const hit = queue.shift();
+      if (!hit || !live) return;
+      setLookups((l) => ({ ...l, [hit.name]: { state: 'loading' } }));
+      const r = await api.project
+        .packageDetails(opening, hit.name, hit.version)
+        .catch((e: Error): RegistryResult<PackageRegistryDetails> => ({ ok: false, message: e.message || String(e), retry: true }));
+      if (!live) return;
+      setLookups((l) => ({
+        ...l,
+        [hit.name]: r.ok ? { state: 'done', details: r.value } : { state: 'failed', message: r.message, retry: r.retry }
+      }));
+      return next();
+    };
+    for (let i = 0; i < LOOKUPS; i++) void next();
+    return () => {
+      live = false;
+    };
+  }, [hits, opening]);
+
+  const byName = (
+    <form
+      className="packages-by-name"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (spec.trim() && !held) {
+          onAdd(spec.trim());
+          setSpec('');
+        }
+      }}
+    >
+      <label className="field-label" htmlFor={specId}>
+        Add by name
+      </label>
+      <span className="packages-by-name-row">
+        <input
+          id={specId}
+          className="input sm mono"
+          value={spec}
+          placeholder="zod or zod@4.1.0"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoComplete="off"
+          onChange={(e) => setSpec(e.target.value)}
+        />
+        <button type="submit" className="btn btn-sm" aria-disabled={held || !spec.trim() || undefined}>
+          Add
+        </button>
+      </span>
+    </form>
+  );
+
+  if (!changeable) return null;
+  return (
+    <section className="packages-add" aria-labelledby="packages-add-head">
+      <h3 id="packages-add-head">Add a package</h3>
+      {registryAllowed ? (
+        <>
+          <div className={`search packages-search${query ? ' has-query' : ''}`}>
+            <Search aria-hidden="true" />
+            <input
+              id={searchId}
+              className="input"
+              type="search"
+              placeholder="Search npm"
+              aria-label="Search npm"
+              value={query}
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (isImeComposing(e)) return;
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+            />
+            {query && (
+              <Tooltip label="Clear">
+                <button className="icon-btn sm search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
+                  <X />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          {search.state === 'loading' && (
+            <p className="packages-searching">
+              <Spinner decorative /> Searching npm…
+            </p>
+          )}
+          {search.state === 'failed' && (
+            <p className="packages-lookup-failed" role="alert">
+              {search.message}{' '}
+              {search.retry && (
+                <button type="button" className="link-btn" onClick={() => setAsks((n) => n + 1)}>
+                  Try again
+                </button>
+              )}
+            </p>
+          )}
+          {search.state === 'done' && !search.hits.length && (
+            <p className="packages-none">npm has no packages that match “{query.trim()}”.</p>
+          )}
+          {search.state === 'done' && search.hits.length > 0 && (
+            <ul className="packages-results" aria-label="Packages on npm">
+              {search.hits.map((h) => {
+                const l = lookups[h.name];
+                return (
+                  <li key={h.name} className="packages-result" data-result={h.name}>
+                    <div className="packages-result-head">
+                      <strong className="packages-result-name">{h.name}</strong>
+                      <span className="mono packages-result-version">{h.version}</span>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-disabled={held || undefined}
+                        aria-label={`Add ${h.name} ${h.version}`}
+                        onClick={() => !held && onAdd(`${h.name}@${h.version}`)}
+                      >
+                        Add
+                      </button>
+                    </div>
+                    {h.description && <p className="packages-result-description">{h.description}</p>}
+                    {l?.state === 'loading' && (
+                      <p className="packages-result-meta">
+                        <Spinner decorative /> Checking…
+                      </p>
+                    )}
+                    {l?.state === 'done' && (
+                      <>
+                        <p className="packages-result-meta">
+                          {l.details.weeklyDownloads != null && <span>{downloadsText(l.details.weeklyDownloads)}</span>}
+                          {l.details.license && <span>{l.details.license}</span>}
+                          <button type="button" className="link-btn packages-link" onClick={() => open(npmPage(h.name))}>
+                            npm <ExternalLink aria-hidden="true" />
+                          </button>
+                        </p>
+                        <Cautions details={l.details} />
+                      </>
+                    )}
+                    {l?.state === 'failed' && <p className="packages-result-meta">{l.message}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="packages-consent-off">
+            npm receives what you search for and the names of the packages shown.{' '}
+            <button type="button" className="link-btn" onClick={() => onConsent(false)}>
+              Stop searching npm for this project
+            </button>
+          </p>
+        </>
+      ) : (
+        <div className="packages-consent">
+          <p>
+            Search the public npm registry to find a package and see what to know before adding it. npm receives what you search for and the
+            names of the packages you look at. Nothing is asked until you allow it, and only for this project.
+          </p>
+          <button type="button" className="btn btn-sm" onClick={() => onConsent(true)}>
+            Allow searching npm for this project
+          </button>
+        </div>
+      )}
+      {byName}
+    </section>
+  );
+}
+
+const matches = (p: ProjectPackage, filter: string) =>
+  !filter || p.name.toLowerCase().includes(filter) || (p.description ?? '').toLowerCase().includes(filter);
+
+/**
+ * Packages (#4631), in Developer mode, for a project on this computer: the npm packages the project's code components
+ * may import and the website's own tools, filtered by name, each with what its own files say and what may stop it
+ * working; adding one, by searching the public npm registry once the author allows it for the project, or by name;
+ * and updating or removing one, as Project health did (#1480).
+ */
+export function PackagesDialog() {
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const runtimeState = useStore((s) => s.runtime.state);
+  const [list, setList] = useState<ProjectPackages | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const asked = useRef(0);
+  const filterId = useId();
+  const close = () => setState({ modal: null });
+
+  const load = () => {
+    const ask = ++asked.current;
+    return api.project.packages().then(
+      (r) => {
+        if (ask !== asked.current) return;
+        setList(r);
+        setUnread(null);
+      },
+      (e: Error) => {
+        if (ask !== asked.current) return;
+        setList(null);
+        setUnread(`The project’s packages couldn’t be read: ${e.message || String(e)}`);
+      }
+    );
+  };
+  // Read again as the tools finish being set up, so the versions shown are the ones the preview runs.
+  useEffect(() => void load(), [opening, runtimeState]);
+
+  // The first package with warnings is shown as it opens, else the first of the project's own, else the first tool.
+  useEffect(() => {
+    if (!list || (selected && list.packages.some((p) => p.name === selected))) return;
+    const first = list.packages.find((p) => p.warnings.length) ?? list.packages[0];
+    setSelected(first?.name ?? null);
+  }, [list, selected]);
+
+  const changeable = !readOnly && !!list && !list.locked;
+  const held = !!working;
+  const change = async (c: PackageChange, doing: string) => {
+    if (working) return;
+    setWorking(doing);
+    setResult(null);
+    try {
+      const r = await api.project.changePackage(c, opening);
+      setResult({ ok: r.ok, message: r.message ?? (r.ok ? 'Done.' : 'Nothing was changed.') });
+      if (r.ok && 'add' in c) setAdding(false);
+    } catch (e) {
+      setResult({ ok: false, message: (e as Error).message || String(e) });
+    } finally {
+      setWorking(null);
+      await load();
+    }
+  };
+  const consent = async (allowed: boolean) => {
+    try {
+      const r = await api.project.setPackageRegistryConsent(opening, allowed);
+      if (!r.ok) setResult({ ok: false, message: r.message ?? 'Nothing was changed.' });
+    } catch (e) {
+      setResult({ ok: false, message: (e as Error).message || String(e) });
+    }
+    await load();
+  };
+
+  const f = filter.trim().toLowerCase();
+  const own = useMemo(() => (list?.packages ?? []).filter((p) => !p.tool && matches(p, f)), [list, f]);
+  const tools = useMemo(() => (list?.packages ?? []).filter((p) => p.tool && matches(p, f)), [list, f]);
+  const current = list?.packages.find((p) => p.name === selected) ?? null;
+  const warned = (list?.packages ?? []).filter((p) => p.warnings.length).length;
+
+  const row = (p: ProjectPackage) => (
+    <li key={p.name}>
+      <button
+        type="button"
+        className="packages-row"
+        aria-pressed={!adding && selected === p.name}
+        data-package-row={p.name}
+        onClick={() => {
+          setSelected(p.name);
+          setAdding(false);
+        }}
+      >
+        <span className="packages-row-name">{p.name}</span>
+        <span className="packages-row-version mono">{p.installed ?? (p.wanted ? `${p.wanted}, not set up` : 'Not set up')}</span>
+        {p.warnings.length > 0 && (
+          <span className="badge packages-row-warn">
+            <CircleAlert aria-hidden="true" /> {p.warnings.length === 1 ? '1 warning' : `${p.warnings.length} warnings`}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+
+  const actions =
+    current && !current.tool && changeable ? (
+      <>
+        <button
+          className="btn btn-sm"
+          aria-disabled={held || undefined}
+          onClick={() => void change({ add: `${current.name}@latest` }, `Updating “${current.name}”…`)}
+        >
+          Update to latest
+        </button>
+        <button
+          className="btn btn-sm btn-ghost"
+          aria-disabled={held || undefined}
+          onClick={() => void change({ remove: current.name }, `Removing “${current.name}”…`)}
+        >
+          Remove
+        </button>
+      </>
+    ) : null;
+
+  return (
+    <Modal
+      title="Packages"
+      icon={<Package aria-hidden="true" />}
+      onClose={close}
+      wide
+      footer={
+        <button className="btn" onClick={close}>
+          Close
+        </button>
+      }
+    >
+      <div className="packages" data-testid="packages">
+        <div className="packages-tools">
+          <div className={`search packages-filter${filter ? ' has-query' : ''}`}>
+            <Search aria-hidden="true" />
+            <input
+              id={filterId}
+              className="input"
+              type="search"
+              placeholder="Filter packages"
+              aria-label="Filter packages"
+              value={filter}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          </div>
+          {changeable && (
+            <button type="button" className="btn btn-sm" aria-pressed={adding} onClick={() => setAdding((a) => !a)}>
+              <PackagePlus aria-hidden="true" /> Add package
+            </button>
+          )}
+        </div>
+        {list?.locked && !readOnly && <p className="packages-locked">{list.locked}</p>}
+        {unread && (
+          <p className="field-error" role="alert">
+            {unread}
+          </p>
+        )}
+        {warned > 0 && (
+          <p className="packages-summary">
+            <CircleAlert aria-hidden="true" /> {warned === 1 ? '1 package has' : `${warned} packages have`} warnings: choose one to see why.
+          </p>
+        )}
+        <div className="packages-body">
+          <div className="packages-column">
+            {!list && !unread ? (
+              <p className="packages-none">
+                <Spinner decorative /> Reading the project’s packages…
+              </p>
+            ) : (
+              <>
+                <h3 className="packages-group">Project packages</h3>
+                {own.length ? (
+                  <ul className="packages-list" aria-label="Project packages">
+                    {own.map(row)}
+                  </ul>
+                ) : (
+                  <p className="packages-none">
+                    {f ? 'No project packages match.' : 'No packages yet. Add one to import it in a code component.'}
+                  </p>
+                )}
+                <h3 className="packages-group">
+                  <Wrench aria-hidden="true" /> Website tools
+                </h3>
+                {tools.length ? (
+                  <ul className="packages-list" aria-label="Website tools">
+                    {tools.map(row)}
+                  </ul>
+                ) : (
+                  <p className="packages-none">{f ? 'No website tools match.' : 'None.'}</p>
+                )}
+              </>
+            )}
+          </div>
+          <div className="packages-pane">
+            {adding && changeable ? (
+              <AddPackage
+                opening={opening}
+                registryAllowed={!!list?.registryAllowed}
+                changeable={changeable}
+                held={held}
+                onConsent={(allowed) => void consent(allowed)}
+                onAdd={(spec) => void change({ add: spec }, `Adding “${spec}”…`)}
+              />
+            ) : current ? (
+              <InstalledDetails
+                key={current.name}
+                p={current}
+                opening={opening}
+                registryAllowed={!!list?.registryAllowed}
+                actions={actions}
+              />
+            ) : (
+              <p className="packages-none">
+                Choose a package to see its details.
+                {current === null && changeable ? ' Add one to import it in a code component.' : ''}
+              </p>
+            )}
+            {current?.tool && !adding && (
+              <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
+            )}
+          </div>
+        </div>
+        <p className="sr-only" role="status">
+          {working ? `${working} This can take a minute.` : (result?.message ?? '')}
+        </p>
+        {(working || result) && (
+          <p className={`packages-result-line${!working && result && !result.ok ? ' failed' : ''}`}>
+            {working ? <Spinner decorative /> : result?.ok ? null : <CircleAlert aria-hidden="true" />}{' '}
+            {working ? `${working} The website tools are set up again for it, which can take a minute.` : result?.message}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

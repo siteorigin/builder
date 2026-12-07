@@ -90,6 +90,7 @@ import { SettingsModal } from './panels/SettingsModal';
 // the dialog's code loads.
 import { CodeWorkspace, ExportModal, NewCodeComponentModal, PageSourceModal, SourceDialog, SourceModal } from './panels/Deferred';
 import './panels/FindReplace.css';
+import './panels/PackagesDialog.css';
 import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
 import { DESIGN_TABS, LEFT_TABS, offeredTabs } from './panels/LeftTabs';
@@ -97,6 +98,8 @@ import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
+import { PackagesDialog } from './panels/PackagesDialog';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import './panels/PropSchemaEditor.css';
 import './panels/CodeWorkspace.css';
 import {
@@ -1804,6 +1807,7 @@ export function Editor() {
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}
       {modal?.kind === 'history' && <HistoryModal />}
       {modal?.kind === 'health' && <HealthModal />}
+      {modal?.kind === 'packages' && devMode && opening && !isRemoteOpening(opening) && <PackagesDialog key={opening} />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
       {modal?.kind === 'import' && (
         <ImportDialog

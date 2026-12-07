@@ -248,6 +248,7 @@ export type Modal =
     }
   | { kind: 'edit-definition'; ref: ElementRef }
   | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' }
+  | { kind: 'packages' }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';
