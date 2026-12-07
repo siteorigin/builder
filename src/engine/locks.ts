@@ -279,6 +279,7 @@ const SITE_WIDE = new Set<EditOperation['type']>([
   'asset.replace',
   'asset.relink',
   'asset.edit',
+  'asset.convert',
   'storefront.customize',
   'component.create',
   'component.createCode',

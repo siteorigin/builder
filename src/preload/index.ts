@@ -201,6 +201,7 @@ const api: BuilderApi = {
     webCopyPlan: invoke('project:webCopyPlan'),
     makeWebCopy: invoke('project:makeWebCopy'),
     editImage: invoke('project:editImage'),
+    convertImage: invoke('project:convertImage'),
     locateEditSource: invoke('project:locateEditSource'),
     photoMetadata: invoke('project:photoMetadata'),
     locateAsset: invoke('project:locateAsset'),

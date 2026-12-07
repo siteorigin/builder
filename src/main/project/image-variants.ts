@@ -8,6 +8,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import sharp, { type Metadata, type Sharp } from 'sharp';
 import {
+  CONVERT_MORE_PICTURES,
+  CONVERT_NOT_STILL,
   MAX_VARIANT_PIXELS,
   WEB_EDGE,
   webCopySize,
@@ -504,6 +506,76 @@ export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tal
   return { data, width: info.width, height: info.height, source };
 }
 
+/** A library image converted in place (#4635): its bytes and size, which are the source's as it shows. */
+export interface ConvertedPicture {
+  data: Buffer;
+  width: number;
+  height: number;
+}
+
+
+/**
+ * A library image converted in place to AVIF or WebP (#4635): the same picture at its full size, turned the way its
+ * orientation says, in sRGB or, for a wide-gamut picture, in its own colours with its cleaned profile (keptProfile),
+ * with its credits (author, copyright, XMP) and no other metadata. See-through pixels stay see-through: a PNG that has
+ * them becomes a lossless WebP, so a logo's edges stay crisp. Written at the qualities a crop is (EDIT_ENCODE), since
+ * the responsive copies are made from it in turn. Still pictures only. Deterministic.
+ */
+/**
+ * Whether a picture's file holds more than the one still picture a conversion keeps, though the decoder reads a single
+ * page of it: a JPEG with a Multi-Picture Format index (an Ultra HDR photo's gain map, which a browser on an HDR screen
+ * draws its highlights with, or a depth map), or a WebP marked as an animation (a browser ignores its colour profile, so
+ * even one frame would show in other colours once converted).
+ */
+export function holdsMorePictures(buf: Buffer, mime: string): boolean {
+  if (mime === 'image/webp')
+    return buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 12, 16) === 'VP8X' && buf.length > 20 && (buf[20] & 0x02) !== 0;
+  if (mime !== 'image/jpeg' || buf[0] !== 0xff || buf[1] !== 0xd8) return false;
+  // The markers before the image data: an APP2 segment starting "MPF\0" is the index of the pictures after it.
+  for (let i = 2; i + 4 <= buf.length; ) {
+    if (buf[i] !== 0xff) return false;
+    const marker = buf[i + 1];
+    if (marker === 0xff) {
+      i++;
+      continue;
+    }
+    if (marker === 0xda || marker === 0xd9) return false;
+    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+      i += 2;
+      continue;
+    }
+    const len = buf.readUInt16BE(i + 2);
+    if (len < 2) return false;
+    if (marker === 0xe2 && len >= 6 && buf.toString('latin1', i + 4, i + 8) === 'MPF\0') return true;
+    i += 2 + len;
+  }
+  return false;
+}
+
+export async function renderConvert(buf: Buffer, mime: string, target: 'image/avif' | 'image/webp', tally?: Tally): Promise<ConvertedPicture> {
+  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis')))
+    throw new Error(CONVERT_NOT_STILL);
+  if (holdsMorePictures(buf, mime)) throw new Error(CONVERT_MORE_PICTURES);
+  if (mime === target) throw new Error('The picture is already in that format.');
+  const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' });
+  const meta = await open().metadata();
+  if ((meta.pages ?? 1) > 1) throw new Error(CONVERT_NOT_STILL);
+  const shown = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
+  const profile = await keptProfile(meta);
+  let img = open().autoOrient();
+  img = profile ? (await inProfile(img, profile))() : toSrgb(img, meta);
+  img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
+  const lossless = target === 'image/webp' && mime === 'image/png' && !(await isOpaque(buf, tally));
+  const encode = () => (lossless ? img.webp({ lossless: true }) : EDIT_ENCODE[target](img)).toBuffer({ resolveWithObject: true });
+  const { data, info } = await tallied(
+    tally,
+    (t, ms) => (t.encodes++, (t.formatMs[target] = (t.formatMs[target] ?? 0) + ms)),
+    () => (target === 'image/avif' ? inAvifTurn(encode) : encode())
+  );
+  if (info.width !== shown.width || info.height !== shown.height) throw new Error('The converted picture is not the size of the original.');
+  return { data, width: info.width, height: info.height };
+}
+
 /**
  * Whether the decoder can read the picture's image data, not just its header: a file whose structure is whole can
  * still hold pixel data no browser can decode. Decoded small, so a large photo costs little.
@@ -780,6 +852,18 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
         ok: true,
         variants: [],
         edited: { ...made, data: new Uint8Array(made.data.buffer, made.data.byteOffset, made.data.byteLength) }
+      };
+    }
+    if (m.kind === 'convert' && m.target) {
+      // A picture the decoder refuses is said to be unreadable; anything failing after that (one that moves) is the conversion's.
+      if (!(await isReadable(buf, m.mime, tally)))
+        return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+      const made = await renderConvert(buf, m.mime, m.target, tally);
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        converted: { ...made, data: new Uint8Array(made.data.buffer, made.data.byteOffset, made.data.byteLength) }
       };
     }
     if (m.kind === 'icons') {

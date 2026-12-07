@@ -1284,6 +1284,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             : `Showed ${quoted(assetName(op.assetId))} as it was before it was cropped or turned`,
           view({ kind: 'assets', assetId: op.assetId })
         );
+      case 'asset.convert':
+        return plain(
+          op,
+          `Converted ${quoted(assetName(op.assetId))} to ${op.mime === 'image/avif' ? 'AVIF' : 'WebP'}`,
+          view({ kind: 'assets', assetId: op.assetId })
+        );
       case 'collection.create':
         return plain(
           op,

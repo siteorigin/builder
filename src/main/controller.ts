@@ -71,6 +71,7 @@ import type { ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, Re
 import { ProjectSession } from './project/session';
 import { MANIFEST_FILE } from './project/documents';
 import type { ImageEdit } from '@shared/image-edit';
+import type { ConvertMime } from '@shared/picture-formats';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
 import type {
@@ -1527,6 +1528,13 @@ export class Controller {
     opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
   ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
     return this.assets.editImage(assetId, opts);
+  }
+
+  convertImage(
+    assetId: string,
+    opts: { target: ConvertMime; expected: { file: string; hash: string }; opening: string }
+  ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string; before?: number; after?: number }> {
+    return this.assets.convertImage(assetId, opts);
   }
 
   locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {

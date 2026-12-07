@@ -204,6 +204,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'webCopyPlan',
       'makeWebCopy',
       'editImage',
+      'convertImage',
       'locateEditSource',
       'locateAsset',
       'regenerateAssetCopies'

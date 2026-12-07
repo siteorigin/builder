@@ -15,15 +15,36 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/d
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS, videoFormat } from '@shared/video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS, audioFormat } from '@shared/audio-files';
 import { audioInfo } from './audio';
-import { CONVERT_MAX_BYTES, COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
+import {
+  CONVERT_LABELS,
+  CONVERT_MAX_BYTES,
+  COPY_EXTENSIONS,
+  convertTargets,
+  copyMime,
+  isConvertMime,
+  isCopyMime,
+  overPixelLimit,
+  type ConvertMime,
+  type CopyMime
+} from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
 import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedPng, type ImageProblem } from './media';
-import { createVariantClient, MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type ModelCopyResult, type WebCopyResult } from './media-client';
+import {
+  CONVERT_MORE_PICTURES,
+  CONVERT_NOT_STILL,
+  createVariantClient,
+  MAX_VARIANT_PIXELS,
+  WEB_EDGE,
+  webCopySize,
+  type ModelCopyResult,
+  type WebCopyResult
+} from './media-client';
 import type { SanitizeResult } from '../editorial/picture';
+import { stampOf } from './stable-read';
 import type { SiteIconRenderer } from './site-icons';
 import { DESKTOP_FONT_EXTENSIONS, DesktopFontError, FONT_COLLECTION_EXTENSIONS, sfntKind, sfntToWoff2 } from './woff2';
 
@@ -1980,33 +2001,131 @@ export async function storeImageEdit(
   const ext = `.${COPY_EXTENSIONS[source.mime]}`;
   const p: PreparedFile = { source: source.file, stem, ext, mime: source.mime, buf: data, hash: sha(data), made: true };
   const { stored, files, copiesPending } = await planStore(p, refusal(`${name}${ext}`, "couldn't be cropped or turned"), true);
-  const written = await fence(async () => {
-    // A file already at that name with other bytes (an earlier edit's picture, changed by hand since) is never written
-    // over: the edit takes the next free numbered name. One with these very bytes is this picture, there already.
-    for (let n = 1; ; n++) {
-      const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
-      const at = safeJoin(projectDir, rel);
-      if (
-        !(await fs.lstat(at).then(
-          () => true,
-          () => false
-        ))
-      ) {
-        await writeFiles(projectDir, [{ ...files[0], rel }]);
-        stored.file = rel;
-        return;
-      }
-      if ((await isFile(at)) && (await fs.readFile(at).catch(() => null))?.equals(data)) {
-        stored.file = rel;
-        return;
-      }
-      if (n >= 50) throw new Error(`${name} was not cropped or turned because every name for its picture is taken in the assets folder.`);
-    }
-  });
+  const written = await fence(() =>
+    writeMadePicture(
+      projectDir,
+      stored,
+      files[0],
+      data,
+      `${name} was not cropped or turned because every name for its picture is taken in the assets folder.`
+    )
+  );
   if (!written) throw new Error(`${name} was not cropped or turned because ${NOT_WRITTEN}.`);
   return {
     file: stored.file,
     mime: stored.mime,
+    bytes: stored.bytes,
+    hash: stored.hash,
+    width: made.picture.width,
+    height: made.picture.height,
+    ...(copiesPending ? { copiesPending } : {})
+  };
+}
+
+/**
+ * Write a picture this app just made (a crop, a conversion) under the name planStore gave it, and record in `stored`
+ * the name it went under. A file already at that name with other bytes (an earlier picture, changed by hand since) is
+ * never written over: it takes the next free numbered name. One with these very bytes is this picture, there already.
+ */
+async function writeMadePicture(projectDir: string, stored: StoredFile, file: PendingFile, data: Buffer, full: string): Promise<void> {
+  for (let n = 1; ; n++) {
+    const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
+    const at = safeJoin(projectDir, rel);
+    if (
+      !(await fs.lstat(at).then(
+        () => true,
+        () => false
+      ))
+    ) {
+      await writeFiles(projectDir, [{ ...file, rel }]);
+      stored.file = rel;
+      return;
+    }
+    if ((await isFile(at)) && (await fs.readFile(at).catch(() => null))?.equals(data)) {
+      stored.file = rel;
+      return;
+    }
+    if (n >= 50) throw new Error(full);
+  }
+}
+
+/** What an image's record says once it is converted in place (#4635): the details asset.convert takes. */
+export type StoredConversion = {
+  file: string;
+  mime: ConvertMime;
+  bytes: number;
+  hash: string;
+  width: number;
+  height: number;
+  copiesPending?: true;
+};
+
+/**
+ * Convert a library image in place to AVIF or WebP (#4635): the picture it shows, read from the project and held to the
+ * content recorded for it, made again in the media worker at its full size (see renderConvert) and stored as an import
+ * stores a picture, beside the old file, which stays for Undo. Written while `fence` allows, and only while the old file
+ * is still the one read; its copies are made once it lands (copiesPending). A conversion no lighter than the file it
+ * would replace is not stored (`lighter: false`, with the bytes it would have). Rejects, saying why, when the file is
+ * missing or another picture, can't be converted (it moves, or holds more than one picture), the worker failed or took
+ * longer than CONVERT_TIMEOUT_MS, the result is over 25 MB, or the project could not be written. Nothing is written then.
+ */
+export async function storeImageConversion(
+  projectDir: string,
+  record: AssetRecord,
+  target: ConvertMime,
+  fence: WriteFence = unfenced
+): Promise<StoredConversion | { lighter: false; bytes: number }> {
+  const name = record.name.trim() || 'This image';
+  const format = CONVERT_LABELS[target] ?? 'that format';
+  if (!isConvertMime(target) || !convertTargets(record).includes(target) || !isLibraryImageFile(record))
+    throw new Error(`${name} can't be converted to ${format}: only a JPEG, PNG, WebP or AVIF picture in another format can.`);
+  const at = safeJoin(projectDir, record.file);
+  const before = await fs.stat(at, { bigint: true }).catch(() => null);
+  const buf = before?.isFile() ? await readRegularFile(at, CONVERT_MAX_BYTES).catch(() => null) : null;
+  if (!before || !buf)
+    throw new Error(`The file of ${name} is missing from the project folder, so it can't be converted. Locate it first.`);
+  if (sha(buf) !== record.hash) throw new Error(`The file of ${name} is not the picture the library recorded, so it can't be converted.`);
+  const made = await mediaWorker.convert(buf, record.mime, target, record.width! * record.height!);
+  if (!made.ok) {
+    if (made.unreadable) throw new Error(`${name} could not be converted because ${unusableReason('damaged', record.mime)}`);
+    // A moving picture, or one holding more, is refused whatever the format: trying again would not help.
+    if (made.error === CONVERT_NOT_STILL) throw new Error(`${name} can't be converted: it moves, and only a still picture can be.`);
+    if (made.error === CONVERT_MORE_PICTURES)
+      throw new Error(
+        `${name} can't be converted: its file holds more than one picture (such as an HDR gain map), which ${format} would leave out.`
+      );
+    throw new Error(`${name} could not be converted to ${format}: it took too long, or the converter stopped. It was left as it is.`);
+  }
+  // The worker's own reading of the picture: one of another size is not the picture the library recorded.
+  if (made.picture.width !== record.width || made.picture.height !== record.height)
+    throw new Error(`${name} is not the size the library recorded for it, so it was not converted. Locate its file again in Assets.`);
+  const data = made.picture.data;
+  if (data.length > MAX_BYTES) throw new Error(`${name} was not converted because its ${format} file would be larger than 25 MB.`);
+  if (data.length >= buf.length) return { lighter: false, bytes: data.length };
+  // Named as the old file is, so the two stay together in the folder: "team-1a2b3c4d.jpg" makes "team-5e6f7a8b.avif".
+  const stem = basename(record.file)
+    .replace(/-[a-f0-9]{8}(-\d+)?\.[a-z0-9]+$/, '')
+    .replace(/\.[a-z0-9]+$/, '');
+  const ext = `.${COPY_EXTENSIONS[target]}`;
+  const p: PreparedFile = { source: record.file, stem, ext, mime: target, buf: data, hash: sha(data), made: true };
+  const { stored, files, copiesPending } = await planStore(p, refusal(`${name}${ext}`, "couldn't be converted"), true);
+  const gone = new Error(`The file of ${name} changed while it was being converted, so it was left as it is. Try again.`);
+  const written = await fence(async () => {
+    // The old file stays for Undo: it must still be the one the picture was made from.
+    const now = await fs.stat(at, { bigint: true }).catch(() => null);
+    if (!now?.isFile() || stampOf(now) !== stampOf(before)) throw gone;
+    await writeMadePicture(
+      projectDir,
+      stored,
+      files[0],
+      data,
+      `${name} was not converted because every name for its file is taken in the assets folder.`
+    );
+  });
+  if (!written) throw new Error(`${name} was not converted because ${NOT_WRITTEN}.`);
+  return {
+    file: stored.file,
+    mime: target,
     bytes: stored.bytes,
     hash: stored.hash,
     width: made.picture.width,

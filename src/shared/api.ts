@@ -20,6 +20,7 @@ import type {
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
+import type { ConvertMime } from './picture-formats';
 import type {
   AdoptPublishingRequest,
   AdoptPublishingResult,
@@ -3642,6 +3643,16 @@ export interface BuilderApi {
       assetId: string,
       opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
     ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }>;
+    /**
+     * Convert a library image in place to AVIF or WebP (#4635): one step that can be undone, every use, name and
+     * description kept. `expected` is the image as the editor showed it when the format was chosen (its file and hash):
+     * one changed since is left as it is. ok without an entry: it already was that format. `before` and `after` are the
+     * file's bytes either side of the conversion.
+     */
+    convertImage(
+      assetId: string,
+      opts: { target: ConvertMime; expected: { file: string; hash: string }; opening: string }
+    ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string; before?: number; after?: number }>;
     /**
      * Put back the original of a cropped or turned image that has left the project folder, from a file the author
      * locates: only its very bytes, and only while the image's original is still `expected` (its file and hash).

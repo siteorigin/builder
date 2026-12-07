@@ -8,7 +8,7 @@
  * them, as a very large picture already is. The worker starts on the first request and is stopped once it
  * has been idle for a while.
  */
-import type { EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from './image-variants';
+import type { ConvertedPicture, EditedPicture, ModelCopy, Variant, VariantTarget, WebCopy } from './image-variants';
 import type { CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
@@ -18,6 +18,18 @@ import { MAX_ATTACHMENT_PIXELS } from '@shared/editorial/limits';
 // The decode cap lives with the picture formats, where Project health reads it too; the main process never loads the
 // image library to know it.
 export { MAX_VARIANT_PIXELS } from '@shared/picture-formats';
+
+/** How long converting a library image to AVIF or WebP may take (#4635) before the worker is stopped and the image left as it was. */
+export const CONVERT_TIMEOUT_MS = 30_000;
+
+/**
+ * The worker's reason for refusing to convert a picture that moves, or has several pages, which a single frame in
+ * another format would not be.
+ */
+export const CONVERT_NOT_STILL = 'Only a still JPEG, PNG, WebP or AVIF picture can be converted.';
+
+/** The worker's reason for refusing to convert a picture whose file holds more than the one picture a conversion keeps (holdsMorePictures). */
+export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, which a conversion would leave out.';
 
 /** The longest side of a web-sized copy: sharp on a large, high-density screen, and far lighter than a camera original. */
 export const WEB_EDGE = 2560;
@@ -38,7 +50,7 @@ export interface VariantRequest {
    * website's square PNG icons (see site-icons.ts), a library image's small copy for a model to read (#4262), or a
    * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture).
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial';
+  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial' | 'convert';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -68,6 +80,8 @@ export interface VariantRequest {
   untrusted?: boolean;
   /** For a crop and turn of a library image (#1932): how its picture is made from this one. */
   edit?: ImageEdit;
+  /** For a library image converted in place (#4635): the format it is converted to. */
+  target?: 'image/avif' | 'image/webp';
   /** Report what the request cost in the worker (MediaStats), for the benchmark's marks. */
   stats?: boolean;
 }
@@ -138,6 +152,7 @@ export type VariantReply = (
       icons?: Uint8Array[];
       library?: LibraryReply;
       edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } };
+      converted?: { data: Uint8Array; width: number; height: number };
       model?: { data: Uint8Array; mime: ModelCopy['mime']; width: number; height: number };
       editorial?: Omit<SanitizedPicture, 'data'> & { data: Uint8Array };
       /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true;
@@ -159,6 +174,12 @@ export type WebCopyResult = { ok: true; copy: WebCopy } | { ok: false; unreadabl
  * picture, `error` the worker's reason otherwise (none when the worker itself failed).
  */
 export type EditResult = { ok: true; picture: EditedPicture } | { ok: false; unreadable: boolean; error?: string };
+
+/**
+ * A library image converted in place by the worker (#4635), or why it was not: `unreadable` when the decoder refused the
+ * picture, `error` the worker's reason otherwise (none when the worker itself failed or took too long).
+ */
+export type ConvertResult = { ok: true; picture: ConvertedPicture } | { ok: false; unreadable: boolean; error?: string };
 
 /**
  * A library image's small copy for a model to read (#4262), or why there is none: `changed` when its file is no longer
@@ -216,6 +237,11 @@ export interface VariantClient {
    */
   edit(buf: Buffer, mime: string, edit: ImageEdit, pixels?: number): Promise<EditResult>;
   /**
+   * A library image converted in place to AVIF or WebP (#4635), as renderConvert makes it, given CONVERT_TIMEOUT_MS
+   * (unless the client was given another time): one that takes longer has the worker stopped. Never rejects.
+   */
+  convert(buf: Buffer, mime: string, target: 'image/avif' | 'image/webp', pixels?: number): Promise<ConvertResult>;
+  /**
    * A library image's small copy for a model to read (#4262), read from its file (`path`, typed `mime`, directly in
    * `folder`, the real path of the project's static/assets/) in the worker when its bytes have the SHA-256 `hash`: see
    * renderModelCopy. `signal` cancels a request still waiting for the worker (one under way finishes, unseen). Never
@@ -258,6 +284,7 @@ export function createVariantClient(
     timeoutMs?: number;
     copiesTimeoutMs?: number;
     webTimeoutMs?: number;
+    convertTimeoutMs?: number;
     idleMs?: number;
     parallel?: number;
     pixelBudget?: number;
@@ -270,6 +297,7 @@ export function createVariantClient(
   const copiesTimeoutMs = opts.copiesTimeoutMs ?? opts.timeoutMs ?? 120_000;
   // A web-sized copy decodes the whole photo, which for a 48-megapixel camera original takes a while.
   const webTimeoutMs = opts.webTimeoutMs ?? 60_000;
+  const convertTimeoutMs = opts.convertTimeoutMs ?? CONVERT_TIMEOUT_MS;
   const idleMs = opts.idleMs ?? 30_000;
   const parallel = Math.max(1, Math.floor(opts.parallel ?? 1));
   const pixelBudget = opts.pixelBudget ?? Infinity;
@@ -385,11 +413,13 @@ export function createVariantClient(
         resolve: answer,
         timer: setTimeout(
           () => (kill(), lose(id)),
-          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model' || ask.kind === 'editorial'
-            ? webTimeoutMs
-            : !ask.kind || ask.kind === 'variants'
-              ? copiesTimeoutMs
-              : timeoutMs
+          ask.kind === 'convert'
+            ? convertTimeoutMs
+            : ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model' || ask.kind === 'editorial'
+              ? webTimeoutMs
+              : !ask.kind || ask.kind === 'variants'
+                ? copiesTimeoutMs
+                : timeoutMs
         ),
         ...(early ? { early } : {})
       });
@@ -506,6 +536,12 @@ export function createVariantClient(
       request({ kind: 'edit', data: bytes(buf), mime, width: 0, edit }, pixels).then((r): EditResult =>
         r?.ok && r.edited
           ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } }
+          : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
+      ),
+    convert: (buf, mime, target, pixels) =>
+      request({ kind: 'convert', data: bytes(buf), mime, width: 0, target }, pixels).then((r): ConvertResult =>
+        r?.ok && r.converted
+          ? { ok: true, picture: { ...r.converted, data: toBuffer(r.converted.data) } }
           : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
       ),
     modelCopy: (path, folder, mime, hash, pixels, signal) =>

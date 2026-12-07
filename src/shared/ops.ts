@@ -3029,6 +3029,20 @@ export const OPERATION_SCHEMAS = {
     width: z.number().int().positive(),
     height: z.number().int().positive(),
     copiesPending: z.literal(true).optional()
+  }),
+  // Editor only: a library image converted in place to AVIF or WebP in Assets (#4635). The file details are the same
+  // picture in the new format, already written, whose copies are made once it lands (copiesPending). Its uses, name,
+  // descriptions and alt text stay; a crop it had is now part of its picture.
+  'asset.convert': z.object({
+    type: z.literal('asset.convert'),
+    assetId: z.string(),
+    file: ASSET_FILE,
+    mime: z.enum(['image/avif', 'image/webp']),
+    bytes: z.number().int().nonnegative(),
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    copiesPending: z.literal(true).optional()
   })
 } as const;
 
