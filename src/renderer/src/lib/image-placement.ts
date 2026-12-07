@@ -77,10 +77,21 @@ export function placementNearbyText(state: ProjectState, tree: NodeTree, nodeId:
     }
     return undefined;
   };
-  // What no visitor sees (a layer hidden at every size, with everything inside it) says nothing of the picture.
+  // What no visitor sees (a layer hidden at every size, with everything inside it, on the page or in the design of
+  // a component placed there) says nothing of the picture.
   const hidden = hiddenLayers(tree);
+  const hiddenIn = new Map<string, Set<string>>();
+  const hiddenInDesign = (c: RenderedContent) => {
+    const n = tree.nodes[c.nodeId];
+    if (!c.defNodeId || n?.kind !== 'instance' || !Object.hasOwn(state.components, n.definitionId)) return false;
+    const def = state.components[n.definitionId];
+    if (!def.tree) return false;
+    let set = hiddenIn.get(def.id);
+    if (!set) hiddenIn.set(def.id, (set = hiddenLayers(def.tree)));
+    return set.has(c.defNodeId);
+  };
   const content = renderedContent(state, tree)
-    .filter((c) => c.kind === 'text' && !c.custom && !c.computed && !hidden.has(c.nodeId))
+    .filter((c) => c.kind === 'text' && !c.custom && !c.computed && !hidden.has(c.nodeId) && !hiddenInDesign(c))
     .map((c) => ({ c, line: words(c), section: sectionOf(c.nodeId) }))
     .filter((x) => x.line);
   const section = sectionOf(nodeId);

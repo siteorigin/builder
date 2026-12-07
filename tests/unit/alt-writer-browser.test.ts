@@ -257,6 +257,8 @@ describe.skipIf(!browserInstalled)('Write with AI on an image placement’s desc
     await expect.poll(() => page.evaluate<ImageValue>('window.value()')).toMatchObject({ assetId: null });
     await page.waitForTimeout(400);
     expect((await writes()).map((w) => w.assetId)).toEqual([null]);
+    // Changing the picture from the field dropped the request it made of the old one.
+    expect(await page.evaluate<string[]>('window.described.cancels')).toHaveLength(1);
     expect(await page.evaluate<ImageValue>('window.value()')).toMatchObject({ assetId: null, alt: '' });
   });
 

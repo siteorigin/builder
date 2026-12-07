@@ -82,7 +82,7 @@ export function useAltWriter({
   name: string;
   /** Not offered here: the field can't be changed, or the picture is decorative. */
   hidden: boolean;
-}): { action: ReactNode; panel: ReactNode } {
+}): { action: ReactNode; panel: ReactNode; drop: () => void } {
   const offered = useStore((s) => aiHandoffOffered(s) && !isRemoteShell(s));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
@@ -164,13 +164,18 @@ export function useAltWriter({
     setPhase({ kind: 'idle' });
     say('Canceled.');
   };
+  /** The picture is being changed from the field: whatever is under way or offered was of the one it replaces. */
+  const drop = () => {
+    stop();
+    setPhase((p) => (p.kind === 'idle' ? p : { kind: 'idle' }));
+  };
 
   const announce = (
     <span className="sr-only" role="status">
       {said.text}
     </span>
   );
-  if (off) return { action: null, panel: null };
+  if (off) return { action: null, panel: null, drop };
   const working = phase.kind === 'working';
   const action = (
     <button
@@ -268,5 +273,5 @@ export function useAltWriter({
       )}
     </>
   );
-  return { action, panel };
+  return { action, panel, drop };
 }

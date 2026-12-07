@@ -2337,7 +2337,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         state={state}
         value={entry.featuredImage}
         describedBy={`${groupId}-featured`}
-        onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))}
+        onChange={(id) => {
+          // A description being written or offered was of the picture this replaces.
+          featuredAi.drop();
+          void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null));
+        }}
       />
       {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
@@ -2359,6 +2363,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             const now = getState().snapshot;
             if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage)
               return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
+            featuredAi.drop();
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"

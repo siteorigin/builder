@@ -54,7 +54,10 @@ import { PagePicker } from './link-editor';
 /** The words a list row shows beside the field `key` (a Gallery photo's caption), for a description of its picture. */
 const rowWords = (it: Record<string, unknown>, key: string) =>
   Object.entries(it)
-    .filter(([k, v]) => k !== 'id' && k !== key && typeof v === 'string' && v.trim() && !/^(https?:|mailto:|tel:|[/#]\S*$)/i.test(v.trim()))
+    .filter(
+      ([k, v]) =>
+        k !== 'id' && k !== key && typeof v === 'string' && v.trim() && !/^(https?:|mailto:|tel:|\/\S*$|#[a-z][\w-]*$)/i.test(v.trim())
+    )
     .map(([, v]) => (v as string).replace(/\s+/g, ' ').trim())
     .join('\n');
 

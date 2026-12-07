@@ -130,13 +130,11 @@ export function ImageEditor({
   // the value shown moves on (the save came back, or something else changed the image), changes build on it.
   const saving = useRef<{ alt: string; from: ImageValue; field?: string } | null>(null);
   if (saving.current && (!sameImage(saving.current.from, v) || saving.current.field !== home?.key)) saving.current = null;
-  // A change of picture sent from here (another chosen, imported or removed, marked decorative or not) and the value
-  // shown then: until the value shown moves on, a description written with AI reads it, so one that comes back while
-  // the change is on its way is never written onto the picture it replaced.
-  const sent = useRef<{ value: ImageValue; from: ImageValue } | null>(null);
-  if (sent.current && !sameImage(sent.current.from, v)) sent.current = null;
+  // A change of picture made from here (another chosen, imported or removed, marked decorative or not) drops a
+  // description being written or offered: it was of the picture as it was, and the change may still be on its way.
+  const dropAi = useRef(() => {});
   const send = (next: ImageValue, edit?: PendingEdit) => {
-    sent.current = { value: next, from: v };
+    dropAi.current();
     onChange(next, edit);
   };
   // The value as it is now, for work that finishes later (an import) and for each change made from here.
@@ -326,7 +324,7 @@ export function ImageEditor({
   const item = useContext(ImagePlaceItem);
   const altAi = useAltWriter({
     now: () => {
-      const cur = sent.current?.value ?? latest.current;
+      const cur = latest.current;
       const assets = useStore.getState().snapshot?.state.assets.assets ?? state.assets.assets;
       const a = cur.assetId && Object.hasOwn(assets, cur.assetId) ? assets[cur.assetId] : undefined;
       return {
@@ -340,14 +338,15 @@ export function ImageEditor({
     },
     write: (alt) => {
       setCarried(false);
-      send({ ...latest.current, alt }, OWN_STEP);
+      onChange({ ...latest.current, alt }, OWN_STEP);
     },
-    decorate: () => send({ ...latest.current, decorative: true }, OWN_STEP),
+    decorate: () => onChange({ ...latest.current, decorative: true }, OWN_STEP),
     request: () => place?.request(item) ?? null,
     field: `${field}\u0000${v.assetId ?? ''}\u0000${asset?.hash ?? ''}`,
     name: title ? `${title} description` : 'Image description',
     hidden: !place || !details || !asset || !!why || !!v.decorative || locked || !!copyOnly
   });
+  dropAi.current = altAi.drop;
   // Remove takes its own button away: focus that was on it goes to the chooser once the image is gone.
   const removedAt = useRef(0);
   useEffect(() => {
