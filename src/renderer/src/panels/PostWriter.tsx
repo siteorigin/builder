@@ -211,6 +211,8 @@ import { Hideable, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
+import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
+import { entryRequest } from '../lib/image-placement';
 import { AddCollection } from './AddCollection';
 import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection } from '@shared/content';
 import { EntryList } from './EntryList';
@@ -2335,7 +2337,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         state={state}
         value={entry.featuredImage}
         describedBy={`${groupId}-featured`}
-        onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))}
+        onChange={(id) => {
+          // A description being written or offered was of the picture this replaces.
+          featuredAi.drop();
+          void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null));
+        }}
       />
       {/* Its description is the picture's own in Assets unless the entry gives its own below: said before it is needed. */}
       <p className="field-hint post-image-hint" id={`${groupId}-featured`}>
@@ -2357,6 +2363,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             const now = getState().snapshot;
             if (!now || now.workspaceKey !== snap.workspaceKey || postAt(now.state, post)?.featuredImage !== entry.featuredImage)
               return void toast('The featured image changed meanwhile. Check it, then try again.', 'error');
+            featuredAi.drop();
             void update({ featuredImageDecorative: on }, on ? 'Mark featured image decorative' : 'Describe featured image');
           }}
           label="Decorative featured image"
@@ -2371,6 +2378,42 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       )}
     </div>
   );
+  // Write with AI on the featured image's alt text (#4268), from the entry's words and in its collection's language. The
+  // library's text the field shows in its place counts as text already there: a description never silently replaces it.
+  const featuredTyping = useRef(false);
+  const featuredNow = () => {
+    const now = getState().snapshot;
+    return now && now.workspaceKey === snap.workspaceKey ? postAt(now.state, post) : undefined;
+  };
+  // The entry's image fields (an image value, a Gallery's rows) describe their pictures for the entry too.
+  // An empty description of theirs publishes the library's suggested alt text (shared/entry-fields.ts).
+  const entryPlace: ImagePlace = {
+    request: (item) => {
+      const e = featuredNow();
+      return e ? entryRequest(post.collectionId, e, item?.text) : null;
+    },
+    inheritsLibraryAlt: true
+  };
+  const featuredAi = useAltWriter({
+    now: () => {
+      const e = featuredNow();
+      const assets = getState().snapshot?.state.assets.assets ?? {};
+      const asset = e?.featuredImage && Object.hasOwn(assets, e.featuredImage) ? assets[e.featuredImage] : undefined;
+      return {
+        assetId: e?.featuredImage ?? null,
+        hash: asset?.hash,
+        alt: (typeof e?.featuredImageAlt === 'string' && e.featuredImageAlt.trim()) || libraryAlt(asset) || '',
+        decorative: e?.featuredImageDecorative === true,
+        typing: featuredTyping.current
+      };
+    },
+    write: (alt) => void update({ featuredImageAlt: alt }, 'Change featured image alt text'),
+    decorate: () => void update({ featuredImageDecorative: true }, 'Mark featured image decorative'),
+    request: () => entryPlace.request(),
+    field: `${post.collectionId}\u0000${post.entryId}\u0000featured\u0000${entry.featuredImage ?? ''}`,
+    name: 'Featured image alt text',
+    hidden: !entry.featuredImage || entry.featuredImageDecorative === true || readOnly || copyOnly || gone
+  });
   // The entry's own words for its featured image, which Replace everywhere and Locate file list for checking against a
   // new picture (#3115). Left empty, the picture's suggested alt text in Assets shows, as the placeholder says. Words
   // are a copy editor's to write, so it sits outside the picture's lock.
@@ -2378,12 +2421,16 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     <div data-entry-field="featuredImageAlt" className="post-field-wide">
       <Field
         label="Featured image alt text"
+        action={featuredAi.action}
         hint="What the picture shows, for people who cannot see it. Leave empty to use its suggested alt text in Assets."
       >
         <DraftInput
           autosave
           wrap
           value={entry.featuredImageAlt ?? ''}
+          onDirty={(dirty) => {
+            featuredTyping.current = dirty;
+          }}
           limit={TEXT_LIMITS.imageAlt}
           placeholder={
             libraryAlt(Object.hasOwn(state.assets.assets, entry.featuredImage) ? state.assets.assets[entry.featuredImage] : undefined) ||
@@ -2392,6 +2439,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onCommit={(v) => update({ featuredImageAlt: v.trim() || null }, 'Change featured image alt text')}
         />
       </Field>
+      {featuredAi.panel}
     </div>
   );
   const details = (
@@ -2699,7 +2747,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       : [])
   ];
   return (
-    <>
+    <ImagePlaceContext.Provider value={entryPlace}>
       <div className="post-bar" role="group" aria-label={`${noun} status and actions`}>
         <ContentCrumbs collection={collection} entryTitle={entry.title} noun={nounLower} />
         {/* Where the post stands against the website visitors get, in the toolbar's marks for the site (#2649): a draft,
@@ -3313,7 +3361,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onRemove={removeLink}
         />
       )}
-    </>
+    </ImagePlaceContext.Provider>
   );
 }
 

@@ -10,7 +10,7 @@
 import type { DescribeImageRequest, DescribeImageResult, ProviderId } from '@shared/api';
 import type { FrontierProvider } from '@shared/ai-routing';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   AI_OFF_MESSAGE,
@@ -80,17 +80,33 @@ export function describeTarget(state: ProjectState, dir: string, raw: unknown): 
   if (asset?.kind !== 'image') return 'That image is no longer in the library.';
   let page: ProjectState['pages'][string] | undefined;
   if (r.pageId !== undefined) {
+    if (r.collectionId !== undefined || r.entryId !== undefined) return 'Name a page or a collection, not both.';
     page = typeof r.pageId === 'string' && Object.hasOwn(state.pages, r.pageId) ? state.pages[r.pageId] : undefined;
     if (!page) return 'That page is no longer in the project.';
   }
+  const collections = state.collections ?? {};
+  let collection: NonNullable<ProjectState['collections']>[string] | undefined;
+  let entry: { title: string } | undefined;
+  if (r.collectionId !== undefined || r.entryId !== undefined) {
+    collection = typeof r.collectionId === 'string' && Object.hasOwn(collections, r.collectionId) ? collections[r.collectionId] : undefined;
+    if (!collection) return 'That collection is no longer in the project.';
+    if (r.entryId !== undefined) {
+      entry = typeof r.entryId === 'string' && Object.hasOwn(collection.entries, r.entryId) ? collection.entries[r.entryId] : undefined;
+      if (!entry) return 'That entry is no longer in the project.';
+    }
+  }
   const context = (r.context && typeof r.context === 'object' ? r.context : {}) as { pageTitle?: unknown; nearbyText?: unknown };
   const text = (v: unknown, limit: number) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, limit).trim() : '');
-  const pageTitle = text(context.pageTitle ?? page?.title, TEXT_LIMITS.pageTitle);
+  const pageTitle = text(context.pageTitle ?? page?.title ?? entry?.title, TEXT_LIMITS.pageTitle);
   const nearbyText = text(context.nearbyText, NEARBY_TEXT_LIMIT);
   return {
     dir,
     asset,
-    language: page ? pageLanguage(state.site, page) : siteLanguage(state.site),
+    language: page
+      ? pageLanguage(state.site, page)
+      : collection
+        ? collectionLanguage(state, collection.settings)
+        : siteLanguage(state.site),
     ...(pageTitle ? { pageTitle } : {}),
     ...(nearbyText ? { nearbyText } : {})
   };

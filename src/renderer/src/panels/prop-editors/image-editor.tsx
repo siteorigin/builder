@@ -1,8 +1,9 @@
-import { type ReactNode, useId, useRef, useState, useEffect } from 'react';
+import { type ReactNode, useContext, useId, useRef, useState, useEffect } from 'react';
 import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
-import { useStore, api } from '../../store';
+import { libraryAlt } from '@shared/asset-alt';
+import { useStore, api, type PendingEdit } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -15,6 +16,7 @@ import { missingKey } from '../ImagesPicker';
 import { chosen, labels } from './asset-labels';
 import { MOVE_PENDING_MS, type FieldAction } from './shared';
 import { ImageBrowser } from './image-browser';
+import { ImagePlaceContext, ImagePlaceItem, useAltWriter } from '../../components/AltWriter';
 
 /**
  * A site-level image that carries no description: the browser tab icon (shown square) or the picture shown when
@@ -50,6 +52,9 @@ export function SiteImageField({
   );
 }
 
+/** A description written with AI is its own undo step, whatever was typed in the field a moment before. */
+const OWN_STEP: PendingEdit = { operations: [], separate: true };
+
 /** Images whose description was kept from the picture they replaced and not yet checked, by field, image and
  *  description: the flag outlives the editor (a list item closed and opened again) until the description is checked or
  *  changed, and belongs to the one field it was raised in. */
@@ -82,7 +87,8 @@ export function ImageEditor({
   undescribed
 }: {
   value: ImageValue;
-  onChange: (v: ImageValue) => void;
+  /** `edit`: a change that is its own undo step (a description written with AI), never joined to the field's last edit. */
+  onChange: (v: ImageValue, edit?: PendingEdit) => void;
   state: ProjectState;
   title?: string;
   plain?: PlainImage;
@@ -124,6 +130,13 @@ export function ImageEditor({
   // the value shown moves on (the save came back, or something else changed the image), changes build on it.
   const saving = useRef<{ alt: string; from: ImageValue; field?: string } | null>(null);
   if (saving.current && (!sameImage(saving.current.from, v) || saving.current.field !== home?.key)) saving.current = null;
+  // A change of picture made from here (another chosen, imported or removed, marked decorative or not) drops a
+  // description being written or offered: it was of the picture as it was, and the change may still be on its way.
+  const dropAi = useRef(() => {});
+  const send = (next: ImageValue, edit?: PendingEdit) => {
+    dropAi.current();
+    onChange(next, edit);
+  };
   // The value as it is now, for work that finishes later (an import) and for each change made from here.
   const latest = useRef(v);
   latest.current = saving.current ? { ...v, alt: saving.current.alt } : v;
@@ -164,7 +177,7 @@ export function ImageEditor({
     if (picture) return onChange({ assetId: id, alt: '' });
     const next = chosen(state, cur, id, suggestion);
     setCarried(next.carried, next.value);
-    onChange(next.value);
+    send(next.value);
   };
   const [browsing, setBrowsing] = useState(false);
   // Locked meanwhile (editing paused): the library closes, and stays closed when editing resumes.
@@ -198,7 +211,7 @@ export function ImageEditor({
     if (importing) return;
     setImporting(true);
     const start = latest.current;
-    const write = onChange;
+    const write = send;
     let carry: { on: boolean; value: ImageValue } | null = null;
     // Where focus may come back to the chooser from: the image browser this closes, the chooser, or nowhere.
     const fromChooser = () => {
@@ -305,6 +318,35 @@ export function ImageEditor({
           ? 'Some of its smaller copies are damaged in the project folder.'
           : 'Some of its smaller copies are not in the project folder.'
       : null;
+  // Write with AI beside the description (#4268), where the field knows its placement: not for a decorative picture,
+  // one whose description says nothing here, or a field that can't be changed (locked, a live session's copy editor).
+  const place = useContext(ImagePlaceContext);
+  const item = useContext(ImagePlaceItem);
+  const altAi = useAltWriter({
+    now: () => {
+      const cur = latest.current;
+      const assets = useStore.getState().snapshot?.state.assets.assets ?? state.assets.assets;
+      const a = cur.assetId && Object.hasOwn(assets, cur.assetId) ? assets[cur.assetId] : undefined;
+      return {
+        assetId: cur.assetId,
+        hash: a?.hash,
+        // Where an empty description publishes the library's, that is the text already there.
+        alt: cur.alt.trim() || (place?.inheritsLibraryAlt ? libraryAlt(a) : ''),
+        decorative: !!cur.decorative,
+        typing: !!typedOn.current
+      };
+    },
+    write: (alt) => {
+      setCarried(false);
+      onChange({ ...latest.current, alt }, OWN_STEP);
+    },
+    decorate: () => onChange({ ...latest.current, decorative: true }, OWN_STEP),
+    request: () => place?.request(item) ?? null,
+    field: `${field}\u0000${v.assetId ?? ''}\u0000${asset?.hash ?? ''}`,
+    name: title ? `${title} alt text` : 'Alt text',
+    hidden: !place || !details || !asset || !!why || !!v.decorative || locked || !!copyOnly
+  });
+  dropAi.current = altAi.drop;
   // Remove takes its own button away: focus that was on it goes to the chooser once the image is gone.
   const removedAt = useRef(0);
   useEffect(() => {
@@ -430,7 +472,7 @@ export function ImageEditor({
                   onClick={() => {
                     if (!picture) setCarried(false);
                     removedAt.current = Date.now();
-                    onChange({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
+                    send({ assetId: null, alt: latest.current.alt, decorative: latest.current.decorative });
                   }}
                 >
                   {picture ? picture.back : 'Remove'}
@@ -472,6 +514,7 @@ export function ImageEditor({
       {details && !why && !v.decorative && (
         <Field
           label="Alt text"
+          action={altAi.action}
           hint={
             carried ? (
               // The problem under the field, and its one repair under that: not a box of its own inside the card.
@@ -513,6 +556,7 @@ export function ImageEditor({
           />
         </Field>
       )}
+      {details && !why && !v.decorative && altAi.panel}
       {details && !why && !v.decorative && carried && (
         <button
           type="button"
@@ -528,7 +572,7 @@ export function ImageEditor({
       {details && !copyOnly && !why && (
         <SwitchRow
           checked={!!v.decorative}
-          onChange={(d) => onChange({ ...latest.current, decorative: d })}
+          onChange={(d) => send({ ...latest.current, decorative: d })}
           label="Decorative image"
           hint={v.decorative ? 'Screen readers skip it, so it needs no alt text.' : undefined}
         />

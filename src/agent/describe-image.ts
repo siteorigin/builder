@@ -100,8 +100,7 @@ export function describerPlan(
   return tries.length ? { tries, otherwise: none } : none;
 }
 
-/** The most characters of the text around a placement the model is given. */
-export const NEARBY_TEXT_LIMIT = 1000;
+export { NEARBY_TEXT_LIMIT } from '@shared/api';
 
 /** The length the model is asked to keep to: well inside the limit the project keeps, which it may still reach. */
 const TARGET_CHARS = 150;
