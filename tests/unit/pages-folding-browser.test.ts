@@ -869,7 +869,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       const options = (await marcus.locator('.page-head > .actions').boundingBox())!;
       expect(narrow.x + narrow.width).toBeLessThanOrEqual(options.x + 0.5);
       // Deeper still there is no room beside the title: the mark goes under it, and neither covers the ….
-      await marcus.evaluate((el) => (el as HTMLElement).style.setProperty('--depth', '3'));
+      await page.evaluate(`document.querySelector('[data-page="${idOf('Marcus')}"]').style.setProperty('--depth', '3')`);
       const deep = {
         title: (await marcus.locator('.page-title').boundingBox())!,
         mark: (await marcus.locator('.page-language').boundingBox())!,
@@ -878,7 +878,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(deep.title.width).toBeGreaterThan(20);
       expect(deep.mark.y).toBeGreaterThanOrEqual(deep.title.y + deep.title.height - 0.5);
       expect(deep.mark.x + deep.mark.width).toBeLessThanOrEqual(deep.options.x + 0.5);
-      await marcus.evaluate((el) => (el as HTMLElement).style.setProperty('--depth', '1'));
+      await page.evaluate(`document.querySelector('[data-page="${idOf('Marcus')}"]').style.setProperty('--depth', '1')`);
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // A folded section's count sits on its title line, and the row stays two lines.
       await row(page, 'About').locator('.page-fold').click();
