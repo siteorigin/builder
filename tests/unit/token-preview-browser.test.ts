@@ -250,6 +250,37 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     expect(await css('b', 'color')).toBe(BLUE);
   });
 
+  it('reads the saved token stylesheet’s rules once while a change waits on it, and again only once they change', async () => {
+    // Count every read of the saved token stylesheet's rules.
+    await inFrame(`const d = Object.getOwnPropertyDescriptor(win.CSSStyleSheet.prototype, 'cssRules');
+      win.soReads = 0;
+      win.soRestore = () => Object.defineProperty(win.CSSStyleSheet.prototype, 'cssRules', d);
+      Object.defineProperty(win.CSSStyleSheet.prototype, 'cssRules', {
+        configurable: true,
+        get() {
+          if (this.ownerNode && this.ownerNode.id === 'tokens') win.soReads++;
+          return d.get.call(this);
+        }
+      });`);
+    const reads = () => inFrame<number>(`return win.soReads;`);
+    try {
+      await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
+      await send('tokenPreview', { id: 'a', seq: 1, handoff: revision + 1 });
+      await send('revision', { revision: revision + 1 });
+      // Checked against the saved stylesheet every frame while its save is on its way: read once.
+      await page.waitForTimeout(300);
+      expect(await shown()).toBe(1);
+      expect(await reads()).toBe(1);
+      // The stylesheet's text changes (a hot update): its new rules are read, and show the save.
+      await saved(SAVED(RED));
+      await settle();
+      expect(await shown()).toBe(0);
+      expect(await reads()).toBe(2);
+    } finally {
+      await inFrame(`win.soRestore();`);
+    }
+  });
+
   it('does not take a transition’s first step for the saved value', async () => {
     await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
     await page.waitForTimeout(2100);

@@ -2471,12 +2471,13 @@ export function Canvas() {
   // in this canvas, never in Preview or Component Studio.
   useEffect(() => {
     setStylePreviewSink({
-      show: (id, seq, ref, decls, media) => {
+      show: (id, seq, pick, media) => {
         const s = getState();
         if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
-        const desc = descFor(ref);
+        const desc = descFor(pick.ref);
         if (!desc) return false;
-        sendStyle({ id, seq, desc, decls, media });
+        const { decls, base, times, important, cls, rule } = pick;
+        sendStyle({ id, seq, desc, decls, base, times, important, cls, rule, media });
         return true;
       },
       handoff: (id, seq, revision) => sendStyle({ id, seq, handoff: revision }),

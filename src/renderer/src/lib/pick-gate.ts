@@ -47,6 +47,9 @@ export function sendHeldPicks(): void {
   sendHeld();
 }
 
+/** Whether held picks are being sent now, ahead of a newer edit (see sendHeldPicks): what that edit shows stays. */
+export const sendingHeldPicks = (): boolean => sending;
+
 export function pickGate(): PickGate {
   /** This gate's picks sent and not answered yet. */
   let running = 0;

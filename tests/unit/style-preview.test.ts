@@ -1,19 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState, StyleScope, StyleValue } from '@shared/types';
+import { describe, expect, it, vi } from 'vitest';
+import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, StyleScope, StyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { generateSiteCss } from '@generator/index';
-import { overrideClass } from '@shared/component-names';
+import { generateProject, generateSiteCss } from '@generator/index';
+import { defFile } from '@shared/component-paths';
+import { CODE_ROOT_CLASS, overrideClass, pageNodeClass } from '@shared/component-names';
+import { repeatedPartList } from '@shared/item-styles';
+import { pickGate, sendHeldPicks } from '../../src/renderer/src/lib/pick-gate';
 import { MEDIA_QUERIES } from '@shared/styles';
 import {
   endPick,
   handOverShown,
   pickRef,
   previewPick,
+  savePick,
   setStylePreviewSink,
+  showPick,
+  stylePreview,
   stylePreviewDecls,
-  type StylePick
+  type StylePick,
+  type StyleShow
 } from '../../src/renderer/src/lib/style-preview';
+import { managedStarter } from './fixtures/agent-designs';
 
 function heroPage() {
   const state = createStarterState('business', 'Preview', false);
@@ -49,41 +57,48 @@ function setStyle(
   return applyOperations(state, [{ type: 'node.setStyle', owner, nodeId, partId, scope, property, value, ...extra }]).state;
 }
 
-/** Every declaration the generated stylesheet gives the part's override class at `media` (null: outside any query). */
-function savedDecls(state: ProjectState, nodeId: string, partId: string, media: string | null): Array<[string, string]> {
+/**
+ * Every declaration the generated stylesheet gives `selector` exactly (its resting rule, no state, no other class) at
+ * `media` (null: outside any query), with whether it is important.
+ */
+function ruleDecls(state: ProjectState, selector: string, media: string | null): Array<[string, string, boolean]> {
   const css = generateSiteCss(state).replace(/\/\*[\s\S]*?\*\//g, '');
-  const cls = overrideClass(nodeId, partId);
-  const out: Array<[string, string]> = [];
+  const out: Array<[string, string, boolean]> = [];
   // Walk the stylesheet's blocks with their @media around them.
   const stack: string[] = [];
   let at = 0;
-  let selector = '';
   for (let i = 0; i < css.length; i++) {
     const c = css[i];
     if (c === '{') {
-      selector = css.slice(at, i).trim();
-      stack.push(selector);
+      stack.push(css.slice(at, i).trim());
       at = i + 1;
     } else if (c === '}') {
       const body = css.slice(at, i);
       const inside = stack.pop() ?? '';
-      const around = stack.find((s) => s.startsWith('@media'));
+      const around = stack.find((x) => x.startsWith('@media'));
       const here = around ? around.replace(/^@media\s*/, '') : null;
-      // The part's resting rule exactly: its class three times, nothing else (no state, no other class).
-      if (inside === `.${cls}.${cls}.${cls}` && here === media && !stack.some((x) => x.startsWith('@container'))) {
+      if (inside === selector && here === media && !stack.some((x) => x.startsWith('@container'))) {
         for (const d of body.split(';')) {
           const k = d.indexOf(':');
           if (k <= 0) continue;
           const value = d.slice(k + 1).trim();
-          // The saved rule is important, as the shown one is.
-          expect(value.endsWith('!important'), d).toBe(true);
-          out.push([d.slice(0, k).trim(), value.replace(/\s*!important$/, '')]);
+          out.push([d.slice(0, k).trim(), value.replace(/\s*!important$/, ''), value.endsWith('!important')]);
         }
       }
       at = i + 1;
     } else if (c === ';' && !stack.length) at = i + 1;
   }
   return out;
+}
+
+/** Every declaration the generated stylesheet gives the part's override class at `media` (null: outside any query). */
+function savedDecls(state: ProjectState, nodeId: string, partId: string, media: string | null): Array<[string, string]> {
+  const cls = overrideClass(nodeId, partId);
+  return ruleDecls(state, `.${cls}.${cls}.${cls}`, media).map(([k, v, important]) => {
+    // The saved rule is important, as the shown one is.
+    expect(important, `${k}: ${v}`).toBe(true);
+    return [k, v] as [string, string];
+  });
 }
 
 describe('style preview: the declarations a pick shows before its save', () => {
@@ -123,14 +138,11 @@ describe('style preview: the declarations a pick shows before its save', () => {
     expect(stylePreviewDecls({ ...base, property: 'fontFamily', value: 'Georgia' })).toBeNull();
     expect(stylePreviewDecls({ ...base, value: { token: 'color.nope' } })).toBeNull();
     expect(stylePreviewDecls({ ...base, property: 'fontSize', value: 'big' })).toBeNull();
-    // The root, a part the component does not declare, a node that is no code placement.
-    expect(stylePreviewDecls({ ...base, partId: 'root' })).toBeNull();
+    // A part the component does not declare, a node that is not there, a placement given no part, a design's own styles.
     expect(stylePreviewDecls({ ...base, partId: 'nope' })).toBeNull();
     expect(stylePreviewDecls({ ...base, nodeId: 'missing' })).toBeNull();
-    const managed = Object.values(state.pages[owner.id].nodes).find(
-      (n) => n.kind === 'instance' && state.components[n.definitionId]?.kind !== 'code'
-    );
-    if (managed) expect(stylePreviewDecls({ ...base, nodeId: managed.id })).toBeNull();
+    expect(stylePreviewDecls({ ...base, partId: undefined })).toBeNull();
+    expect(stylePreviewDecls({ ...base, owner: { kind: 'component', id: hero.definitionId } })).toBeNull();
     // Another size than the one shown, or a container width.
     expect(stylePreviewDecls({ ...base, scope: 'phone' })).toBeNull();
     expect(stylePreviewDecls({ ...base, scope: 'cq-narrow' })).toBeNull();
@@ -204,6 +216,236 @@ describe('style preview: the declarations a pick shows before its save', () => {
   });
 });
 
+/** An element's own style, as the Inspector saves one (no part). */
+function setOwn(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string,
+  property: string,
+  value: StyleValue | null,
+  scope: StyleScope = 'base'
+) {
+  return applyOperations(state, [{ type: 'node.setStyle', owner, nodeId, scope, property, value }]).state;
+}
+
+/** The business starter's home page, with an element of its own (a box) and a picture beside its sections. */
+function withBox() {
+  const { state, owner, hero } = heroPage();
+  const page = state.pages[owner.id];
+  page.nodes.box = { id: 'box', kind: 'element', tag: 'div', children: [] } as unknown as GraphNode;
+  page.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: null, alt: '' } } as unknown as GraphNode;
+  // A picture drawn in a clipping box of its own, which the stylesheet lays out as a frame (kept while a state scales it).
+  page.nodes.zoomed = {
+    id: 'zoomed',
+    kind: 'image',
+    image: { assetId: null, alt: '' },
+    zoomFrame: true,
+    styles: { 'base:hover': { scale: 1.1 } }
+  } as unknown as GraphNode;
+  // A link drawn as a button, which the stylesheet paints through its variables.
+  page.nodes.go = {
+    id: 'go',
+    kind: 'link',
+    link: { type: 'url', target: 'https://example.com/' },
+    label: 'Go',
+    appearance: 'primary'
+  } as unknown as GraphNode;
+  page.rootIds.push('box', 'pic', 'zoomed', 'go');
+  return { state, owner, hero };
+}
+
+/** The starter with the hero a design (managed) in place of its code. */
+function managedHero() {
+  const state = managedStarter();
+  const page = Object.values(state.pages).find((p) =>
+    Object.values(p.nodes).some((n) => n.kind === 'instance' && state.components[n.definitionId]?.kind === 'managed')
+  )!;
+  const hero = Object.values(page.nodes).find(
+    (n) => n.kind === 'instance' && state.components[n.definitionId]?.kind === 'managed'
+  ) as InstanceNode;
+  const def = state.components[hero.definitionId];
+  const part = Object.keys(def.parts).find((p) => p !== 'root' && def.parts[p].nodeId !== def.tree?.rootIds[0])!;
+  return { state, owner: { kind: 'page', id: page.id } as OwnerRef, hero, part };
+}
+
+/** A code placement of the starter's with a part repeated once per item of a list (a card of a grid). */
+function repeatedPart() {
+  const state = createStarterState('business', 'Preview', false);
+  for (const page of Object.values(state.pages))
+    for (const n of Object.values(page.nodes)) {
+      const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
+      if (def?.kind !== 'code') continue;
+      const part = Object.keys(def.parts).find((p) => repeatedPartList(def, p));
+      if (part) return { state, owner: { kind: 'page', id: page.id } as OwnerRef, node: n as InstanceNode, part };
+    }
+  throw new Error('no repeated code part in the starter');
+}
+
+describe('style preview: the box’s layout, spacing, size and resting transforms, on every kind of element', () => {
+  const at = (scope: StyleScope) => (scope === 'base' ? null : MEDIA_QUERIES[scope as 'desktop']);
+
+  it('shows exactly what the saved stylesheet gives the element, as strong as the saved rule', () => {
+    const { state: plain, owner, hero } = withBox();
+    // The hero with a style of its root's already, which the page finds its root by (see the code root's own test).
+    const state = setStyle(plain, owner, hero.id, 'color', '#102030', 'base', 'root');
+    const m = managedHero();
+    const r = repeatedPart();
+    type Case = [string, ProjectState, OwnerRef, string, string | undefined, string, StyleValue, StyleScope];
+    const cases: Case[] = [
+      ['a page element', state, owner, 'box', undefined, 'paddingBlockStart', '2rem', 'base'],
+      ['a page element at the size shown', state, owner, 'box', undefined, 'gap', '1.5rem', 'desktop'],
+      ['a page element', state, owner, 'box', undefined, 'layout', 'row', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'justify', 'center', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'align', 'center', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'width', 'fill', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'maxHeight', '40rem', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'marginInlineStart', '1rem', 'base'],
+      ['a page element', state, owner, 'box', undefined, 'rotate', 5, 'base'],
+      ['a page element', state, owner, 'box', undefined, 'scale', 1.1, 'base'],
+      ['a code placement’s root', state, owner, hero.id, 'root', 'paddingBlock', '4rem', 'base'],
+      ['a code placement’s part', state, owner, hero.id, 'heading', 'maxWidth', '20rem', 'desktop'],
+      ['every copy of a code placement’s repeated part', r.state, r.owner, r.node.id, r.part, 'paddingBlock', '1rem', 'base'],
+      ['a page picture', state, owner, 'pic', undefined, 'width', 'auto', 'base'],
+      ['a page button', state, owner, 'go', undefined, 'color', '#ff0000', 'base'],
+      ['a page picture in a frame of its own', state, owner, 'zoomed', undefined, 'width', 'auto', 'base'],
+      ['a design’s root', m.state, m.owner, m.hero.id, 'root', 'minHeight', '30rem', 'base'],
+      ['a design’s part', m.state, m.owner, m.hero.id, m.part, 'paddingInline', '1rem', 'base']
+    ];
+    for (const [label, st, own, nodeId, partId, property, value, scope] of cases) {
+      const show = stylePreview({ ...pick(st, own, nodeId), partId, property, value, scope });
+      expect(show, `${label}: ${property}`).not.toBeNull();
+      // Where the page finds the saved rule to hand over to: the size's query, or none for All sizes.
+      expect(show!.rule, label).toBe(at(scope));
+      const saved = applyOperations(st, [
+        { type: 'node.setStyle', owner: own, nodeId, ...(partId ? { partId } : {}), scope, property, value }
+      ]).state;
+      // What the save adds to the rule (the element may have other styles there already).
+      const before = ruleDecls(st, `.${show!.cls}`.repeat(show!.times), at(scope));
+      const written = ruleDecls(saved, `.${show!.cls}`.repeat(show!.times), at(scope)).filter(
+        ([k, v]) => !before.some(([l, w]) => l === k && w === v)
+      );
+      expect(written.length, `${label}: the saved stylesheet writes ${property}`).toBeGreaterThan(0);
+      expect(
+        written.map(([k, v]) => [k, v]),
+        `${label}: ${property}`
+      ).toEqual(show!.decls);
+      expect(
+        written.every(([, , important]) => important === show!.important),
+        label
+      ).toBe(true);
+    }
+    // How strong each saved rule is: a page element's one class; a code placement's override, three and important; a
+    // design's, two.
+    const weight = (show: StyleShow | null) => show && [show.cls, show.times, show.important];
+    expect(weight(stylePreview({ ...pick(state, owner, 'box'), partId: undefined, property: 'gap', value: '1rem' }))).toEqual([
+      pageNodeClass('box'),
+      1,
+      false
+    ]);
+    expect(weight(stylePreview({ ...pick(state, owner, hero.id), partId: 'root', property: 'gap', value: '1rem' }))).toEqual([
+      overrideClass(hero.id, 'root'),
+      3,
+      true
+    ]);
+    expect(weight(stylePreview({ ...pick(m.state, m.owner, m.hero.id), partId: m.part, property: 'gap', value: '1rem' }))).toEqual([
+      overrideClass(m.hero.id, m.part),
+      2,
+      false
+    ]);
+  });
+
+  it('lays a framed picture out at its content’s width where it is auto, as the stylesheet does', () => {
+    const { state, owner } = withBox();
+    const auto = (nodeId: string) =>
+      stylePreviewDecls({ ...pick(state, owner, nodeId), partId: undefined, property: 'width', value: 'auto' });
+    expect(auto('pic')).toEqual([['width', 'auto']]);
+    expect(auto('zoomed')).toEqual([['width', 'fit-content']]);
+  });
+
+  it('finds a code placement’s root only once it has a style of its own, and the page marks it then, in the editor alone', () => {
+    const { state, owner, hero } = withBox();
+    const root = (s: ProjectState) => stylePreview({ ...pick(s, owner, hero.id), partId: 'root', property: 'paddingBlock', value: '2rem' });
+    // No root style yet: the code is given no class for its root, on the site or in the editor (inspector-states), so
+    // nothing marks it there.
+    expect(root(state)).toBeNull();
+    const styled = setStyle(state, owner, hero.id, 'color', '#102030', 'base', 'root');
+    expect(root(styled)).not.toBeNull();
+    // Beside the root's own class in the editor's preview; never on the site.
+    const files = (instrument: boolean) => [...generateProject(styled, { instrument }).values()];
+    expect(files(true).some((f) => f.includes(`${overrideClass(hero.id, 'root')} ${CODE_ROOT_CLASS}`))).toBe(true);
+    expect(files(false).some((f) => f.includes(CODE_ROOT_CLASS))).toBe(false);
+  });
+
+  it('marks the root of a code placement inside a design beside the design’s own class, in the editor alone', () => {
+    const { state, hero } = heroPage();
+    // A design with the hero's code placed in it.
+    const made = applyOperations(state, [
+      { type: 'component.upsert', name: 'Wrapper', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ] as never);
+    const wrapper = made.results[0].definitionId as string;
+    const root = made.state.components[wrapper].tree!.rootIds[0];
+    const s = applyOperations(made.state, [
+      { type: 'node.insert', owner: { kind: 'component', id: wrapper }, parentId: root, definitionId: hero.definitionId } as never
+    ]).state;
+    const file = (instrument: boolean) => generateProject(s, { instrument }).get(defFile(s.components[wrapper]))!;
+    expect(file(true)).toContain(JSON.stringify(CODE_ROOT_CLASS));
+    expect(file(false)).toBeDefined();
+    expect(file(false)).not.toContain(CODE_ROOT_CLASS);
+  });
+
+  it('starts a shift’s other axis at zero beneath every rule, and lets the two axes of one size compose', () => {
+    const { state, owner } = withBox();
+    const shift = (st: ProjectState) =>
+      stylePreview({ ...pick(st, owner, 'box'), partId: undefined, property: 'translateX', value: '12px' });
+    const shown = shift(state)!;
+    expect(shown.decls).toEqual([
+      ['--_so-translate-x', '12px'],
+      ['translate', 'var(--_so-translate-x, 0px) var(--_so-translate-y, 0px)']
+    ]);
+    expect(shown.base).toEqual([
+      ['--_so-translate-x', '0px'],
+      ['--_so-translate-y', '0px']
+    ]);
+    // The other axis at the same size writes the same translate: the shown axis composes with it, as the save does.
+    const s = setOwn(state, owner, 'box', 'translateY', '4px');
+    expect(shift(s)?.decls).toEqual(shown.decls);
+    const written = ruleDecls(setOwn(s, owner, 'box', 'translateX', '12px'), `.${pageNodeClass('box')}`, null).map(([k, v]) => [k, v]);
+    expect(written).toEqual(expect.arrayContaining([...shown.decls, ['--_so-translate-y', '4px']]));
+  });
+
+  it('waits for the save where the stylesheet writes more, or another of the same styles could win', () => {
+    const { state, owner } = withBox();
+    const own = (st: ProjectState, property: string, value: StyleValue, nodeId = 'box') =>
+      stylePreview({ ...pick(st, owner, nodeId), partId: undefined, property, value });
+    // A stack's direction would stay under a grid shown over it, where the save drops it; a row writes as much.
+    let s = setOwn(state, owner, 'box', 'layout', 'stack');
+    expect(own(s, 'layout', 'grid')).toBeNull();
+    expect(own(s, 'layout', 'row')).not.toBeNull();
+    // A layout where the element is hidden at some size: the stylesheet writes that display from it.
+    s = setOwn(state, owner, 'box', 'hidden', true, 'phone');
+    expect(own(s, 'layout', 'row')).toBeNull();
+    expect(own(s, 'paddingBlockStart', '1rem')).not.toBeNull();
+    // A gap over the element's own row gap, which the same rule writes after it.
+    s = setOwn(state, owner, 'box', 'rowGap', '1rem');
+    expect(own(s, 'gap', '2rem')).toBeNull();
+    expect(own(s, 'columnGap', '2rem')).not.toBeNull();
+    // Block padding where the size shown has its own start padding.
+    s = setOwn(state, owner, 'box', 'paddingBlockStart', '1rem', 'desktop');
+    expect(own(s, 'paddingBlock', '2rem')).toBeNull();
+    expect(own(s, 'paddingInline', '2rem')).not.toBeNull();
+    // Custom CSS could write anything.
+    s = setOwn(state, owner, 'box', 'customCss', 'outline: 1px solid;');
+    expect(own(s, 'paddingInline', '2rem')).toBeNull();
+    // A list's structure and a slot take no styles of their own; a node that is not there shows nothing.
+    expect(own(state, 'gap', '1rem', 'missing')).toBeNull();
+    // A design's part one card styles on its own: that card's rule outranks the shared one.
+    const m = managedHero();
+    const node = m.state.pages[m.owner.id].nodes[m.hero.id] as InstanceNode;
+    node.itemOverrides = { [m.part]: { items: { a: { base: { color: '#ff0000' } } } } } as unknown as InstanceNode['itemOverrides'];
+    expect(stylePreview({ ...pick(m.state, m.owner, m.hero.id), partId: m.part, property: 'gap', value: '1rem' })).toBeNull();
+  });
+});
+
 describe('style preview: handed to its save', () => {
   function sink() {
     const calls: unknown[][] = [];
@@ -217,15 +459,18 @@ describe('style preview: handed to its save', () => {
   }
   const ref = { owner: { kind: 'page', id: 'p' } as OwnerRef, instancePath: ['h'], nodeId: 'n', partId: 'heading' };
   const decls: Array<[string, string]> = [['color', 'red']];
+  /** A pick as stylePreview gives one, of a part's styles. */
+  const on = (r: typeof ref | null, d: Array<[string, string]> = decls): StyleShow | null =>
+    r && { ref: r, target: `page:p/h/${r.partId}`, decls: d, base: [], times: 3, important: true, cls: `so-o-h-${r.partId}`, rule: null };
 
   it('hands the pick to the revision its save made, and ends it when the save is refused or fails', async () => {
     const { calls } = sink();
     // Four controls, each of a part of its own.
     const of = (p: string) => ({ ...ref, partId: p });
-    previewPick('a', of('a'), decls, '(min-width: 1024px)')!({ ok: true, revision: 7 });
-    previewPick('b', of('b'), decls, '(min-width: 1024px)')!(null);
-    previewPick('c', of('c'), decls, '(min-width: 1024px)')!(Promise.reject(new Error('x')));
-    previewPick('d', of('d'), decls, '(min-width: 1024px)')!({ ok: false, revision: 3 });
+    previewPick('a', on(of('a')), '(min-width: 1024px)')!({ ok: true, revision: 7 });
+    previewPick('b', on(of('b')), '(min-width: 1024px)')!(null);
+    previewPick('c', on(of('c')), '(min-width: 1024px)')!(Promise.reject(new Error('x')));
+    previewPick('d', on(of('d')), '(min-width: 1024px)')!({ ok: false, revision: 3 });
     await new Promise((r) => setTimeout(r));
     const [a, b, c, d] = calls.filter((x) => x[0] === 'show').map((x) => x[2]);
     expect(calls.filter((x) => x[0] !== 'show').sort((x, y) => String(x[1]).localeCompare(String(y[1])))).toEqual([
@@ -239,7 +484,7 @@ describe('style preview: handed to its save', () => {
 
   it('takes a control’s pick off the canvas when its save cannot show early, and only the pick it shows', async () => {
     const { calls } = sink();
-    previewPick('a', ref, decls, '(min-width: 1024px)');
+    previewPick('a', on(ref), '(min-width: 1024px)');
     const [first] = calls.filter((x) => x[0] === 'show').map((x) => x[2]);
     endPick('a');
     expect(calls.at(-1)).toEqual(['clear', 'a', first]);
@@ -249,7 +494,7 @@ describe('style preview: handed to its save', () => {
     endPick('b');
     expect(calls.length).toBe(before);
     // A pick handed to its save is no longer the control's to clear.
-    previewPick('a', ref, decls, '(min-width: 1024px)')!({ ok: true, revision: 3 });
+    previewPick('a', on(ref), '(min-width: 1024px)')!({ ok: true, revision: 3 });
     await new Promise((r) => setTimeout(r));
     const n = calls.length;
     endPick('a');
@@ -260,34 +505,32 @@ describe('style preview: handed to its save', () => {
   it('shows nothing over another control’s pick of the part still on its way that writes the same CSS', async () => {
     const { calls } = sink();
     const media = '(min-width: 1024px)';
-    const transform = previewPick('t', ref, [['text-transform', 'uppercase']], media)!;
+    const transform = previewPick('t', on(ref, [['text-transform', 'uppercase']]), media)!;
     // A text style writes text-transform too: which wins is the stylesheet's order, the generator's to say.
     expect(
       previewPick(
         's',
-        ref,
-        [
+        on(ref, [
           ['font-size', '30px'],
           ['text-transform', 'none']
-        ],
+        ]),
         media
       )
     ).toBeNull();
     // A colour writes nothing the transform does.
-    expect(previewPick('c', ref, [['color', 'red']], media)).not.toBeNull();
+    expect(previewPick('c', on(ref, [['color', 'red']]), media)).not.toBeNull();
     // Another part is another matter.
-    expect(previewPick('s', { ...ref, partId: 'lede' }, [['text-transform', 'none']], media)).not.toBeNull();
+    expect(previewPick('s', on({ ...ref, partId: 'lede' }, [['text-transform', 'none']]), media)).not.toBeNull();
     // Once the transform's save is answered, the project has it and eligibility judges the text style.
     transform({ ok: true, revision: 4 });
     await new Promise((r) => setTimeout(r));
     expect(
       previewPick(
         's',
-        ref,
-        [
+        on(ref, [
           ['font-size', '30px'],
           ['text-transform', 'none']
-        ],
+        ]),
         media
       )
     ).not.toBeNull();
@@ -298,13 +541,13 @@ describe('style preview: handed to its save', () => {
   it('hands a colour step shown as it was picked over to that step’s save, sent ahead of another edit', async () => {
     const { calls } = sink();
     // Shown as picked (the picker's preview), its save held for the one before.
-    previewPick('c', ref, decls, '(min-width: 1024px)');
+    previewPick('c', on(ref), '(min-width: 1024px)');
     const [n] = calls.filter((x) => x[0] === 'show').map((x) => x[2]);
     handOverShown('c', Promise.resolve({ ok: true, revision: 11 }));
     await new Promise((r) => setTimeout(r));
     expect(calls.at(-1)).toEqual(['handoff', 'c', n, 11]);
     // Refused: taken off.
-    previewPick('c', ref, decls, '(min-width: 1024px)');
+    previewPick('c', on(ref), '(min-width: 1024px)');
     const m = calls.at(-1)![2];
     handOverShown('c', Promise.resolve(null));
     await new Promise((r) => setTimeout(r));
@@ -317,13 +560,170 @@ describe('style preview: handed to its save', () => {
     setStylePreviewSink(null);
   });
 
+  it('hands a held colour step’s save only a step dragged, never a colour chosen since, which its own save takes', async () => {
+    const { calls } = sink();
+    const { state, owner, hero } = heroPage();
+    const blue = pick(state, owner, hero.id, { value: '#0000ff' });
+    const red = { ...blue, value: '#ff0000' };
+    // A step of a drag, shown as it was picked, its save held for the one before it.
+    showPick('c', red);
+    // Then a colour chosen from the list: shown for its own save, which first sends the held step (see pick-gate).
+    savePick(
+      'c',
+      () => blue,
+      () => {
+        savePick(
+          'c',
+          () => red,
+          () => Promise.resolve({ ok: true, revision: 1 })
+        );
+        return Promise.resolve({ ok: true, revision: 2 });
+      }
+    );
+    await new Promise((r) => setTimeout(r));
+    const shows = calls.filter((x) => x[0] === 'show').map((x) => x[2]);
+    expect(shows.length).toBe(2);
+    // The colour chosen is handed to its own save's revision, never to the held step's.
+    expect(calls.filter((x) => x[0] !== 'show')).toEqual([['handoff', 'c', shows[1], 2]]);
+    setStylePreviewSink(null);
+  });
+
+  it('keeps a newer pick showing while a held colour step goes ahead of its save, whenever the gate sends that step', async () => {
+    const { calls } = sink();
+    const { state, owner, hero } = heroPage();
+    const colour = (value: string) => () => pick(state, owner, hero.id, { value });
+    let first: (r: unknown) => void = () => {};
+    const gate = pickGate();
+    // A drag's first step saving, its next shown as it was picked and held behind it.
+    gate.pick(() => savePick('c', colour('#0000ff'), () => new Promise((r) => (first = r))));
+    showPick('c', colour('#ff0000')());
+    gate.pick(() => savePick('c', colour('#ff0000'), () => Promise.resolve({ ok: true, revision: 5 })));
+    // A colour typed for the same control, shown for its own save, which goes out once the edits ahead of it have.
+    savePick('c', colour('#00ff00'), () => {
+      return Promise.resolve().then(() => {
+        sendHeldPicks();
+        return { ok: true, revision: 9 };
+      });
+    });
+    await new Promise((r) => setTimeout(r));
+    const shows = calls.filter((x) => x[0] === 'show').map((x) => x[2]);
+    // Blue, the red step, green: the held red step's save shows nothing over green.
+    expect(shows.length).toBe(3);
+    expect(calls.filter((x) => x[0] === 'handoff')).toEqual([['handoff', 'c', shows[2], 9]]);
+    first({ ok: true, revision: 4 });
+    await new Promise((r) => setTimeout(r));
+    setStylePreviewSink(null);
+  });
+
+  it('waits for its save while an earlier save whose rule comes after its own, writing the same CSS, is on its way', async () => {
+    const { calls } = sink();
+    const { state, owner } = withBox();
+    const at = (more: Partial<StylePick>) => () =>
+      ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
+    const shows = () => calls.filter((x) => x[0] === 'show').length;
+    const tick = () => new Promise((r) => setTimeout(r));
+    const later: Array<(r: unknown) => void> = [];
+    const pending = () => new Promise((r) => later.push(r));
+    const answered = () => Promise.resolve({ ok: true, revision: 9 });
+    const answer = async (revision: number) => {
+      for (const r of later.splice(0)) r({ ok: true, revision });
+      await tick();
+    };
+
+    // Desktop's width on its way: an All sizes width, judged without it, waits (Desktop's rule comes after), and leaves
+    // the Desktop pick showing for its own save; other CSS shows, as does the same control at the same size.
+    savePick('d', at({ value: '520px', scope: 'desktop' }), pending);
+    expect(shows()).toBe(1);
+    savePick('d', at({ value: '300px' }), answered);
+    expect(shows()).toBe(1);
+    expect(calls.filter((x) => x[0] === 'clear')).toEqual([]);
+    await tick();
+    savePick('m', at({ property: 'minWidth', value: '200px', scope: 'desktop' }), answered);
+    await tick();
+    savePick('d', at({ value: '540px', scope: 'desktop' }), answered);
+    expect(shows()).toBe(3);
+    await answer(2);
+
+    // All sizes' width on its way: a Desktop width from the same control comes after it, and shows.
+    savePick('a', at({ value: '300px' }), pending);
+    expect(shows()).toBe(4);
+    savePick('a', at({ value: '560px', scope: 'desktop' }), answered);
+    expect(shows()).toBe(5);
+    await answer(3);
+
+    // A Desktop width cleared, on its way, takes away only the width it wrote: padding shows.
+    const sized = setOwn(state, owner, 'box', 'width', '500px', 'desktop');
+    savePick('d', at({ state: sized, value: null, scope: 'desktop' }), pending);
+    const before = shows();
+    savePick('p', at({ state: sized, property: 'paddingBlockStart', value: '1rem' }), answered);
+    expect(shows()).toBe(before + 1);
+    await answer(4);
+
+    // A hover colour on its way, never shown itself: the resting colour waits, since the hover rule comes after it.
+    savePick('c', at({ property: 'color', value: '#ff0000', inState: 'hover' }), pending);
+    savePick('c', at({ property: 'color', value: '#00ff00' }), answered);
+    expect(shows()).toBe(before + 1);
+    await answer(5);
+
+    // A Desktop hover opacity on its way: its rule never applies at a phone-sized canvas, so a resting opacity shows.
+    let now = shows();
+    savePick('o', at({ property: 'opacity', value: 0.5, scope: 'desktop', inState: 'hover' }), pending);
+    savePick('o', at({ property: 'opacity', value: 0.8, size: 'phone' }), answered);
+    expect(shows()).toBe(now + 1);
+    await answer(6);
+
+    // Another style of a picture on its way can change the frame its Auto width is written for: Auto waits, a length
+    // does not.
+    now = shows();
+    savePick('po', at({ nodeId: 'pic', property: 'opacity', value: 0.5 }), pending);
+    savePick('pw', at({ nodeId: 'pic', value: 'auto' }), answered);
+    expect(shows()).toBe(now + 1);
+    savePick('pw', at({ nodeId: 'pic', value: '300px' }), answered);
+    expect(shows()).toBe(now + 2);
+    await answer(7);
+
+    // A save made while the AI works is never shown, and is still waited on.
+    now = shows();
+    savePick('d', at({ value: '580px', scope: 'desktop', quiet: true }), pending);
+    savePick('a', at({ value: '340px' }), answered);
+    expect(shows()).toBe(now);
+    await answer(8);
+    // Every save answered: picks show again, Auto width included.
+    savePick('a', at({ value: '360px' }), answered);
+    savePick('pw', at({ nodeId: 'pic', value: 'auto' }), answered);
+    expect(shows()).toBe(now + 2);
+    await tick();
+    setStylePreviewSink(null);
+  });
+
+  it('lets a pick whose save never answers go when the page does, and stops waiting on that save', () => {
+    vi.useFakeTimers();
+    try {
+      const { calls } = sink();
+      const { state, owner } = withBox();
+      const at = (more: Partial<StylePick>) => () =>
+        ({ ...pick(state, owner, 'box'), partId: undefined, property: 'width', ...more }) as StylePick;
+      const shows = () => calls.filter((x) => x[0] === 'show').length;
+      savePick('d', at({ value: '520px', scope: 'desktop' }), () => new Promise(() => {}));
+      expect(shows()).toBe(1);
+      savePick('a', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 3 }));
+      expect(shows()).toBe(1);
+      vi.advanceTimersByTime(15000);
+      savePick('a', at({ value: '300px' }), () => Promise.resolve({ ok: true, revision: 4 }));
+      expect(shows()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      setStylePreviewSink(null);
+    }
+  });
+
   it('shows nothing without a canvas to show it, or one that cannot now', () => {
     setStylePreviewSink(null);
-    expect(previewPick('a', ref, decls, '(min-width: 1024px)')).toBeNull();
+    expect(previewPick('a', on(ref), '(min-width: 1024px)')).toBeNull();
     const { refuse } = sink();
     refuse();
-    expect(previewPick('a', ref, decls, '(min-width: 1024px)')).toBeNull();
-    expect(previewPick('a', null, decls, '(min-width: 1024px)')).toBeNull();
+    expect(previewPick('a', on(ref), '(min-width: 1024px)')).toBeNull();
+    expect(previewPick('a', on(null), '(min-width: 1024px)')).toBeNull();
     setStylePreviewSink(null);
   });
 });

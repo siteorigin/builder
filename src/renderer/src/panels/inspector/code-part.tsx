@@ -37,7 +37,9 @@ import {
   inGroupAt,
   placementNoun,
   presetsAt,
+  previewStyle,
   resetWords,
+  savedWithPreview,
   styleAt,
   styleKey,
   styleResets,
@@ -437,14 +439,15 @@ export function CodePartInspector({
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}
                 hoverPresets={presetsAt(state, owner, inst, inst.overrides?.[partId], partId, undefined, part.label)}
-                onSet={(property, value, expectedRevision, inState) =>
+                onSet={savedWithPreview({ owner, nodeId: inst.id, partId }, scope, (property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],
                     styleLabel(state, property, here, part.label, value, inState),
                     styleKey(property, `${inst.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
                     expectedRevision
                   )
-                }
+                )}
+                onPreview={previewStyle({ owner, nodeId: inst.id, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId }, sc, states),

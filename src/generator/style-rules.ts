@@ -351,8 +351,28 @@ function addBackgroundImage(
   }
 }
 
+/**
+ * A resting rule's declarations for one style, as the element takes them: in its frame (see framedDecls), and for a
+ * link or button through the variables it paints from (the editor's early preview writes the same, lib/style-preview).
+ */
+export function restingDecls(frame: ParallaxFrame | undefined, link: boolean | undefined, k: string, v: StyleValue): string[] {
+  const out = framedDecls(frame, styleToCss(k, v));
+  // Links and buttons paint from --so-btn-bg / --so-btn-fg, so a styled button keeps its hover state
+  // whatever the specificity of the rule that styles it.
+  // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
+  if (link && k === 'background' && out.length)
+    out.splice(
+      0,
+      out.length,
+      ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
+      `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
+    );
+  if (link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+  return out;
+}
+
 /** A framed node's declarations for one style (see RuleOpts.frame). */
-function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
+export function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
   return frame === 'image' ? decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d)) : decls;
 }
 
@@ -485,20 +505,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
-      // Links and buttons paint from --so-btn-bg / --so-btn-fg, so a styled button keeps its hover state
-      // whatever the specificity of the rule that styles it.
-      // A gradient cannot go through the hover state's color-mix(), so it stays as it is on hover.
-      if (opts.link && k === 'background' && out.length) {
-        const v = props[k];
-        out.splice(
-          0,
-          out.length,
-          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
-          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
-        );
-      }
-      if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+      const out = restingDecls(opts.frame, opts.link, k, props[k]);
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
@@ -574,17 +581,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = framedDecls(opts.frame, styleToCss(k, props[k]));
-      if (opts.link && k === 'background' && out.length) {
-        const v = props[k];
-        out.splice(
-          0,
-          out.length,
-          ...out.map((d) => d.replace(/^background:/, '--so-btn-bg:')),
-          `--so-btn-bg-hover: ${typeof v === 'string' && isValidGradient(v) ? v.trim() : 'initial'}`
-        );
-      }
-      if (opts.link && k === 'color') out.push(...out.map((d) => d.replace(/^color:/, '--so-btn-fg:')));
+      const out = restingDecls(opts.frame, opts.link, k, props[k]);
       const safe = out.filter(safeDecl);
       decls.push(...safe);
       if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k])));
@@ -961,6 +958,22 @@ export function codeParallaxFrame(
   styles: ResponsiveStyles | undefined
 ): ParallaxFrame | undefined {
   return setsParallax(styles) ? codeFrameKind(def, partId) : undefined;
+}
+
+/**
+ * How the site's stylesheet frames the box of a page element (`inst` absent) or of a placement's part (or root), as
+ * its rule's options say (see pageRule's and overrideOpts' `frame`, and a zoomed picture's in addRules).
+ */
+export function ruleFrame(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  node: GraphNode | undefined,
+  inst?: InstanceNode,
+  partId?: string
+) {
+  const frame =
+    parallaxFrame(state, def, node) ?? (def && inst && partId ? codeParallaxFrame(def, partId, inst.overrides?.[partId]) : undefined);
+  return zoomFramed(node) ? (frame ?? 'image') : frame;
 }
 
 /** The background image options for an element that can carry one (see RuleOpts.media). */
@@ -1378,6 +1391,19 @@ function stylesCode(state: ProjectState, placed: ComponentDefinition, partId: st
   return false;
 }
 
+/**
+ * How the site stylesheet writes a page placement's override of one of its parts (the root included): how many times
+ * the selector repeats the part's override class, and whether every declaration is important. A code component's own
+ * styles are scoped (one class plus Svelte's hash class), so its overrides take one more class to win whatever order
+ * the stylesheets load in, and a part that is itself a placed component also carries its definition's three-class
+ * override rule. The editor's early preview of a style (lib/style-preview) is written as strong.
+ */
+export function overrideWeight(state: ProjectState, placed: ComponentDefinition, partId: string): { times: number; important: boolean } {
+  const def = calledFor(placed, designCalled(state, placed), partId);
+  const target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
+  return { times: target?.kind === 'instance' ? 4 : def.kind === 'code' ? 3 : 2, important: stylesCode(state, def, partId) };
+}
+
 function overrideOpts(
   state: ProjectState,
   def: ComponentDefinition,
@@ -1475,13 +1501,8 @@ export function generateSiteCss(state: ProjectState): string {
         for (const partId of Object.keys(n.overrides ?? {}).sort()) {
           if (!placedDef) continue;
           const def = calledFor(placedDef, design, partId);
-          const cls = overrideClass(n.id, partId);
-          // A code component's own styles are scoped (one class plus Svelte's hash class), so its overrides
-          // take one more class to win whatever order the stylesheets load in.
-          // A part that is itself a nested instance also carries its definition's three-class override rule.
-          const target = def.tree?.nodes[def.parts[partId]?.nodeId ?? def.tree.rootIds[0]];
-          const sel =
-            target?.kind === 'instance' ? `.${cls}.${cls}.${cls}.${cls}` : def.kind === 'code' ? `.${cls}.${cls}.${cls}` : `.${cls}.${cls}`;
+          // The class repeated as overrideWeight says (the editor's early preview reads it too).
+          const sel = `.${overrideClass(n.id, partId)}`.repeat(overrideWeight(state, placedDef, partId).times);
           addRules(rules, sel, n.overrides![partId], {
             ...overrideOpts(state, def, n, partId),
             grouped: partInInteractionGroup(def, partId, placed, lookups)

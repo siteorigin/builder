@@ -14,11 +14,16 @@ const FRAME = `<!doctype html><html><head><style>
 :root{--so-color-accent:rgb(0, 0, 255);--so-text-h3-size:30px}
 body{margin:0;font:16px/20px sans-serif;color:rgb(0, 0, 0)}
 .slow{transition:color 2s linear}
+a.so-btn{color:var(--so-btn-fg, rgb(0, 0, 0))}
 .so-part--motion.so-part--motion.so-part--motion{transition-property:color !important;transition-duration:2s !important}
-</style><style id="site"></style></head><body>
+</style><style id="site" data-vite-dev-id="/site/src/lib/siteorigin/styles/site.css"></style><style id="global"></style></head><body>
 <div style="display:contents" data-so-ctx="page:p" data-so-node="hero" data-so-code="true">
-  <section><h1 id="h" class="hero__heading so-part--heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span></section>
+  <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading so-o-hero-heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
 </div>
+<div id="outer" style="--_so-translate-y: 30px"><div id="box" class="so-n-box" data-so-ctx="page:p" data-so-node="box">Box</div></div>
+<a id="go" class="so-btn so-n-go" data-so-ctx="page:p" data-so-node="go">Go</a>
+<div id="wrap" class="so-n-wrap" data-so-ctx="page:p" data-so-node="wrap"><div id="kid" class="so-n-kid" data-so-ctx="page:p" data-so-node="kid">Kid</div></div>
+<div id="item-a" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="a">A</div><div id="item-b" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="b">B</div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -67,15 +72,33 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
   /** The picks on the page: their stylesheets, and the elements they mark. */
   const shown = () =>
     inFrame<number>(`return doc.querySelectorAll('style[data-so-style-preview]').length + doc.querySelectorAll('[data-so-sp]').length;`);
+  /** A code part's pick, as strong as its saved override (three classes, important). */
   const show = (id: string, seq: number, p: string, decls: Array<[string, string]>, media = WIDE) =>
-    send('stylePreview', { id, seq, desc: part(p), decls, media });
+    send('stylePreview', { id, seq, desc: part(p), decls, base: [], times: 3, important: true, cls: `so-o-hero-${p}`, rule: null, media });
+  /** A page element's pick, as strong as its saved rule (its one class). */
+  const showOwn = (id: string, seq: number, node: string, decls: Array<[string, string]>, more: object = {}) =>
+    send('stylePreview', {
+      id,
+      seq,
+      desc: { ctx: 'page:p', node, items: '' },
+      decls,
+      base: [],
+      times: 1,
+      important: false,
+      cls: `so-n-${node}`,
+      rule: null,
+      media: WIDE,
+      ...more
+    });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lastReply = (type: string) => page.evaluate<any>(`window.replies.filter((m) => m.type === ${JSON.stringify(type)}).pop()?.payload`);
   let revision = 0;
 
   beforeEach(async () => {
     await send('mode', { mode: 'edit' });
-    for (const id of ['a', 'b'])
+    for (const id of ['a', 'b', 'k', 'm', 'w'])
       for (let seq = 0; seq < 40; seq++) await page.evaluate(`window.post('stylePreview', { id: '${id}', seq: ${seq}, clear: true })`);
-    await inFrame(`doc.getElementById('site').textContent = '';`);
+    await inFrame(`doc.getElementById('site').textContent = ''; doc.getElementById('global').textContent = '';`);
     await settle();
     revision += 10;
     await send('revision', { revision });
@@ -95,26 +118,201 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await css('h', 'color')).toBe('rgb(0, 0, 255)');
     expect(await shown()).toBe(2);
     await inFrame(
-      `doc.getElementById('site').textContent = '.so-part--heading.so-part--heading.so-part--heading{color:var(--so-color-accent) !important}';`
+      `doc.getElementById('site').textContent = '.so-o-hero-heading.so-o-hero-heading.so-o-hero-heading{color:var(--so-color-accent) !important}';`
     );
     await settle();
     expect(await shown()).toBe(0);
     expect(await css('h', 'color')).toBe('rgb(0, 0, 255)');
   });
 
-  it('wins over the part’s saved value however the stylesheets are ordered, and loses to what beats the saved rule', async () => {
+  it('wins over the part’s saved value, kept after the site’s stylesheet when it moves, and loses to what beats the saved rule', async () => {
     await show('a', 1, 'heading', [['color', 'rgb(255, 0, 0)']]);
-    // The part's old saved colour, its stylesheet put in after the pick's (a page's stylesheet replaced meanwhile).
+    // The site's stylesheet replaced meanwhile by a new one after the pick's, with the part's old saved colour.
     await inFrame(
-      `const s = doc.createElement('style'); s.id = 'late'; s.textContent = '.so-part--heading.so-part--heading.so-part--heading{color:rgb(0, 128, 0) !important}'; doc.head.appendChild(s);`
+      `const s = doc.createElement('style'); s.id = 'late'; s.setAttribute('data-vite-dev-id', '/site/src/lib/siteorigin/styles/site.css'); s.textContent = '.so-part--heading.so-part--heading.so-part--heading{color:rgb(0, 128, 0) !important}'; doc.head.appendChild(s);`
     );
     await settle();
     expect(await css('h', 'color')).toBe('rgb(255, 0, 0)');
+    expect(
+      await inFrame<boolean>(`return doc.getElementById('late').nextElementSibling?.hasAttribute('data-so-style-preview') ?? false;`)
+    ).toBe(true);
     // A rule stronger than the saved one wins over both, as it will over the save.
     await inFrame(`doc.getElementById('late').textContent = '#h{color:rgb(1, 2, 3) !important}';`);
     await settle();
     expect(await css('h', 'color')).toBe('rgb(1, 2, 3)');
     await inFrame(`doc.getElementById('late').remove();`);
+  });
+
+  it('shows a page element’s spacing at once, as strong as its saved rule, and the selection’s report follows it', async () => {
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{padding-block-start:5px}';`);
+    await send('track', { selected: { ctx: 'page:p', node: 'box', items: '' }, hovered: null });
+    expect((await lastReply('rects')).spacing.padding.top).toBe(5);
+    await showOwn('a', 1, 'box', [['padding-block-start', '20px']]);
+    // Over the value the site's stylesheet gave it, and in the next report of the selection's spacing.
+    expect(await css('box', 'padding-top')).toBe('20px');
+    expect((await lastReply('rects')).spacing.padding.top).toBe(20);
+    // A stylesheet after the site's, as strong as the saved rule, wins over it as it will over the save.
+    await inFrame(`doc.getElementById('global').textContent = '.so-n-box{padding-block-start:7px}';`);
+    await settle();
+    expect(await css('box', 'padding-top')).toBe('7px');
+    await inFrame(`doc.getElementById('global').textContent = '';`);
+    await send('stylePreview', { id: 'a', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    expect(await shown()).toBe(2);
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{padding-block-start:20px}';`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'padding-top')).toBe('20px');
+    await send('track', { selected: null, hovered: null });
+  });
+
+  it('shows on every copy of an element, as its saved rule does, whichever copy was picked', async () => {
+    await send('stylePreview', {
+      id: 'a',
+      seq: 1,
+      desc: { ctx: 'page:p', node: 'item', items: 'a' },
+      decls: [['padding-inline-start', '9px']],
+      base: [],
+      times: 1,
+      important: false,
+      cls: 'so-n-item',
+      media: WIDE
+    });
+    expect(await css('item-a', 'padding-left')).toBe('9px');
+    expect(await css('item-b', 'padding-left')).toBe('9px');
+  });
+
+  it('shows a repeated part on every copy, each told apart by a class of its own', async () => {
+    await show('a', 1, 'card', [['padding-inline-start', '9px']]);
+    expect(await css('card-a', 'padding-left')).toBe('9px');
+    expect(await css('card-b', 'padding-left')).toBe('9px');
+  });
+
+  it('shows a pick in the frame it is picked in, never eased there by the element’s own transition', async () => {
+    await inFrame(`doc.getElementById('global').textContent = '#box{transition:padding-top 2s linear}';`);
+    await settle();
+    await showOwn('a', 1, 'box', [['padding-block-start', '40px']]);
+    expect(await css('box', 'padding-top')).toBe('40px');
+  });
+
+  it('hands a pick over only once its own save shows, whatever another pick on the element shows meanwhile', async () => {
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{width:250px}';`);
+    await showOwn('w', 1, 'box', [['width', '300px']]);
+    // A narrower maximum shown on the same box: the box is 200px wide with or without the width shown.
+    await showOwn('m', 1, 'box', [['max-width', '200px']]);
+    expect(await css('box', 'width')).toBe('200px');
+    await send('stylePreview', { id: 'w', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    await settle();
+    // The width's save is not on the page yet: kept (both stylesheets, the box marked), so taking the maximum off
+    // shows the width picked.
+    expect(await shown()).toBe(3);
+    await send('stylePreview', { id: 'm', seq: 1, clear: true });
+    expect(await css('box', 'width')).toBe('300px');
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{width:300px}';`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'width')).toBe('300px');
+  });
+
+  it('hands a pick over only once its save shows with the other picks shown too, not just without them', async () => {
+    // Read from the site's stylesheet, and (for a pick that does not say where its rule is) from the page itself.
+    for (const [n, rule] of [
+      [1, null],
+      [2, undefined]
+    ] as const) {
+      await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px}';`);
+      // A child picked as wide as its parent is, then the parent picked wider: the child, filling it, would follow.
+      await showOwn('k', n, 'kid', [['width', '300px']], { rule });
+      await showOwn('w', n, 'wrap', [['width', '400px']], { rule });
+      await send('stylePreview', { id: 'k', seq: n, handoff: revision + n });
+      await send('revision', { revision: revision + n });
+      await settle();
+      // The child's save is not on the page yet: it keeps its width rather than grow with the parent's pick.
+      expect(await css('kid', 'width'), String(rule)).toBe('300px');
+      expect(await shown(), String(rule)).toBe(4);
+      await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px} .so-n-kid{width:300px}';`);
+      await settle();
+      expect(await shown(), String(rule)).toBe(2);
+      expect(await css('kid', 'width'), String(rule)).toBe('300px');
+      await send('stylePreview', { id: 'w', seq: n, clear: true });
+      expect(await shown(), String(rule)).toBe(0);
+    }
+  });
+
+  it('hands a pick over once the site’s stylesheet has its rule where its size keeps it, on an element that takes it', async () => {
+    // A rule for the desktop width alone, which the site's stylesheet keeps inside that width's query.
+    await showOwn('a', 1, 'box', [['padding-block-start', '20px']], { rule: WIDE });
+    await send('stylePreview', { id: 'a', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    // The same declaration for All sizes is not the save's rule.
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{padding-block-start:20px}';`);
+    await settle();
+    expect(await shown()).toBe(2);
+    await inFrame(`doc.getElementById('site').textContent = '@media ${WIDE} { .so-n-box{padding-block-start:20px} }';`);
+    await settle();
+    expect(await shown()).toBe(0);
+    // A part's first style: the site's stylesheet has the rule before the page gives the part its class. Kept until it does.
+    await show('b', 1, 'lede', [['color', 'rgb(255, 0, 0)']]);
+    await send('stylePreview', { id: 'b', seq: 1, handoff: revision + 2 });
+    await send('revision', { revision: revision + 2 });
+    await inFrame(
+      `doc.getElementById('site').textContent = '.so-o-hero-lede.so-o-hero-lede.so-o-hero-lede{color:rgb(255, 0, 0) !important}';`
+    );
+    await settle();
+    expect(await shown()).toBe(2);
+    expect(await css('p', 'color')).toBe('rgb(255, 0, 0)');
+    await inFrame(`doc.getElementById('p').classList.add('so-o-hero-lede');`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('p', 'color')).toBe('rgb(255, 0, 0)');
+    await inFrame(`doc.getElementById('p').classList.remove('so-o-hero-lede');`);
+  });
+
+  it('shows a button’s colour through the variable it paints from, as its saved rule does', async () => {
+    await showOwn('a', 1, 'go', [
+      ['color', 'rgb(255, 0, 0)'],
+      ['--so-btn-fg', 'rgb(255, 0, 0)']
+    ]);
+    expect(await css('go', 'color')).toBe('rgb(255, 0, 0)');
+  });
+
+  it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {
+    const shift: Array<[string, string]> = [
+      ['--_so-translate-x', '12px'],
+      ['translate', 'var(--_so-translate-x, 0px) var(--_so-translate-y, 0px)']
+    ];
+    await showOwn('a', 1, 'box', shift, {
+      base: [
+        ['--_so-translate-x', '0px'],
+        ['--_so-translate-y', '0px']
+      ]
+    });
+    // The box's container sets the other axis, which the box would otherwise take from it.
+    expect(await css('box', 'translate')).toBe('12px');
+    // A rule naming the box sets its own other axis, over the starting value.
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{--_so-translate-y:4px}';`);
+    await settle();
+    expect(await css('box', 'translate')).toBe('12px 4px');
+  });
+
+  it('shows a code placement’s root style on the element its root’s class reaches, never on one that takes another of its styles', async () => {
+    await send('stylePreview', {
+      id: 'a',
+      seq: 1,
+      desc: { ctx: 'page:p', node: 'hero', items: '' },
+      decls: [['padding-block', '12px']],
+      base: [],
+      times: 3,
+      important: true,
+      cls: 'so-o-hero-root',
+      media: WIDE
+    });
+    expect(await css('root', 'padding-top')).toBe('12px');
+    expect(await css('root', 'padding-bottom')).toBe('12px');
+    // An element that is a part and also takes the root's styles: whichever of the two rules comes last wins there.
+    await show('b', 1, 'both', [['color', 'rgb(255, 0, 0)']]);
+    expect(await css('both', 'color')).toBe('rgb(0, 0, 0)');
   });
 
   it('leaves the part’s own inline style alone, and shows every output of a text style', async () => {
@@ -222,6 +420,10 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       seq: 1,
       desc: part('heading'),
       decls: [['color', 'rgb(255, 0, 0)']],
+      base: [],
+      times: 3,
+      important: true,
+      cls: 'so-o-hero-heading',
       media: WIDE,
       navigationId: 'gone.1'
     });
@@ -238,12 +440,12 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     })()`);
     await settle();
     await page.evaluate(
-      `window.port1.postMessage({ id: 'a', seq: 1, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`
+      `window.port1.postMessage({ id: 'a', seq: 1, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], base: [], times: 3, important: true, cls: 'so-o-hero-heading', media: '${WIDE}' })`
     );
     await settle();
     expect(await shown()).toBe(0);
     await page.evaluate(
-      `window.port2.postMessage({ id: 'a', seq: 2, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], media: '${WIDE}' })`
+      `window.port2.postMessage({ id: 'a', seq: 2, desc: ${JSON.stringify(part('heading'))}, decls: [['color', 'rgb(255, 0, 0)']], base: [], times: 3, important: true, cls: 'so-o-hero-heading', media: '${WIDE}' })`
     );
     await settle();
     expect(await css('h', 'color')).toBe('rgb(255, 0, 0)');
@@ -252,13 +454,23 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
   });
 
-  it('shows nothing it cannot be sure of: another width, a property or value outside colour and type, no part', async () => {
+  it('shows nothing it cannot be sure of: another width, a property or value it does not show, a rule it cannot weigh', async () => {
+    const strong = { base: [], times: 3, important: true, cls: 'so-o-hero-heading' };
     const rejected: Array<[number, unknown]> = [
-      [1, { desc: part('heading'), decls: [['color', 'rgb(255, 0, 0)']], media: '(max-width: 767.98px)' }],
-      [2, { desc: part('heading'), decls: [['background-color', 'rgb(255, 0, 0)']], media: WIDE }],
-      [3, { desc: part('heading'), decls: [['color', 'url(x)']], media: WIDE }],
-      [4, { desc: part('heading'), decls: [['color', 'red; background: red']], media: WIDE }],
-      [5, { desc: { ctx: 'page:p', node: 'hero', items: '' }, decls: [['color', 'red']], media: WIDE }]
+      [1, { ...strong, desc: part('heading'), decls: [['color', 'rgb(255, 0, 0)']], media: '(max-width: 767.98px)' }],
+      [2, { ...strong, desc: part('heading'), decls: [['background-color', 'rgb(255, 0, 0)']], media: WIDE }],
+      [3, { ...strong, desc: part('heading'), decls: [['color', 'url(x)']], media: WIDE }],
+      [4, { ...strong, desc: part('heading'), decls: [['color', 'red; background: red']], media: WIDE }],
+      [5, { desc: { ctx: 'page:p', node: 'hero', items: '' }, decls: [['color', 'red']], media: WIDE }],
+      [6, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, times: 0 }],
+      [7, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, times: 6 }],
+      [8, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, cls: 'x y' }],
+      [9, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, base: [['--_so-translate-y', '5px']] }],
+      [10, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, base: [['color', '0px']] }],
+      [11, { ...strong, desc: part('heading'), decls: [['padding', '5px']], media: WIDE }],
+      [12, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, important: 'yes' }],
+      [13, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px /*']], media: WIDE }],
+      [14, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px */']], media: WIDE }]
     ];
     for (const [seq, p] of rejected) {
       await send('stylePreview', { id: `x${seq}`, seq, ...(p as object) });

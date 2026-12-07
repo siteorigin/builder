@@ -35,7 +35,20 @@ import { unlinkedAt } from '../../lib/unlinked';
 import { EntryFieldsSection, EntryBoundNote } from '../EntryFields';
 import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
-import { changes, focusImage, inGroupAt, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
+import {
+  changes,
+  focusImage,
+  inGroupAt,
+  presetsAt,
+  previewStyle,
+  resetWords,
+  savedWithPreview,
+  shownImage,
+  styleAt,
+  styleKey,
+  styleResets,
+  useDevUrl
+} from './styling';
 import { revealContentField, useFieldReveal } from './reveal';
 import { clipboardActions, groupedItems, lockMenu, SelectionActions, useVisibilityMenu, wrapMenu } from './selection-actions';
 import { GroupScope, OwnerScope } from './scopes';
@@ -337,14 +350,15 @@ export function PrimitiveInspector({
                 : undefined
             }
             hoverPresets={presetsAt(state, owner, node, node.styles)}
-            onSet={(property, value, expectedRevision, inState) =>
+            onSet={savedWithPreview({ owner, nodeId: node.id }, scope, (property, value, expectedRevision, inState) =>
               commitOps(
                 [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }],
                 styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
                 styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`),
                 expectedRevision
               )
-            }
+            )}
+            onPreview={previewStyle({ owner, nodeId: node.id }, scope)}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id }, sc, states),

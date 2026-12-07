@@ -130,7 +130,7 @@ import {
   nestedOverrideClass,
   nestedStateMarker
 } from './style-rules';
-import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass } from '@shared/component-names';
+import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
 
 /**
@@ -2571,7 +2571,10 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   // Class: definitions pass their node class; pages pass nothing (overrides use so_o). A code placement inside a
   // definition shows its root again through the same markers a page's code placement takes (see shownClasses).
   const rootShown = shownClasses(def, node.overrides?.root).trim();
-  if (ctx.def) attrs.push(`class=${classExpr(ctx, node, rootShown ? [js(rootShown)] : [])}`);
+  // In the editor's preview its root is also marked (`so-code-root`) for the canvas to find, a class beside the
+  // design's own node class, so the class the code is given is never empty either way (see the page's, below).
+  const rootFound = ctx.instrument && code ? [js(CODE_ROOT_CLASS)] : [];
+  if (ctx.def) attrs.push(`class=${classExpr(ctx, node, [...(rootShown ? [js(rootShown)] : []), ...rootFound])}`);
   // A page placement kept from a detached design still hands its root the inert classes it had there, for the theme
   // (with a code component's root override class, below). A code component with a property of that name takes none.
   const pageClasses = ctx.def || (code && Object.hasOwn(def.properties, 'class')) ? [] : detachedClasses(node);
@@ -2754,6 +2757,11 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     for (const partId of Object.keys(node.overrides ?? {}).sort())
       map[partId] = overrideClass(node.id, partId) + shownClasses(def, node.overrides![partId]);
     for (const pid of partMarks) map[pid] = Object.hasOwn(map, pid) ? `${map[pid]} so-part--${pid}` : `so-part--${pid}`;
+    // Its root too (`so-code-root`), by the hook its root styles take, so a style chosen for the whole placement shows on
+    // the element its saved style reaches before that style is saved (the editor's early preview, lib/style-preview).
+    // Only beside the root's own class: a placement with no root style is given none, as on the site, so code that
+    // falls back to a class of its own when given none draws the same in the editor.
+    if (ctx.instrument && code && Object.hasOwn(map, 'root')) map.root = `${map.root} ${CODE_ROOT_CLASS}`;
     attrs.push(
       `so_o={${js(
         Object.fromEntries(

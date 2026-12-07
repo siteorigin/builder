@@ -145,24 +145,47 @@ const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not
 
 const squash = (v) => v.replace(/\s+/g, ' ').trim();
 /**
- * The rules of the saved token stylesheet, nested rules within their @media, in order: every stylesheet but the
- * changes shown on a page where it cannot be told apart.
+ * What a stylesheet declares, read once: each site style it sets, by media, selector and name (`all|:root|--so-…`), the
+ * last rule's value kept. A hot update changes a <style>'s text, which gives the element a new stylesheet (the old one
+ * goes with its rules), so a sheet read once never declares anything else, and a change waiting on its save reads the
+ * page's rules again only when they change. Kept only for the saved token stylesheet, whose rules nothing on the page
+ * edits in place.
  */
-function* savedRules() {
-  const own = new Set([...document.querySelectorAll(SAVED_SHEET)].map((n) => n.sheet).filter(Boolean));
-  for (const sheet of own.size ? own : document.styleSheets) {
-    if (sheet.ownerNode && sheet.ownerNode.hasAttribute && sheet.ownerNode.hasAttribute('data-so-token-preview')) continue;
-    let rules;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue;
-    }
-    for (const r of rules) {
-      if (r instanceof CSSStyleRule) yield ['all', r];
-      else if (r instanceof CSSMediaRule) for (const n of r.cssRules) if (n instanceof CSSStyleRule) yield [r.conditionText, n];
-    }
+const sheetIndexes = new WeakMap();
+function sheetIndex(sheet, keep) {
+  const kept = sheetIndexes.get(sheet);
+  if (kept) return kept;
+  const index = new Map();
+  let rules;
+  try {
+    rules = sheet.cssRules;
+  } catch {
+    return index;
   }
+  const add = (media, r) => {
+    for (const name of r.style) {
+      if (!name.startsWith('--')) continue;
+      const v = r.style.getPropertyValue(name);
+      if (v) index.set(`${media}|${r.selectorText}|${name}`, squash(v));
+    }
+  };
+  for (const r of rules) {
+    if (r instanceof CSSStyleRule) add('all', r);
+    else if (r instanceof CSSMediaRule) for (const n of r.cssRules) if (n instanceof CSSStyleRule) add(r.conditionText, n);
+  }
+  if (keep) sheetIndexes.set(sheet, index);
+  return index;
+}
+/**
+ * What the saved token stylesheet declares, a sheet at a time in the page's order: every stylesheet but the changes
+ * shown on a page where it cannot be told apart, read each time (any of those may be edited in place).
+ */
+function savedIndexes() {
+  const own = [...document.querySelectorAll(SAVED_SHEET)].map((n) => n.sheet).filter(Boolean);
+  if (own.length) return own.map((sheet) => sheetIndex(sheet, true));
+  return [...document.styleSheets]
+    .filter((sheet) => !(sheet.ownerNode && sheet.ownerNode.hasAttribute && sheet.ownerNode.hasAttribute('data-so-token-preview')))
+    .map((sheet) => sheetIndex(sheet, false));
 }
 /**
  * Whether the page's own stylesheets now declare what the change shows, rule by rule, active on the page or not (a dark
@@ -170,16 +193,15 @@ function* savedRules() {
  * declares each property declares the same value; a dark rule's property no saved dark rule declares is the light one.
  */
 function savedMatches(p) {
-  const found = new Map();
-  for (const [media, rule] of savedRules()) {
-    for (const name of p.names) {
-      const v = rule.style.getPropertyValue(name);
-      if (v) found.set(`${media}|${rule.selectorText}|${name}`, squash(v));
-    }
-  }
+  const indexes = savedIndexes();
+  const last = (key) => {
+    let v;
+    for (const index of indexes) if (index.has(key)) v = index.get(key);
+    return v;
+  };
   return p.rules.every(({ media, selector, decls }) =>
     decls.every(([name, value]) => {
-      const saved = found.get(`${media}|${selector}|${name}`) ?? (media === 'all' ? undefined : found.get(`all|:root|${name}`));
+      const saved = last(`${media}|${selector}|${name}`) ?? (media === 'all' ? undefined : last(`all|:root|${name}`));
       return saved === squash(value);
     })
   );

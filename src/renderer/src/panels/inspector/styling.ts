@@ -2,6 +2,7 @@ import { designLayers } from '@shared/variants';
 import type {
   StyleScope,
   StyleState,
+  StyleValue,
   ComponentDefinition,
   ResponsiveStyles,
   ProjectState,
@@ -20,7 +21,9 @@ import { enclosingRepeatProp, getTree } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
-import { useStore } from '../../store';
+import { getState, useStore } from '../../store';
+import { savePick, showPick, type StylePick } from '../../lib/style-preview';
+import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
 import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
 import { enclosingGroup, withoutGroupStates } from '@shared/interaction-groups';
@@ -33,6 +36,52 @@ export const styleKey = (property: string, key: string) => (property === 'object
 
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
 export const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
+
+/** A style control's save, as StyleControls calls it. */
+export type StyleSave = (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) => unknown;
+/** The styles a control sets: an element's own (no part), or a placement's part ('root' for the placement itself). */
+export interface StyleTarget {
+  owner: OwnerRef;
+  nodeId: string;
+  partId?: string;
+}
+/** One control of one set of styles: a later pick there takes the place of the one it shows. */
+const pickId = (t: StyleTarget, property: string) => JSON.stringify([t.owner.kind, t.owner.id, t.nodeId, t.partId ?? '', property]);
+/** A pick as lib/style-preview judges it, against the project now and the size the canvas shows; null without a project. */
+function pickAt(t: StyleTarget, scope: StyleScope, property: string, value: StyleValue | null, inState?: StyleState): StylePick | null {
+  const s = getState();
+  const state = s.snapshot?.state;
+  if (!state) return null;
+  // Never shown while the AI is changing the project, nor over a state the canvas is made to show: only saved.
+  const quiet = !!(s.snapshot?.aiBusy || s.styleState);
+  return {
+    state,
+    owner: t.owner,
+    nodeId: t.nodeId,
+    partId: t.partId,
+    scope,
+    inState,
+    property,
+    value,
+    size: scopeForWidth(s.viewport),
+    quiet
+  };
+}
+/**
+ * A style control's save that shows the style on the canvas the moment it is chosen, when it can be, before the save
+ * has been generated and published (lib/style-preview).
+ */
+export const savedWithPreview =
+  (t: StyleTarget, scope: StyleScope, save: StyleSave): StyleSave =>
+  (property, value, expectedRevision, inState) =>
+    savePick(
+      pickId(t, property),
+      () => pickAt(t, scope, property, value, inState),
+      () => save(property, value, expectedRevision, inState)
+    );
+/** A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save. */
+export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue) =>
+  void showPick(pickId(t, property), pickAt(t, scope, property, value));
 
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
