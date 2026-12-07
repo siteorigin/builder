@@ -46,8 +46,8 @@ const ENTRY = [
   `import { CodeWorkspace } from ${renderer('panels/CodeWorkspace')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   `import { useStore } from ${renderer('store')};`,
-  // The Properties tab reads the theme's tokens.
-  "registerPacks([{ id: 'test', tokens: [] }]);",
+  // The Properties tab reads the theme's tokens, and the Reference tab lists them with its stylesheet's variables.
+  "registerPacks([{ id: 'test', tokens: [{ id: 'text.h2', label: 'H2', group: 'text', value: {} }, { id: 'space.section', label: 'Section', group: 'space', value: '4rem' }], baseCss: ':root { --so-test-rule: 1px; }' }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: window.__ai ? { provider: 'openai' } : {}, externalEditor: { kind: 'system' } }, providers: window.__ai ? [{ id: 'openai', configured: true }] : [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
@@ -1062,6 +1062,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       expect(await ref.getByRole('heading', { name }).count()).toBe(1);
     expect(await ref.getByRole('list', { name: 'Text styles' }).getByText('--so-text-h2-family', { exact: true }).count()).toBe(1);
     expect(await ref.getByRole('list', { name: 'Spacing' }).getByText('--so-space-section', { exact: true }).count()).toBe(1);
+    expect(await ref.getByRole('list', { name: 'Theme stylesheet' }).getByText('--so-test-rule', { exact: true }).count()).toBe(1);
     // Back to the code, still open where it was.
     await page.getByRole('tab', { name: 'Svelte source' }).click();
     await page.locator('.cm-content').waitFor();
