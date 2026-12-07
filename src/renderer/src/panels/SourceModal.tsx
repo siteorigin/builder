@@ -427,7 +427,9 @@ export function ComponentSourceEditor({
   // Closing the editor cancels a fix the AI is still working on, and a save in progress.
   const alive = useAlive();
   useFocusKeeper(body, alive, problemsList, () =>
-    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById(`source-tab-${tabNow.current}`)?.focus()
+    tabNow.current === 'source' && editor.current
+      ? editor.current.focus()
+      : document.getElementById(`source-tab-${tabNow.current}`)?.focus()
   );
   const [rows, setRows] = useState<SchemaRow[]>(() => rowsFromProperties(def?.properties ?? {}));
   // The stored properties the rows were made from: what their edits are measured, and saved, against.
@@ -1280,7 +1282,9 @@ export function NewCodeComponentModal() {
   const tabNow = useRef(shownTab);
   tabNow.current = shownTab;
   useFocusKeeper(body, alive, problemsList, () =>
-    tabNow.current === 'source' ? editor.current?.focus() : document.getElementById(`new-code-tab-${tabNow.current}`)?.focus()
+    tabNow.current === 'source' && editor.current
+      ? editor.current.focus()
+      : document.getElementById(`new-code-tab-${tabNow.current}`)?.focus()
   );
   const sourceChanged = source !== CODE_STARTER;
   // The code being written kept for a crash (#3838), and taken back as this form opens again after one; never created.

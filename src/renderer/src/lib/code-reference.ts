@@ -24,6 +24,8 @@ const GROUPS: ReadonlyArray<[TokenGroup, string]> = [
 export interface TokenVarGroup {
   label: string;
   vars: string[];
+  /** Set by the theme's stylesheet, which may set a variable only inside its own elements rather than on the page. */
+  scoped?: boolean;
 }
 
 /** The site's variables by group, each group in its tokens' order; groups with none are left out. */
@@ -38,6 +40,6 @@ export function codeTokenGroups(state: ProjectState): TokenVarGroup[] {
   }
   const theme = getTheme(state.site.themeId);
   const rest = [...themeTokenVars(tokens, theme.baseCss)].filter((v) => !listed.has(v));
-  if (rest.length) out.push({ label: 'Theme stylesheet', vars: rest });
+  if (rest.length) out.push({ label: 'Theme stylesheet', vars: rest, scoped: true });
   return out;
 }

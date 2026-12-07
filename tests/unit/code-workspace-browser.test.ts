@@ -1051,6 +1051,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.getByRole('tab', { name: 'Reference' }).count()).toBe(0);
   });
 
+  it('has no Reference tab for a component that is not code', async () => {
+    const project = structuredClone(state);
+    project.components[def.id] = { ...project.components[def.id], kind: 'managed' };
+    await open({ project, start: { kind: 'component', definitionId: def.id } });
+    await page.getByRole('tab', { name: /^Svelte source/ }).waitFor();
+    expect(await page.getByRole('tab', { name: 'Reference' }).count()).toBe(0);
+  });
+
   it('explains a code component’s conventions and lists the site’s variables in its Reference tab', async () => {
     await open();
     await page.locator('.cw-file', { hasText: 'Greeting' }).click();
@@ -1064,7 +1072,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await ref.getByRole('list', { name: 'Spacing' }).getByText('--so-space-section', { exact: true }).count()).toBe(1);
     expect(await ref.getByRole('list', { name: 'Theme stylesheet' }).getByText('--so-test-rule', { exact: true }).count()).toBe(1);
     // Back to the code, still open where it was.
-    await page.getByRole('tab', { name: 'Svelte source' }).click();
+    await page.getByRole('tab', { name: /^Svelte source/ }).click();
     await page.locator('.cm-content').waitFor();
   });
 

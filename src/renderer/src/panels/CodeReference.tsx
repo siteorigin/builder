@@ -29,8 +29,9 @@ const ENTRIES: ReadonlyArray<{ id: string; title: string; body: ReactNode; examp
     body: (
       <>
         A property named <code>slot_</code> followed by a name, rendered with <code>{'{@render …?.()}'}</code>, is a slot: elements can be
-        dropped into it on the canvas and in the Inspector. Svelte’s own <code>children</code> and other snippet properties are not slots.
-        Slots need no row on the Properties tab.
+        dropped into it on the canvas, or added to it from the Inspector. The name is letters and digits starting with a lowercase letter,
+        such as <code>slot_content</code> or <code>slot_cardBody</code>; <code>slot_card_body</code> is no slot. Svelte’s own{' '}
+        <code>children</code> and other snippet properties are not slots. Slots need no row on the Properties tab.
       </>
     ),
     example: `<script>
@@ -110,6 +111,12 @@ export function CodeReference() {
           groups.map((g) => (
             <div key={g.label} className="code-ref-group">
               <h4>{g.label}</h4>
+              {g.scoped && (
+                <p className="code-ref-muted">
+                  Some of these are set only inside the theme’s own elements. Give them a fallback, such as{' '}
+                  <code>var(--so-name, 1rem)</code>, unless you know where the component sits.
+                </p>
+              )}
               <ul className="code-ref-vars" aria-label={g.label}>
                 {g.vars.map((v) => (
                   <li key={v}>
