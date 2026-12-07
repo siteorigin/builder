@@ -564,6 +564,9 @@ function onClose(code) {
       return finish(refusal === 'full' ? 'full' : 'locked', true);
     case CLOSE_CODES.POLICY:
       return finish('error', true);
+    case CLOSE_CODES.NO_ROOM:
+      // The relay has no such room: it never existed, or it has ended, and a place held in it went with it (#4209).
+      return finish('unavailable');
   }
   // A relay that answered with no room at all (or a network that dropped us before we were given a place): the
   // guest can try again, but is never put back in line twice without saying so.

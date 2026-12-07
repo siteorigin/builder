@@ -503,7 +503,8 @@ describe('taking the room back', () => {
     HOST_GONE: 'away for too long',
     REPLACED: 'took over',
     POLICY: 'refused this computer',
-    TOO_LARGE: 'too large'
+    TOO_LARGE: 'too large',
+    NO_ROOM: 'no longer holds it'
   } as const;
   for (const [name, reason] of Object.entries(ENDINGS))
     it(`ends the session without reconnecting when the relay closes with ${name}`, async () => {

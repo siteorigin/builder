@@ -73,7 +73,7 @@ describe('opening a room', () => {
     expect((await relay.fetch(`/s/${roomId}/ws`)).status).toBe(426);
     expect((await relay.fetch(`/s/${roomId}/elsewhere`)).status).toBe(404);
     // A well-formed room ID that names no open room has nothing to join.
-    expect((await relay.fetch(`/s/${'a'.repeat(24)}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer('a'.repeat(24))).toBe(LIVE_CLOSE_CODES.NO_ROOM);
     host.close();
   });
 
@@ -225,11 +225,11 @@ describe('ending a session', () => {
       expect((await guest.closed()).code).toBe(LIVE_CLOSE_CODES.ENDED);
     }
     expect((await (room.host as HostPeer).closed()).code).toBe(LIVE_CLOSE_CODES.ENDED);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
     expect((await relay.fetch(`${room.previewOrigin}/`, { headers: { cookie: admitted.cookie } })).status).toBe(404);
     // Nothing of it is left in storage for a restart to bring back.
     await relay.reset(room.roomId);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    expect(await relay.noRoomAnswer(room.roomId)).toBe(LIVE_CLOSE_CODES.NO_ROOM);
   });
 });
 

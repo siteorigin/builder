@@ -1,3 +1,4 @@
+import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newRoomId, PREVIEW_HOST_LABEL_RE, previewHostLabel } from '../../src/shared/live/crypto';
 import { DISPLAY_NAME_MAX, LIVE_PROTOCOL_VERSION, MAX_PREVIEW_HEADERS, ROOM_ID_RE } from '../../src/shared/live/limits';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
@@ -212,7 +213,17 @@ async function connect(request: Request, env: Env, roomId: string): Promise<Resp
     return textResponse(429, 'Too many connections to this live session from this address. Try again in a minute.', {
       'retry-after': '60'
     });
-  return (await roomObject(env, roomId)).fetch(roomRequest('/connect', roomId, { headers: { upgrade: 'websocket' } }));
+  const response = await (await roomObject(env, roomId)).fetch(roomRequest('/connect', roomId, { headers: { upgrade: 'websocket' } }));
+  if (response.status !== 404) return response;
+  // The room's object holds no such room: it never existed, or it has ended (#4209). A refused upgrade's status never
+  // reaches a WebSocket client, which could not tell it from a relay it never reached, so the socket is accepted and
+  // closed at once with NO_ROOM. It is the Worker's own, never the room's: a client that leaves the close unanswered
+  // keeps no room's object awake, and the room never counts it among its sockets.
+  await response.body?.cancel();
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.close(LIVE_CLOSE_CODES.NO_ROOM, 'There is no live session here. It may have ended.');
+  return new Response(null, { status: 101, webSocket: client });
 }
 
 /**
