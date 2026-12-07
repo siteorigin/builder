@@ -1026,7 +1026,7 @@ const localBusinessDetails: SeoAuditRule = {
   check({ state }) {
     const who = sitePublisher(state.site, isLibraryImage(state));
     if (!who.chosen || who.kind !== 'LocalBusiness') return [];
-    const address = !!seoText(who.address) || who.areaServed.length > 0;
+    const address = !!seoText(who.address) || !!who.postalAddress || who.areaServed.length > 0;
     const contact = !!seoText(who.telephone) || who.openingHours.length > 0;
     if (address && contact) return [];
     const missing =

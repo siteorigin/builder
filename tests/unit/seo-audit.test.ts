@@ -1282,6 +1282,8 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual([
       'The site is published by a local business with no address or service area.'
     ]);
+    // The parts of a postal address are an address its structured data gives, without the line the site shows (#4107).
+    expect(local({ telephone: '+27 21 555 0134', streetAddress: '12 River Road', addressLocality: 'Riverside' })).toEqual([]);
     // A business that works where its customers are names the areas it serves instead of a street address (#2161).
     expect(local({ telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] })).toEqual([]);
     expect(local({ areaServed: ['Cape Town Southern Suburbs'], openingHours: ['Mo-Fr 08:00-17:00'] })).toEqual([]);
