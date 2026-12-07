@@ -36,8 +36,10 @@
     justify-content: center;
     height: 36px;
     /* The 11px step up to the default dock and a little past it, so the space between the seven words stays a clear
-       gap rather than a word space; eased to 12px by a 374px strip, so a dragged dock never jumps a size. */
-    padding: 0 clamp(2px, calc(2px + (100cqi - 330px) / 44), 3px);
+       gap rather than a word space; eased to 12px by a 374px strip, so a dragged dock never jumps a size. The side
+       padding (the least gap between words) gives way first in the narrowest dock, so a wider system font still keeps
+       one row there. */
+    padding: 0 clamp(0px, calc((100cqi - 287px) / 10), 3px);
     border: 0;
     border-radius: 0;
     background: transparent;
