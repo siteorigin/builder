@@ -183,8 +183,21 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
     if (opts.reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
     const hosts: string[] = [];
     const clips: string[] = [];
+    // The server's markup hydrates from the page's own script, as a published page loads it, with no press from the test.
+    // Before it does, the page marks the server's clip and records every write to a `src`.
     const markup = opts.served ? await serverPlayer(props) : '';
-    const site = `<!doctype html><html><head></head><body><p><a href="#">Before</a></p><div id="app">${markup}</div></body></html>`;
+    const hydrating = opts.served
+      ? `<script>
+        window.srcWrites = [];
+        document.querySelector('#app video').dataset.server = '';
+        new MutationObserver((records) => records.forEach((r) => window.srcWrites.push(r.target.getAttribute('src'))))
+          .observe(document.getElementById('app'), { subtree: true, attributes: true, attributeFilter: ['src'] });
+      </script><script type="module" src="/app.js"></script><script type="module">
+        window.hydratePlayer(${JSON.stringify(props)});
+        window.hydrated = true;
+      </script>`
+      : '';
+    const site = `<!doctype html><html><head></head><body><p><a href="#">Before</a></p><div id="app">${markup}</div>${hydrating}</body></html>`;
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === ORIGIN) {
@@ -214,11 +227,12 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
     });
     await page.goto(`${ORIGIN}${opts.served ? SUB_PAGE : '/'}`);
     const frame = opts.editor ? await waitForFrame(page) : page.mainFrame();
-    await frame.addScriptTag({ url: '/app.js', type: 'module' });
-    await frame.waitForFunction('typeof window.mountPlayer === "function"');
-    await frame.evaluate(
-      opts.served ? `window.hydratePlayer(${JSON.stringify(props)})` : `window.mountPlayer(${JSON.stringify({ variant, ...props })})`
-    );
+    if (opts.served) await frame.waitForFunction('window.hydrated === true');
+    else {
+      await frame.addScriptTag({ url: '/app.js', type: 'module' });
+      await frame.waitForFunction('typeof window.mountPlayer === "function"');
+      await frame.evaluate(`window.mountPlayer(${JSON.stringify({ variant, ...props })})`);
+    }
     const opened = { page, site: frame, hosts, clips };
     if (opts.editor && !opts.bridgeLater) await startBridge(opened);
     return opened;
@@ -648,6 +662,9 @@ describe.skipIf(!browserInstalled)('the video player in a browser', () => {
       await expect.poll(() => paused(site)).toBe(false);
       await expect.poll(() => site.getByRole('button', { name: 'Pause video' }).count()).toBe(1);
       expect(await media(site).getAttribute('src')).toBe(SERVED_CLIP);
+      // The server's own element, never written to: not even for a moment, and not rebuilt by a failed hydration.
+      expect(await site.evaluate('window.srcWrites')).toEqual([]);
+      expect(await site.evaluate('document.querySelector("video").hasAttribute("data-server")')).toBe(true);
       expect(await site.evaluate('document.querySelector("video").currentSrc')).toBe(`${ORIGIN}${SITE_CLIP}`);
       expect(clips).toContain(SITE_CLIP);
       await expect.poll(() => time(site)).toBeGreaterThan(0);
