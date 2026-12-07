@@ -52,16 +52,18 @@ export function openToolbar() {
   // text whose own element is a list, a paragraph or a line.
   const blocks = bridge.editing.el.tagName === 'DIV';
   const groups = TOOLBAR_GROUPS.filter((g) => blocks || !BLOCK_COMMANDS.has(g[0].cmd));
-  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><div class="bar row" role="toolbar" aria-label="Text formatting">${groups.map(
-    (g, gi) =>
-      `${gi ? `<i aria-hidden="true"${ITEM_COMMANDS.has(g[0].cmd) ? ' data-items' : ''}></i>` : ''}${g
-        .map((b) => {
-          const html = `<button type="button" data-cmd="${b.cmd}" aria-label="${b.label}" title="${b.key ? `${b.label} (${keyName(b.key)})` : b.label}" tabindex="${first ? 0 : -1}">${glyph(b.cmd)}</button>`;
-          first = false;
-          return html;
-        })
-        .join('')}`
-  ).join('')}</div><div class="tip" aria-hidden="true" hidden></div><span class="sr" role="status"></span></div>`;
+  root.innerHTML = `<style>${CHROME_CSS}</style><div class="wrap"><div class="bar row" role="toolbar" aria-label="Text formatting">${groups
+    .map(
+      (g, gi) =>
+        `${gi ? `<i aria-hidden="true"${ITEM_COMMANDS.has(g[0].cmd) ? ' data-items' : ''}></i>` : ''}${g
+          .map((b) => {
+            const html = `<button type="button" data-cmd="${b.cmd}" aria-label="${b.label}" title="${b.key ? `${b.label} (${keyName(b.key)})` : b.label}" tabindex="${first ? 0 : -1}">${glyph(b.cmd)}</button>`;
+            first = false;
+            return html;
+          })
+          .join('')}`
+    )
+    .join('')}</div><div class="tip" aria-hidden="true" hidden></div><span class="sr" role="status"></span></div>`;
   const buttons = [...root.querySelectorAll('button')];
   // Keyboard focus shows what the button does (and why it is unavailable), as hovering does.
   root.addEventListener('focusin', (e) => {
