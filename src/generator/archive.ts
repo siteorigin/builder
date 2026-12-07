@@ -1110,7 +1110,7 @@ function authorIntro(state: ProjectState, authorId: string, uses: Set<ArchivePar
   if (links.length) {
     uses.add('links');
     text.push(
-      `\t\t\t\t\t<ul class="so-archive__links">${links.map((url) => `<li><a href=${js(url)} rel="me">{${js(linkHost(url))}}</a></li>`).join('')}</ul>`
+      `\t\t\t\t\t<ul class="so-archive__links">${links.map((url) => `<li><a href={${js(url)}} rel="me">{${js(linkHost(url))}}</a></li>`).join('')}</ul>`
     );
   }
   if (image) uses.add('avatar');

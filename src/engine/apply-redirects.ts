@@ -19,6 +19,7 @@ import {
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
+import { authorArchiveTail } from '@shared/archives';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
 import { dropAddress, keptPublishedAt, own, redirectIndex } from './apply-helpers';
@@ -121,9 +122,14 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
   if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`);
   const owner = collectionRouteOwner(state, from);
-  // Imported category aliases within their own archive folder can use paths the collection never generates.
+  // Imported category aliases within their own archive folder can use paths the collection never generates, and an
+  // imported author's old address can sit in its author folder (#4333): an author's archive there takes it back.
+  const ownPrefix = owner?.kind === 'collection' ? state.collections[owner.collectionId]?.settings.route : undefined;
   const ownedAlias =
-    owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
+    owner?.kind === 'collection' &&
+    owner.collectionId === op.archiveOf &&
+    (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
+      (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);

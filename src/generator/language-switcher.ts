@@ -152,8 +152,13 @@ export function languageSwitch(
       for (const v of otherVersions(key)) if (!direct.has(languageKey(v.language))) direct.set(languageKey(v.language), v);
     if (direct.size) switch_.routes[routeId(route)] = linksFrom(languageKey(language), direct);
   };
+  // An author's archive leads to the author's in the other versions that have one, then to their indexes (#4333).
   for (const a of archives)
-    from([`collection:${a.collectionId}`], collectionLanguage(state, state.collections[a.collectionId].settings), a.route);
+    from(
+      [...(a.authorId ? [`author:${a.collectionId}:${a.authorId}`] : []), `collection:${a.collectionId}`],
+      collectionLanguage(state, state.collections[a.collectionId].settings),
+      a.route
+    );
   for (const { collection, entry, route } of entries) from([`entry:${entry.id}`], collectionLanguage(state, collection.settings), route);
   return switch_;
 }

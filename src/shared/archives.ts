@@ -114,7 +114,8 @@ export function authorArchiveRoute(prefix: string, slug: string, n: number): str
 /** The slug and page number an address of an author's archive under `prefix` names (`author/ana/page/2/`), or null for any other. */
 export function authorArchiveTail(prefix: string, route: string): { slug: string; page: number } | null {
   if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
-  const m = /^author\/([^/]+)\/(?:page\/(\d+)\/)?$/.exec(route.slice(prefix.length).toLowerCase());
+  // A later page as the archive numbers one: from 2, written without leading zeros, and a number it can reach.
+  const m = /^author\/([^/]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(route.slice(prefix.length).toLowerCase());
   return m && !validateSegment(m[1]) ? { slug: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
 }
 
@@ -127,9 +128,11 @@ export function archivePathTail(prefix: string, route: string, folders: readonly
   if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
   const tail = route.slice(prefix.length).toLowerCase();
   if (/^(?:page\/\d+\/)?$/.test(tail)) return route.slice(prefix.length);
+  // An author's, read one way whatever script its slug is in.
+  if (tail.startsWith(`${AUTHOR_ARCHIVE_FOLDER}/`))
+    return folders.includes(AUTHOR_ARCHIVE_FOLDER) && authorArchiveTail(prefix, route) ? route.slice(prefix.length) : null;
   const m = /^([a-z0-9-]+)\/[a-z0-9-]+\/(?:page\/\d+\/)?$/.exec(tail);
-  if (m) return m[1] !== 'page' && folders.includes(m[1]) ? route.slice(prefix.length) : null;
-  return folders.includes(AUTHOR_ARCHIVE_FOLDER) && authorArchiveTail(prefix, route) ? route.slice(prefix.length) : null;
+  return m && m[1] !== 'page' && folders.includes(m[1]) ? route.slice(prefix.length) : null;
 }
 
 /** The terms of one of a collection's groupings, by ID, in the order they are offered: only those a valid address can name. */
