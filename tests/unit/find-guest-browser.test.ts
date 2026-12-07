@@ -143,9 +143,7 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     page.on('pageerror', (e) => errors.push(e.message));
     await open('collaborator', false, { initial: 'hello@example.com', sample: 'email' });
     expect(await page.getByLabel('Replace with').count()).toBe(0);
-    await expect
-      .poll(() => page.locator(':focus').getAttribute('placeholder'))
-      .toBe('Words or an address, such as books@example.org');
+    await expect.poll(() => page.locator(':focus').getAttribute('placeholder')).toBe('Words or an address, such as books@example.org');
   });
 
   it('lets a copy editor replace the words of a page’s own text, and holds the rest for the host', async () => {

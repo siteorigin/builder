@@ -761,7 +761,9 @@ function SampleActions({
   return (
     <>
       {g.matches.length > 0 && (
-        <button className="btn btn-sm" onClick={() =>
+        <button
+          className="btn btn-sm"
+          onClick={() =>
             setState({ modal: { kind: 'find', query: g.value, sample: g.kind, ...(role && readOnly ? {} : { replace: true }) } })
           }
         >
