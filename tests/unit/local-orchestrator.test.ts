@@ -485,14 +485,15 @@ describe('orchestrator with constrained JSON', () => {
 
   it('fails clearly, with nothing changed, when no server is running', async () => {
     const port = await closedPort();
-    const { session, run, header } = await setup({ baseURL: `http://127.0.0.1:${port}/v1` });
+    let tries = 0;
+    const counted: typeof fetch = (...args) => (tries++, fetch(...args));
+    const { session, run, header } = await setup({ baseURL: `http://127.0.0.1:${port}/v1` }, { fetch: counted });
     const before = headerName(session, header);
-    const started = Date.now();
     const { result } = await run('Rename the site');
     expect(result?.status).toBe('failed');
     expect(result?.summary).toMatch(/Is your local server running\?/);
     // Not retried with backoff: a server that is not running will not start in the meantime.
-    expect(Date.now() - started).toBeLessThan(900);
+    expect(tries).toBe(1);
     expect(headerName(session, header)).toBe(before);
   });
 });
