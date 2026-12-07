@@ -144,8 +144,9 @@ export class EditorialMailbox extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ origin, mailboxId, openedAt: now, holderId: null } satisfies WatchAttachment);
     // More than a mailbox ever needs: the one waiting longest for its first frame goes, never one the owner proved,
-    // so sockets anyone can open never push the owner's out. With none waiting, the newcomer goes.
-    const open = this.ctx.getWebSockets();
+    // so sockets anyone can open never push the owner's out. With none waiting, the newcomer goes. Only open ones
+    // count: one closing already (its peer yet to answer) takes no place, and is never the one chosen.
+    const open = this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
     if (open.length > MAX_WATCH_SOCKETS) {
       const waiting = open.filter((ws) => ws !== server && watcherOf(ws).holderId === null);
       const oldest = waiting.length ? waiting.reduce((a, b) => (watcherOf(a).openedAt <= watcherOf(b).openedAt ? a : b)) : server;
@@ -179,7 +180,8 @@ export class EditorialMailbox extends DurableObject<Env> {
       async (proof, data) => this.store.watch(proof, data.lease, Date.now())
     );
     if (!held.ok) return closeWatcher(ws, held.error === 'stale_lease' ? WATCH_CLOSE.stale : WATCH_CLOSE.refused, held.error);
-    // Proved within its time, but closed meanwhile (replaced, swept): nothing to hold.
+    // Proved, but closed meanwhile (pushed out past the cap, swept): nothing to hold, and the holder's open socket stays.
+    if (ws.readyState !== WebSocket.OPEN) return;
     if (Date.now() - watcher.openedAt >= WATCH_HANDSHAKE_MS) return closeWatcher(ws, WATCH_CLOSE.timeout, 'timeout');
     const { holderId, seq } = held.body as { holderId: string; seq: number };
     // One socket for the lease's holder: an earlier one of its own (a reconnect whose old socket has not closed) goes.

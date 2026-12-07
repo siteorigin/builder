@@ -1065,6 +1065,73 @@ describe('the owner’s Builder', () => {
   });
 });
 
+describe('an acknowledgement that never reached the relay', () => {
+  it('is made again from the owner’s signed record of what was kept, staging nothing twice', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
+    try {
+      const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
+      mkdirSync(join(root, 'userData'));
+      const copy = { projectId: 'p_site', dir: join(root, 'site') };
+      mkdirSync(copy.dir);
+      writeFileSync(join(copy.dir, 'siteorigin.project.json'), JSON.stringify({ projectId: copy.projectId }));
+      const ownerKeys = await newOwnerKeys();
+      const mailboxId = await mailboxIdForKeys({ encryptionKey: ownerKeys.encryption.publicKey, signingKey: ownerKeys.signing.publicKey });
+      await keys.enroll(copy, { mailboxId, relay: ORIGIN, owner: ownerKeys });
+      const owner = (await keys.authority(copy))!.owner;
+      const world = await makeWorld({ now: Date.now(), certified: true, writerRole: 'author', owner });
+      const mailbox = new Mailbox(relay, world);
+      expect((await mailbox.create()).status).toBe(201);
+      await keys.markProvisioned(copy);
+      const link = await mailbox.register('writer');
+      await keys.putGrant(copy, {
+        registration: link.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST
+      });
+      expect((await mailbox.claim(link.fragment, world.writer.device)).status).toBe(201);
+      const sealed = await writerSubmission(world, Date.now());
+      const sent = (await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).body;
+      const staging = createEditorialStaging(copy.dir);
+      // The first acknowledgement is lost on the way.
+      const base = relayTransport(relay);
+      let dropped = 0;
+      const transport: MailboxTransport = {
+        ...base,
+        fetch: async (url, init) => {
+          if (url.includes('inbox/ack') && !dropped++) throw new TypeError('fetch failed');
+          return base.fetch(url, init);
+        }
+      };
+      let staged = 0;
+      const sync = startMailboxSync({
+        copy,
+        keys,
+        staging,
+        stage: (incoming) => {
+          staged++;
+          return stageSubmission(
+            { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture },
+            copy,
+            incoming
+          );
+        },
+        client: (a) => createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport }),
+        event: () => {},
+        backoff: () => 50
+      });
+      await until(async () => (await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status === 404);
+      expect(dropped).toBe(2);
+      expect(staged).toBe(1);
+      await sync.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('a grant the owner issued while the relay could not be reached', () => {
   it('is registered by the sync, the very registration kept, and its link can then be claimed', async () => {
     const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));

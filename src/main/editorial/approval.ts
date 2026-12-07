@@ -112,8 +112,11 @@ export interface ApprovalDeps {
   keys: EditorialKeyStore;
   staging: EditorialStaging;
   fence: TrustFence;
-  /** Whether this opening holds the mailbox's lease: nothing is approved, or saved, unless it does. */
-  holding(): boolean;
+  /**
+   * The unbroken hold of the mailbox's lease this opening is in (MailboxSync.period), or null when it holds none:
+   * nothing is approved unless it does, and nothing begun under one hold is saved or deployed under another.
+   */
+  holding(): number | null;
   /** Approve an entry proposal unattended (decideEntryProposal with `unattended`), saved only while `still()`. */
   approveEntry(
     ref: SubmissionRef & { payloadDigest: string },
@@ -195,9 +198,10 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   const now = deps.now ?? Date.now;
   // Taken before anything is read: trust changed while it is read stops the approval, never lends it the new count.
   const epoch = deps.fence.epoch;
+  const period = deps.holding();
   const { staging } = deps;
   const ref = { mailboxId, submissionId };
-  if (!deps.holding()) return;
+  if (period === null) return;
   const a = await deps.keys.authority(deps.copy);
   if (!a || a.mailboxId !== mailboxId) return;
   const trusted = await staging.trustedProposal(ref, a.owner.signing.publicKey);
@@ -209,21 +213,29 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   const outcome = (result: AutoOutcome['result'], reasons: string[]) =>
     staging.putOutcome({ mailboxId, submissionId, payloadDigest: delivery.relay.digest, result, reasons, at: now() });
 
-  /** What an acceptance cut short by a stop left undone: the writer's reply, and the record of the deploy it never had. */
+  /** Whether an entry's save landed: it records its decision, for this very payload, as it lands. */
+  const entryLanded = async () =>
+    proposal.brief.target === 'entry' && (await staging.decision(ref, 'approve'))?.payloadDigest === delivery.relay.digest;
+
+  /**
+   * What an acceptance cut short by a stop left undone: the writer's reply, and the record of the deploy it never had.
+   * Only for an acceptance of this very payload that an unattended start of it marked.
+   */
   const finish = async (done: AutoOutcome) => {
-    if (done.result !== 'accepted') return;
+    if (done.result !== 'accepted' || done.payloadDigest !== delivery.relay.digest) return;
+    const started = await staging.autoStart(ref).catch(() => null);
+    if (!started || started.payloadDigest !== delivery.relay.digest) return;
     if (writer && !(await staging.reply(ref))) {
       await keepReply(staging, a, delivery, writer, { v: 1, decision: 'accept' }, now());
       deps.replied();
     }
-    const started = await staging.autoStart(ref);
-    const policy = started && grantOf(started.grantId, started.generation)?.policy;
-    if (policy?.autoDeploy && !(await staging.deploy(ref)))
+    // Whether the deploy went before the stop is not known here: said so, and never tried again.
+    if (started.deploy && !(await staging.deploy(ref)))
       await staging.putDeploy({
         mailboxId,
         submissionId,
-        result: 'next-publish',
-        reason: 'The app stopped before the site could be deployed.',
+        result: 'unknown',
+        reason: 'The app stopped before the deploy was recorded, so whether the site was deployed is not known.',
         deployId: null,
         at: now()
       });
@@ -232,8 +244,8 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   const done = await staging.outcome(ref);
   if (done) return finish(done);
   if (await staging.autoStart(ref).catch(() => true)) {
-    // Started before and never finished. An entry's save records its decision as it lands: one found landed.
-    const landed = proposal.brief.target === 'entry' && !!(await staging.decision(ref, 'approve'));
+    // Started before and never finished: landed, or left to the owner.
+    const landed = await entryLanded();
     return finish(
       await outcome(
         landed ? 'accepted' : 'interrupted',
@@ -262,11 +274,14 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
   // By the monotonic clock: the earlier of the two grants' ends, less the margin.
   const ends = Math.min(effectiveExpiry(writer), effectiveExpiry(trust.grant)) - EXPIRY_MARGIN_MS;
   const deadline = performance.now() + (ends - at);
-  const still = () => deps.holding() && deps.fence.holds(resting, epoch, deadline);
+  const still = () => deps.holding() === period && deps.fence.holds(resting, epoch, deadline);
   if (!still()) return;
   // Where it may be deployed, judged on the project before it changes.
   const bindingId = trust.grant.policy.autoDeploy?.bindingId ?? null;
-  const baseline = bindingId ? await deps.baseline(bindingId) : null;
+  // One that cannot be judged is no baseline: the approval still goes ahead, and waits for the next publish.
+  const baseline = bindingId
+    ? await deps.baseline(bindingId).catch((e: unknown) => ({ reason: `The site could not be checked: ${(e as Error).message}` }))
+    : null;
   if (!still()) return;
 
   let claimed: boolean;
@@ -278,6 +293,7 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       grantId: scopeOf(trust.grant).grantId,
       generation: scopeOf(trust.grant).generation,
       decisionId: trust.decisionId,
+      deploy: !!bindingId,
       at
     });
   } catch (e) {
@@ -292,6 +308,8 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
     landed =
       proposal.brief.target === 'entry' ? await deps.approveEntry(receipt, proposal, still) : await deps.approvePage(ref, proposal, still);
   } catch (e) {
+    // An entry that landed before what failed is accepted, and finished as any stop's is.
+    if (await entryLanded().catch(() => false)) return finish(await outcome('accepted', []));
     await outcome('interrupted', [`The approval stopped: ${(e as Error).message}`]);
     return;
   }

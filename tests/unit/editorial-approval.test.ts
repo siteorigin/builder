@@ -288,7 +288,7 @@ describe('an unattended approval', () => {
         submissionId: ref.submissionId,
         envelope: sealed.envelope,
         signer: null,
-        staged: (await staging.stagedFiles(staged.receipt))!,
+        staged: await staging.stagedFiles(staged.receipt).then((f) => ({ proposal: f!.proposal, media: f!.media })),
         review: null,
         at: Date.now()
       })
@@ -311,7 +311,7 @@ describe('an unattended approval', () => {
       keys,
       staging,
       fence: new TrustFence(),
-      holding: () => true,
+      holding: () => 1,
       approveEntry: vi.fn(async (ref) => {
         calls.push(`entry ${ref.submissionId}`);
         return {
@@ -401,7 +401,7 @@ describe('an unattended approval', () => {
 
   it('approves nothing while this opening does not hold the mailbox’s lease', async () => {
     const { ref } = await received(TRUSTED);
-    const d = deps({ holding: () => false });
+    const d = deps({ holding: () => null });
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(d.calls).toEqual([]);
     expect(await staging.autoStart(ref)).toBeNull();
@@ -515,6 +515,7 @@ describe('an unattended approval', () => {
         grantId: world.writer.scope.grantId,
         generation: 1,
         decisionId: null,
+        deploy: false,
         at: 1
       })
     ).toBe(true);
@@ -542,6 +543,7 @@ describe('an unattended approval', () => {
       grantId: world.writer.scope.grantId,
       generation: 1,
       decisionId: null,
+      deploy: true,
       at: 1
     });
     await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'accepted', reasons: [], at: 2 });
@@ -551,10 +553,44 @@ describe('an unattended approval', () => {
     const delivery = (await staging.delivery({ mailboxId: ref.mailboxId, kind: 'submission', messageId: ref.submissionId }))!;
     expect(await replyBody(delivery)).toEqual({ v: 1, decision: 'accept' });
     expect(d.deploy).not.toHaveBeenCalled();
+    // Whether it went is not known: said so, and never tried again.
     expect(await staging.deploy(ref)).toMatchObject({
-      result: 'next-publish',
-      reason: 'The app stopped before the site could be deployed.'
+      result: 'unknown',
+      reason: 'The app stopped before the deploy was recorded, so whether the site was deployed is not known.'
     });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual(['replied']);
+    expect(d.deploy).not.toHaveBeenCalled();
+  });
+
+  it('finishes nothing from records of another payload, or an acceptance no unattended start marked', async () => {
+    const { ref, digest } = await received(TRUSTED);
+    const other = 'Q'.repeat(43);
+    // An acceptance of another payload under this submission's ID (a folder restored from elsewhere): nothing is sent.
+    await staging.claimAutoStart({
+      ...ref,
+      payloadDigest: other,
+      grantId: world.writer.scope.grantId,
+      generation: 1,
+      decisionId: null,
+      deploy: false,
+      at: 1
+    });
+    await staging.putOutcome({ ...ref, payloadDigest: other, result: 'accepted', reasons: [], at: 2 });
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.reply(ref)).toBeNull();
+    expect(digest).not.toBe(other);
+  });
+
+  it('sends no acceptance for an accepted outcome no unattended start marked', async () => {
+    const { ref, digest } = await received(TRUSTED);
+    await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'accepted', reasons: [], at: 2 });
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.reply(ref)).toBeNull();
   });
 
   it('takes an entry whose save landed before the app stopped as accepted, and replies', async () => {
@@ -565,6 +601,7 @@ describe('an unattended approval', () => {
       grantId: world.writer.scope.grantId,
       generation: 1,
       decisionId: null,
+      deploy: false,
       at: 1
     });
     // The entry's save records its decision as it lands.
@@ -585,6 +622,52 @@ describe('an unattended approval', () => {
     expect(d.calls).toEqual(['replied']);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
     expect(await staging.reply(ref)).not.toBeNull();
+  });
+
+  it('takes an entry whose save landed before what failed as accepted, not interrupted', async () => {
+    const { ref, digest } = await received(TRUSTED);
+    const d = deps({
+      approveEntry: async () => {
+        await staging.putDecision(
+          { ...ref, payloadDigest: digest, decision: 'approve', outcome: 'updated', collectionId: 'c', entryId: 'e', at: 2 },
+          () => true
+        );
+        throw new Error('The journal could not be removed.');
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(d.calls).toEqual(['replied']);
+  });
+
+  it('saves nothing begun under one hold of the lease once it is another, though the lease is held again', async () => {
+    const { ref } = await received(TRUSTED);
+    let period = 1;
+    let stillAtSave: boolean | null = null;
+    const d = deps({
+      holding: () => period,
+      approveEntry: async (_ref, _proposal, still) => {
+        // Lost and taken again while it was being saved.
+        period = 2;
+        stillAtSave = still();
+        return { status: 'refused', reason: 'The decision was stopped.' };
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(stillAtSave).toBe(false);
+  });
+
+  it('approves all the same when the site cannot be checked, and leaves the deploy for the next publish', async () => {
+    const { ref } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const d = deps({
+      baseline: async () => {
+        throw new Error('The disk is full.');
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(d.deploy).not.toHaveBeenCalled();
+    expect(await staging.deploy(ref)).toMatchObject({ result: 'next-publish', reason: 'The site could not be checked: The disk is full.' });
   });
 
   it('saves only while the grant it rests on still holds: a revocation meanwhile stops it', async () => {

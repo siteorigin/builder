@@ -206,12 +206,18 @@ export function createMailboxClient(opts: MailboxClientOptions): MailboxClient {
       try {
         json = JSON.parse(text);
       } catch {
-        throw new MailboxRequestError('protocol', response.status, 'The relay’s answer was not JSON.');
+        // An error page from something on the way (a proxy's 502): the connection's trouble, tried again.
+        throw new MailboxRequestError(response.status >= 500 ? 'network' : 'protocol', response.status, 'The relay’s answer was not JSON.');
       }
     }
     if (response.status >= 200 && response.status < 300) return { status: response.status, json };
     const refusal = ERROR_RESPONSE_SCHEMA.safeParse(json);
-    if (!refusal.success) throw new MailboxRequestError('protocol', response.status, `The relay answered ${response.status}.`);
+    if (!refusal.success)
+      throw new MailboxRequestError(
+        response.status >= 500 ? 'network' : 'protocol',
+        response.status,
+        `The relay answered ${response.status}.`
+      );
     const after = Number(response.headers.get('retry-after'));
     throw new MailboxRequestError(
       refusal.data.error,

@@ -2117,6 +2117,23 @@ describe('a contributor’s approval deployed unattended (#4341)', () => {
     });
   });
 
+  it('is recorded only from a publish the host took, never one found up to date by the project’s own receipt', async () => {
+    const at = await bound();
+    const attested: Attested = {};
+    partOf<{ onPublished: ((s: unknown, slot: 'host' | 'hostFull', a: PublishedAttest) => Promise<void>) | null }>(
+      at.c,
+      'hosting'
+    ).onPublished = async (_s, slot, a) => void (attested[slot] = a);
+    const first = await publish(at.c, 'p-first');
+    expect(first).toMatchObject({ ok: true });
+    expect(attested.host).toMatchObject({ delivery: 'dpl_1' });
+    delete attested.host;
+    // Nothing changed: the build is what the target serves, by the receipt in the project folder, and nothing is sent.
+    expect(await publish(at.c, 'p-again', undefined, false)).toMatchObject({ ok: true, upToDate: true });
+    expect(at.host.deploys).toHaveLength(1);
+    expect(attested.host).toBeUndefined();
+  });
+
   it('sends nothing when the target serves anything but that deployment', async () => {
     const { host, binding, deploy } = await approved();
     host.deployElsewhere(binding.siteId);

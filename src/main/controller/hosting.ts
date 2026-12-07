@@ -2869,7 +2869,7 @@ export class HostingPublishing {
       print: await printDigest(sent.print),
       authored: sent.authored,
       at: Date.now()
-    }).catch(() => undefined);
+    }).catch((e: unknown) => console.warn(`editorial: the publish could not be recorded for unattended deploys: ${(e as Error).message}`));
   }
 
   /**
@@ -3466,10 +3466,13 @@ export class HostingPublishing {
             if ('live' in changed) seen.stop = changed;
             throw new HostingError(changed.code === 'cancelled' ? 'cancelled' : 'failed', changed.message);
           },
-          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile.
+          // Nor is it sent again, after the host's limit or a lost answer, once the site was protected meanwhile, or the
+          // owner's trust in an unattended approval changed (#4341).
           beforeRetry: () => {
             const unconfirmed = passwordStop(s.state.site);
             if (unconfirmed) throw new HostingError('failed', unconfirmed);
+            if (editorial && !editorial.still())
+              throw new HostingError('failed', 'The owner’s trust in the approval changed, so nothing was sent.');
           }
         });
         // A backup made of what a web server's upload replaced can be shown in the file manager (#2659), whatever came of it.
@@ -3567,7 +3570,8 @@ export class HostingPublishing {
               sent,
               warn
             );
-            await this.attestPublished(s, 'host', bound, kept.deployId, sent);
+            // Not this app's word of what the site holds: nothing was sent, and the receipt it was compared with is the
+            // project folder's. An unattended deploy stands only on a publish this app saw confirmed.
           }
           await this.exports.refreshPublishing(s);
           const shown = clean(notes);

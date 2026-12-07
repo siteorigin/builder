@@ -16,7 +16,7 @@ import type { SubmissionContext } from '@shared/editorial/wire';
 import { openSpool, SpoolSizeError } from '../sources/spool';
 import { intakeOpen, type EditorialBinding, type EditorialKeyStore, type WorkingCopy } from './keys';
 import type { SanitizeResult } from './picture';
-import { createEditorialStaging, EditorialConflictError, type ReceiptRef, type StagedAttachment } from './staging';
+import { createEditorialStaging, EditorialConflictError, type ReceiptRef, type StagedAttachment, type StagedProposal } from './staging';
 
 /** The spool's folder in the app's data folder. */
 export const EDITORIAL_SPOOL = 'editorial-spool';
@@ -47,7 +47,8 @@ export interface IncomingSubmission {
  * to stage, as `reason` says. `conflict`: the same submission was staged already, from another payload.
  */
 export type IntakeResult =
-  | { status: 'stored' | 'already'; receipt: ReceiptRef }
+  /** Staged: `proposal` is exactly what this delivery stages as, which the owner's record of it may sign for. */
+  | { status: 'stored' | 'already'; receipt: ReceiptRef; proposal: StagedProposal }
   | { status: 'paused'; binding: EditorialBinding }
   | { status: 'refused'; reason: string }
   | { status: 'conflict' };
@@ -129,7 +130,7 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
     const kept = await staging.proposal(receipt);
     if (!kept || canonicalJson(kept) !== canonicalJson(proposal)) return { status: 'conflict' };
     await staging.settle();
-    return { status: 'already', receipt };
+    return { status: 'already', receipt, proposal };
   }
   try {
     await staging.putProposal(proposal);
@@ -140,5 +141,5 @@ export async function stageSubmission(deps: IntakeDeps, copy: WorkingCopy, incom
   await staging.putReceipt(receipt);
   // Even a slot an earlier, broken-off try had written is on the disk for good before the relay is told.
   await staging.settle();
-  return { status: 'stored', receipt };
+  return { status: 'stored', receipt, proposal };
 }

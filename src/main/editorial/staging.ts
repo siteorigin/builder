@@ -248,6 +248,8 @@ const AUTOSTART_SCHEMA = z.strictObject({
   generation: z.number().int().min(1),
   /** The Editor's decision it carries out, when it is one. */
   decisionId: ID_SCHEMA.nullable(),
+  /** Whether the owner had Auto-deploy on for it as it started: a stop before its deploy was recorded is told so. */
+  deploy: z.boolean(),
   at: TIME_SCHEMA
 });
 export type AutoStart = z.infer<typeof AUTOSTART_SCHEMA>;
@@ -358,8 +360,11 @@ export interface EditorialStaging {
   putReceipt(ref: ReceiptRef): Promise<void>;
   /** Whether a delivery is consumed: its receipt, its proposal and every picture there and whole. Never rejects. */
   received(ref: ReceiptRef): Promise<boolean>;
-  /** A consumed delivery's proposal file and pictures, by their SHA-256 (hex): what its delivery record signs. Never rejects. */
-  stagedFiles(ref: ReceiptRef): Promise<{ proposal: string; media: string[] } | null>;
+  /**
+   * A consumed delivery's proposal file and pictures, by their SHA-256 (hex): what its delivery record signs, with the
+   * proposal as read from those very bytes (`kept`). Never rejects.
+   */
+  stagedFiles(ref: ReceiptRef): Promise<{ proposal: string; media: string[]; kept: StagedProposal } | null>;
   /**
    * Once the writes under way here are done, make what is staged survive a power cut: every folder's entries are
    * synced, whichever write made them and whether or not it finished. A delivery is acknowledged only after this.
@@ -705,7 +710,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       return serial(async () => {
         for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('proposals'), folderOf('receipts')]) await syncDir(at);
         // A submission without pictures leaves no folder for them; one taken before any delivery was kept, none for those.
-        for (const kind of ['media', 'deliveries'] as const)
+        for (const kind of ['media', 'deliveries', 'replies'] as const)
           await syncDir(folderOf(kind)).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
       });
     },
@@ -797,7 +802,7 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     deploy: (ref) => look('deploys', bySubmission(ref), DEPLOY_SCHEMA, MAX_RECORD_BYTES, bySubmission),
     async stagedFiles(ref) {
       const got = await receivedProposal(ref).catch(() => null);
-      return got && { proposal: got.hash, media: got.proposal.attachments.map((a) => a.hash) };
+      return got && { proposal: got.hash, media: got.proposal.attachments.map((a) => a.hash), kept: got.proposal };
     },
     async media(ref, attachmentId) {
       const proposal = (await receivedProposal(ref))?.proposal;

@@ -106,7 +106,11 @@ describe('staging a submission', () => {
   it('keeps the cleaned picture, then the proposal, then the receipt, and nothing in the website', async () => {
     const before = files(site.dir);
     const s = await submission();
-    expect(await stageSubmission(deps, site, s)).toEqual({ status: 'stored', receipt: refOf(s) });
+    expect(await stageSubmission(deps, site, s)).toMatchObject({
+      status: 'stored',
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
+    });
 
     // The website, the library and the public files are as they were.
     const after = files(site.dir);
@@ -147,7 +151,11 @@ describe('staging a submission', () => {
     const once = files(join(site.dir, EDITORIAL_DIR));
     // Read again whole and made into the same proposal, pictures and all: acknowledged, nothing kept twice.
     const same = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
-    expect(await stageSubmission(deps, site, same)).toEqual({ status: 'already', receipt: refOf(s) });
+    expect(await stageSubmission(deps, site, same)).toMatchObject({
+      status: 'already',
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
+    });
     expect(files(join(site.dir, EDITORIAL_DIR))).toEqual(once);
     expect(readdirSync(deps.spoolRoot)).toEqual([]);
     // Under the same receipt, another picture of the very size the body declares: not what was kept, so not acknowledged.
@@ -196,7 +204,11 @@ describe('staging a submission', () => {
       const staging = createEditorialStaging(site.dir);
       expect(await staging.received(refOf(s))).toBe(false);
       const again = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
-      expect(await stageSubmission(deps, site, again)).toEqual({ status: 'stored', receipt: refOf(s) });
+      expect(await stageSubmission(deps, site, again)).toMatchObject({
+        status: 'stored',
+        receipt: refOf(s),
+        proposal: { payloadDigest: s.payloadDigest }
+      });
       const now = files(join(site.dir, EDITORIAL_DIR));
       for (const p of Object.keys(whole)) expect(now[p], p).toBe(whole[p]);
       expect(await staging.received(refOf(s))).toBe(true);
@@ -277,7 +289,11 @@ describe('what is refused', () => {
     expect(readdirSync(deps.spoolRoot)).toEqual([]);
     // Delivered again, whole, it is taken in.
     const again = { ...s, attachments: s.attachments.map((a) => ({ ...a, chunks: pieces(photo) })) };
-    expect(await stageSubmission(deps, site, again)).toEqual({ status: 'stored', receipt: refOf(s) });
+    expect(await stageSubmission(deps, site, again)).toMatchObject({
+      status: 'stored',
+      receipt: refOf(s),
+      proposal: { payloadDigest: s.payloadDigest }
+    });
   });
 
   it('takes nothing into a copy of the project, which still reads what it carries', async () => {

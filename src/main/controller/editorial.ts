@@ -152,6 +152,15 @@ export class EditorialService {
     if (!running) throw new Error('No project with a contributor mailbox is open.');
     const a = await this.keys.authority(running.copy);
     if (!a || payload.mailboxId !== a.mailboxId) throw new Error('That invitation is for another mailbox.');
+    // Only ever a later generation of a grant, and never over a revocation the relay has not had: a reissue replaces
+    // the grant's one record here, and what it replaced must be out of use first.
+    const { grantId, generation } = payload.grant.scope;
+    const was = a.grants.find((g) => g.registration.header.grant.grantId === grantId);
+    if (was && was.registration.header.grant.generation >= generation)
+      throw new Error('That grant was issued at this generation or a later one already.');
+    if (was?.revoked && !was.revokeConfirmed) throw new Error('The relay has not been told of that grant’s revocation yet.');
+    // The trust an approval under way rests on changes with it.
+    this.fence.changed();
     const link = await createInvitation(payload, a.owner.signing);
     await this.keys.putGrant(running.copy, {
       registration: link.registration,
@@ -189,7 +198,7 @@ export class EditorialService {
       keys: this.keys,
       staging: createEditorialStaging(s.dir),
       fence: this.fence,
-      holding: () => running.sync.holding,
+      holding: () => running.sync.period,
       approveEntry: (ref, proposal, still) =>
         host.serialImport(() =>
           decideEntryProposal(
@@ -257,6 +266,9 @@ export class EditorialService {
             ...(r.receipt.smoke && r.receipt.smoke.status !== 'passed' ? { reason: 'Its check at the host did not pass.' } : {})
           };
         if (r.ok) return { result: 'next-publish', reason: 'Nothing was sent.' };
+        // Live, but its check at the host did not pass: deployed all the same.
+        if (r.code === 'smoke-failed' && !r.upToDate)
+          return { result: 'deployed', deployId: r.receipt.deployId, reason: 'Its check at the host did not pass.' };
         return { result: r.code === 'outcome-unknown' ? 'unknown' : 'next-publish', reason: r.message };
       },
       replied: () => running.sync.wake()
