@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   type ClipboardEvent,
+  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject
@@ -252,20 +253,33 @@ export function useMentionBox(draft: string, conversationId: string | null | und
       if (!write(box, edit))
         setChatDraft(conversationId, editedDraft(draft, shown.text.slice(0, start) + shown.text.slice(end), { known: edit }).draft);
     },
-    /** Words copied from the box with their mentions go back in with them. */
+    /**
+     * A paste replaces what is selected with exactly its words: words copied from the box with their mentions go back in
+     * with them, and any other words go in as plain words, a mention they are pasted over going with what they replace.
+     */
     paste(e: ClipboardEvent<HTMLTextAreaElement>) {
       const box = e.currentTarget;
+      // As the box takes them: its line breaks are always a single newline.
+      const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+      if (!plain || box.readOnly || box.value !== shown.text) return;
       const words = e.clipboardData.getData(DRAFT_TYPE);
-      const plain = e.clipboardData.getData('text/plain');
-      if (!words || box.readOnly || box.value !== shown.text || shownDraft(words).text !== plain) return;
-      const edit = { start: box.selectionStart, end: box.selectionEnd, shown: plain, draft: words };
-      if (box.value.slice(edit.start, edit.end) !== plain) return void (known.current = edit);
-      // Over the same words (a mention put over another of its name), the box would not change, and an edit that changes
-      // nothing in it is never reported: the draft takes it here.
-      e.preventDefault();
-      const next = editedDraft(draft, box.value, { known: edit }).draft;
-      took(draft, next);
-      setChatDraft(conversationId, next);
+      known.current = {
+        start: box.selectionStart,
+        end: box.selectionEnd,
+        shown: plain,
+        draft: words && shownDraft(words).text === plain ? words : plain
+      };
+    },
+    /**
+     * An edit that leaves the box's words as they were (a mention pasted over another of its name, plain words pasted
+     * over a mention that read the same, or the Undo and Redo of those), which React never reports as a change.
+     */
+    input(e: FormEvent<HTMLTextAreaElement>) {
+      const box = e.currentTarget;
+      if (box.value !== shown.text) return;
+      const at = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
+      const next = read(box.value, at, draft, (e.nativeEvent as Partial<InputEvent>).inputType);
+      if (next.draft !== draft) setChatDraft(conversationId, next.draft);
     }
   };
 }
@@ -277,24 +291,29 @@ export function useMentionBox(draft: string, conversationId: string | null | und
  */
 export function MentionMarks({ shown, box }: { shown: ShownDraft; box: RefObject<HTMLTextAreaElement | null> }) {
   const layer = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  /** The box's width without its scroll bar, and where it is scrolled to. */
+  const follow = () => {
     const ta = box.current;
     const el = layer.current;
     if (!ta || !el) return;
-    // The box's width without its scroll bar, and where it is scrolled to.
-    const follow = () => {
-      el.style.width = `${ta.clientWidth}px`;
-      el.style.transform = `translateY(${-ta.scrollTop}px)`;
-    };
-    follow();
-    ta.addEventListener('scroll', follow, { passive: true });
-    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow);
+    el.style.width = `${ta.clientWidth}px`;
+    el.style.transform = `translateY(${-ta.scrollTop}px)`;
+  };
+  // After each change of the words, and as the box scrolls or changes size.
+  useLayoutEffect(follow);
+  useLayoutEffect(() => {
+    const ta = box.current;
+    if (!ta) return;
+    const on = () => follow();
+    ta.addEventListener('scroll', on, { passive: true });
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(on);
     watch?.observe(ta);
     return () => {
-      ta.removeEventListener('scroll', follow);
+      ta.removeEventListener('scroll', on);
       watch?.disconnect();
     };
-  }, [box, shown]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `follow` reads only refs
+  }, [box]);
   const out: ReactNode[] = [];
   let at = 0;
   for (const m of shown.mentions) {

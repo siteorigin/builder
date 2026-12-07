@@ -3713,6 +3713,7 @@ export function Chat() {
               }}
               // An image pasted here (a screenshot, a copied picture) is imported into Assets and attached, as a dropped
               // one is (#1410). Text pastes as it always has.
+              onInput={(e) => !asking && mentionBox.input(e)}
               onCopy={(e) => !asking && mentionBox.copy(e, false)}
               onCut={(e) => !asking && mentionBox.copy(e, true)}
               onPaste={(e) => {

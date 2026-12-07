@@ -286,6 +286,20 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     }, at);
   const undo = () => page.evaluate(() => document.execCommand('undo'));
   const redo = () => page.evaluate(() => document.execCommand('redo'));
+  /** A paste over `start`–`end` as the browser makes it: the paste event, then (unless it was refused) its words written in. */
+  const paste = (start: number, end: number, data: Record<string, string>) =>
+    page.evaluate(
+      ([s, e, d]) => {
+        const ta = document.querySelector('textarea')!;
+        ta.focus();
+        ta.setSelectionRange(s as number, e as number);
+        const clip = new DataTransfer();
+        for (const [k, v] of Object.entries(d as Record<string, string>)) clip.setData(k, v);
+        if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true, cancelable: true })))
+          document.execCommand('insertText', false, clip.getData('text/plain'));
+      },
+      [start, end, data] as const
+    );
 
   it('shows a chosen item in the box by its name, marked, with no kind or IDs, and sends it with its IDs', async () => {
     await mount();
@@ -406,16 +420,9 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     const cut = await clip('cut', 'Use '.length, 'Use @Roof install'.length);
     expect(cut['text/plain']).toBe('@Roof install');
     await expect.poll(draft).toBe('Use  here');
-    // Pasted back at the end, as the browser pastes: the paste event, then its words written in.
-    await page.evaluate((c) => {
-      const ta = document.querySelector('textarea')!;
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-      const data = new DataTransfer();
-      for (const [k, v] of Object.entries(c)) data.setData(k, v);
-      if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })))
-        document.execCommand('insertText', false, data.getData('text/plain'));
-    }, cut);
+    // Pasted back at the end.
+    const end = (await shownBox()).length;
+    await paste(end, end, cut);
     await expect.poll(draft).toBe(`Use  here${roof}`);
     expect(await marks()).toEqual(['@Roof install']);
     // Plain words pasted stay plain words.
@@ -450,19 +457,33 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await expect.poll(draft).toBe(`Use ${roof1} here`);
     for (let i = 0; i < 8 && (await draft()) !== `Use ${roof2} here`; i++) await redo();
     expect(await draft()).toBe(`Use ${roof2} here`);
-    // One pasted over the other of its name takes its place, though the box's words stay the same.
-    await page.evaluate((words) => {
-      const ta = document.querySelector('textarea')!;
-      ta.focus();
-      ta.setSelectionRange(4, 'Use @Roof install'.length);
-      const data = new DataTransfer();
-      data.setData('text/plain', '@Roof install');
-      data.setData('application/x-siteorigin-chat-draft', words);
-      if (ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })))
-        document.execCommand('insertText', false, '@Roof install');
-    }, roof1);
+    // One pasted over the other of its name takes its place, though the box's words stay the same; Undo and Redo of
+    // that paste swap them back and forth.
+    await paste(4, 'Use @Roof install'.length, { 'text/plain': '@Roof install', 'application/x-siteorigin-chat-draft': roof1 });
     await expect.poll(draft).toBe(`Use ${roof1} here`);
     expect(await shownBox()).toBe('Use @Roof install here');
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof2} here`);
+    await redo();
+    await expect.poll(draft).toBe(`Use ${roof1} here`);
+  });
+
+  it('replaces a mention with plain words pasted over it, even words that start with its name or read the same', async () => {
+    const roof = mentionToken({ kind: 'asset', assetId: 'a_roof1', label: 'Roof install' });
+    await mount(`Use ${roof} here`);
+    await box().click();
+    await paste(4, 'Use @Roof install'.length, { 'text/plain': '@Roof install please' });
+    await expect.poll(draft).toBe('Use @Roof install please here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    // The same words, plain: the box reads as before, and the mention is gone from it.
+    await paste(4, 'Use @Roof install'.length, { 'text/plain': '@Roof install' });
+    await expect.poll(draft).toBe('Use @Roof install here');
+    expect(await marks()).toEqual([]);
+    await undo();
+    await expect.poll(draft).toBe(`Use ${roof} here`);
+    expect(await marks()).toEqual(['@Roof install']);
   });
 
   it('shows a sent message’s mentions as chips of their names, not their tokens', async () => {

@@ -1619,9 +1619,11 @@
     display: flex;
     align-items: flex-end;
   }
-  .composer.answering textarea {
+  .composer.answering .composer-field {
     flex: 1;
     min-width: 0;
+  }
+  .composer.answering textarea {
     min-height: 40px;
     padding: 9px 4px 9px 12px;
   }
