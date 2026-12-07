@@ -585,7 +585,9 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await settled(two, 3);
       // One cart: the second tab added to the one the first made, though its own storage still shows none.
       expect(store.ops.filter((op) => op === 'CreateCart')).toHaveLength(1);
-      expect(store.sent.filter((s) => s.op === 'AddCartLines').map((s) => s.variables.cartId)).toEqual(['gid://shopify/Cart/hl-1?key=secret']);
+      expect(store.sent.filter((s) => s.op === 'AddCartLines').map((s) => s.variables.cartId)).toEqual([
+        'gid://shopify/Cart/hl-1?key=secret'
+      ]);
       expect(store.quantities()).toEqual({ Sand: 1, Ash: 2 });
       await two.evaluate(() => ((window as unknown as { late: boolean }).late = false));
       await settled(one, 3);
