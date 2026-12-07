@@ -47,6 +47,26 @@ if (process.platform === 'darwin') {
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
+step('Create component hands over to the code editor, and closing it returns to what opened it (#4120)');
+await win.locator('.rail [aria-label="Components"]').click();
+const newComponent = win.locator('.components-panel [data-cmp-new]');
+await newComponent.click();
+await win.getByRole('dialog', { name: 'Create component' }).getByRole('button', { name: 'New code component' }).click();
+await win.locator('.modal .cm-content').waitFor();
+await win.screenshot({ path: join(OUT, '39-new-code-from-components.png') });
+await win.locator('.modal').getByRole('button', { name: 'Cancel', exact: true }).click();
+await win.locator('.modal').waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.equal(await newComponent.evaluate((el) => el === document.activeElement), true, 'focus is back on New component')
+);
+
+step('the Project menu opens the code workspace (#4120)');
+await win.locator('.toolbar-project, .toolbar-mark').filter({ visible: true }).last().click();
+await win.getByRole('menuitem', { name: 'Code workspace…' }).click();
+await win.getByRole('navigation', { name: 'Project code' }).waitFor();
+await win.keyboard.press('Escape');
+await win.locator('.modal').waitFor({ state: 'detached' });
+
 step('a syntax error shows a diagnostic');
 await win.locator('.rail [aria-label="Insert"]').click();
 await win.getByRole('button', { name: 'New code component' }).click();
@@ -283,8 +303,8 @@ await win
 // A Layers pick leaves the right side as it is, and a project opened in this narrow window waits without the right
 // panel (#3765): the Inspector is shown, as a person would.
 await openInspector(win);
-await win.evaluate(() => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: 'component' })));
-await win.locator('#dock-panel-inspect').getByRole('button', { name: 'Edit code' }).first().click();
+// In the header (#4120), with the Component section left as it is.
+await win.locator('#dock-panel-inspect .insp-head').getByRole('button', { name: 'Edit code' }).click();
 await win.getByRole('tab', { name: 'Svelte source', selected: true }).waitFor();
 await assertTabsResolve(win, 'component source, as opened');
 await win.getByRole('tab', { name: 'Properties' }).click();

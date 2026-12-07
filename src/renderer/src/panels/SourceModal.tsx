@@ -12,11 +12,11 @@ import {
   type RefObject
 } from 'react';
 import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, PackagePlus, Sparkles } from 'lucide-react';
-import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast } from '../store';
+import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast, toast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { insert } from '../lib/actions';
+import { insert, insertPlan } from '../lib/actions';
 import { prepareCodeForSave } from '../lib/code';
 import { useAddPackage, type AddPackage, type AddingPackage } from '../lib/add-package';
 import { missingPackageOf } from '@shared/code-workspace';
@@ -1402,7 +1402,9 @@ export function NewCodeComponentModal() {
       if (!id) return setErrors([CREATE_FAILED]);
       if (checked.warnings?.length) warningsToast('Created', checked.warnings, id);
       setState({ modal: null });
-      await insert({ definitionId: id }, title);
+      // Nowhere to put it from here (a code component open in Component Studio): said, rather than nothing happening.
+      if (!insertPlan({ definitionId: id }).at) toast(`Created ${title}. There’s no place for it here, so add it from Insert.`, 'info');
+      else await insert({ definitionId: id }, title);
     } catch {
       setErrors([wrote ? CREATE_FAILED : CREATE_CHECK_FAILED]);
     } finally {

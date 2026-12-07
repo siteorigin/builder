@@ -228,4 +228,28 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await page.evaluate('window.__store.getState().modal.target')).toEqual({ collectionId: null });
     expect(errors).toEqual([]);
   });
+
+  it('starts a new code component from the command menu in Developer mode only (#4120)', async () => {
+    const search = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const option = page.getByRole('option', { name: /^New code component…/ });
+    const open = async (developerMode: boolean, readOnly: boolean) => {
+      await page.evaluate(
+        `window.__store.setState({ modal: null }); window.__store.setState((s) => ({ modal: { kind: 'cmdk' }, remote: { ...s.remote, phase: 'idle' }, settings: { ...s.settings, developerMode: ${developerMode}, ai: { enabled: true } }, snapshot: { ...s.snapshot, workspaceKey: 'w-code', readOnly: ${readOnly ? `{ reason: 'Another window has this project open.' }` : 'undefined'} } }))`
+      );
+      await search.fill('new code component');
+    };
+    await open(false, false);
+    await expect.poll(() => search.inputValue()).toBe('new code component');
+    expect(await option.count()).toBe(0);
+    await open(true, true);
+    await option.waitFor();
+    expect(await option.getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate('window.__store.getState().modal?.kind')).toBe('cmdk');
+    await open(true, false);
+    await option.waitFor();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate('window.__store.getState().modal?.kind')).toBe('new-code');
+    expect(errors).toEqual([]);
+  });
 });

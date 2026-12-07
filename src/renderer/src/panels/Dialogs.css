@@ -20,6 +20,16 @@
   .authoring-form > .field {
     margin-top: 4px;
   }
+  /* Create component's way to the code editor (#4120), apart from the form it doesn't use. */
+  .new-component-code {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
   .authoring-subject[data-tone='definition'] {
     background: var(--plum-soft);
     border-color: color-mix(in srgb, var(--plum) 32%, transparent);

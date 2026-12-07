@@ -1833,7 +1833,11 @@ export function Editor() {
         />
       )}
       {modal?.kind === 'page-source' && <PageSourceModal pageId={modal.pageId} />}
-      {modal?.kind === 'new-code' && <NewCodeComponentModal />}
+      {modal?.kind === 'new-code' && (
+        <DialogHandoff.Provider value={modal.opener ?? null}>
+          <NewCodeComponentModal />
+        </DialogHandoff.Provider>
+      )}
       {modal?.kind === 'new-component' && <NewComponentModal />}
       {modal?.kind === 'create-component' && <CreateComponentModal target={modal.ref} />}
       {modal?.kind === 'repeat-as-list' && <RepeatAsListModal target={modal.ref} workspaceKey={modal.workspaceKey} />}

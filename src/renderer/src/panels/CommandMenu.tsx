@@ -167,7 +167,7 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
  * whose changes it refuses too.
  */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:components']);
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'newcode', 'styles', 'paste', 'panel:insert', 'panel:components']);
 /** The selection's actions (#4196), in the order their shortcuts are listed in Settings. */
 const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: string; keywords: string; icon: ReactElement }> = [
   { command: 'duplicate', label: 'Duplicate', keywords: 'clone', icon: <CopyPlus /> },
@@ -659,6 +659,20 @@ export function CommandMenu() {
         icon: <Component />,
         run: () => setState({ modal: { kind: 'new-component' } })
       },
+      // Written by hand in the code editor (#4120), with Developer mode on.
+      ...(dev
+        ? [
+            {
+              id: 'newcode',
+              label: 'New code component…',
+              keywords: 'create component developer svelte source write by hand',
+              action: 'Write a component in the code editor',
+              group: 'Insert',
+              icon: <Code />,
+              run: () => setState({ modal: { kind: 'new-code' } })
+            }
+          ]
+        : []),
       // Not "Open AI chat", which reads as the provider OpenAI's.
       {
         id: 'ai',
@@ -1499,7 +1513,7 @@ export function CommandMenu() {
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.acts) return refusals[c.acts];
     if (c.id === 'inspector') return inspecting ? 'Already open' : undefined;
-    if (c.id === 'newpage' && readOnly) return 'Read-only';
+    if ((c.id === 'newpage' || c.id === 'newcode') && readOnly) return 'Read-only';
     // The files an import reads are the project's own computer's (#1964); one read at a time (#3691).
     if (c.id === 'import')
       return remote || role !== null ? 'Not in a live session' : readOnly ? 'Read-only' : importBusy ? IMPORT_READ_BUSY : undefined;

@@ -2,7 +2,7 @@ import { startingVariants, designLayers, selectedVariantStyles, designStyles } f
 import { structuralLooks, structuralResets } from '../../lib/structural-styles';
 import { propBindingSchema } from '@shared/bindings';
 import { useMemo } from 'react';
-import { Component, Repeat, SquareDashed } from 'lucide-react';
+import { Component, FileCode2, Repeat, SquareDashed } from 'lucide-react';
 import type {
   ProjectState,
   ComponentDefinition,
@@ -169,6 +169,7 @@ export function DefinitionNodeInspector({
   // The look's preview renders only while the Inspector is on screen: a hidden one would prepare it again on every change.
   const inspecting = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const canEditCode = useStore((s) => !!s.settings?.developerMode && !s.snapshot?.readOnly);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // Several layers selected together in Layers: Create would package only this one, so it is not offered.
   const several = useStore((s) => (s.layerSet ? (liveGroup(s)?.ids.length ?? 0) > 1 : false));
@@ -292,6 +293,8 @@ export function DefinitionNodeInspector({
         }
       : undefined;
   const placedDef = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  // A placed code component of the project's own, selected whole: Edit code in the header, as on a page (#4120).
+  const placedCode = canEditCode && !several && placedDef?.kind === 'code' && placedDef.owner === 'project' ? placedDef.id : null;
   // A button with words and no destination in the design: the site leaves it out of every placement, unless it changes
   // the component's UI state (a tab, a toggle), which makes it a real button.
   const fixedLink = node.kind === 'link' && !isBinding(node.link) ? (node.link as LinkValue | null | undefined) : undefined;
@@ -350,14 +353,30 @@ export function DefinitionNodeInspector({
         tone="definition"
         icon={isRoot ? <Component /> : elementKind(node).icon}
         actions={
-          designItems.length > 0 && (
-            <SelectionActions
-              title={title}
-              selection={create ?? designRef}
-              ask={false}
-              items={designItems}
-              group={several ? groupCount(designPlan!.group) : undefined}
-            />
+          (placedCode || designItems.length > 0) && (
+            <>
+              {placedCode && (
+                <Tooltip label="Edit code">
+                  <button
+                    className="icon-btn"
+                    aria-label="Edit code"
+                    data-edit-code
+                    onClick={() => setState({ modal: { kind: 'source', definitionId: placedCode } })}
+                  >
+                    <FileCode2 />
+                  </button>
+                </Tooltip>
+              )}
+              {designItems.length > 0 && (
+                <SelectionActions
+                  title={title}
+                  selection={create ?? designRef}
+                  ask={false}
+                  items={designItems}
+                  group={several ? groupCount(designPlan!.group) : undefined}
+                />
+              )}
+            </>
           )
         }
       >

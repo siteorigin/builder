@@ -984,6 +984,8 @@ const groupWhere = (all: Where[]): Where => {
 
 /** Saved components shown before "Show all", so a large library never buries the built-in catalogue. */
 const MINE_SHOWN = 4;
+/** What a search reads for New code component, which Developer mode adds to the results (#4120). */
+const NEW_CODE_SEARCH = { name: 'New code component', hay: 'new code component developer svelte source' };
 
 /** The tiles and results that open a larger preview beside the panel: sections and saved components. */
 const peekable = (kind?: string) => kind === 'section' || kind === 'block' || kind === 'component';
@@ -1767,7 +1769,15 @@ export function InsertPanel() {
   const shown = (it: Item) => ((fromTheme(it) && showVariants) || it.variant ? `${it.name} ${optionLabel(it)}` : it.name);
   // Search reaches every offered theme's components, whichever themes browsing shows.
   const results = searchItems([...mine, ...savedItems, ...allSections, ...patternItems, ...slotItems, ...elements], query, shown);
-  const current = results[Math.min(active, results.length - 1)];
+  // New code component is found by search too (#4120), listed after what can be inserted, so Enter's default stays an
+  // insert while there is one. Not for a live session's guest, who writes no code, nor over a read-only project.
+  const writesCode = dev && !guest && !snap.readOnly;
+  const offersCode = writesCode && searchItems([NEW_CODE_SEARCH], query).length > 0;
+  const total = results.length + (offersCode ? 1 : 0);
+  const at = Math.min(active, total - 1);
+  const codeActive = offersCode && at === results.length;
+  const current = codeActive ? undefined : results[at];
+  const writeCode = () => setState({ modal: { kind: 'new-code' } });
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
   const elementAt = insertionPoint('element', selection, snap, undefined, slotTarget);
@@ -1955,20 +1965,22 @@ export function InsertPanel() {
       e.preventDefault();
       e.stopPropagation();
       setQ('');
-    } else if (e.key === 'Enter' && current) {
+    } else if (e.key === 'Enter' && total) {
       e.preventDefault();
       // Scrolled out of view, the highlighted result is shown first rather than added unseen.
-      const row = document.getElementById(`${id}-r${results.indexOf(current)}`);
+      const row = document.getElementById(`${id}-r${at}`);
       const box = row?.getBoundingClientRect();
       const view = bodyRef.current?.getBoundingClientRect();
       if (row && box && view && (box.top < view.top - 1 || box.bottom > view.bottom + 1)) {
         row.scrollIntoView({ block: 'nearest' });
         return;
       }
-      if (!e.repeat) void add(current);
+      if (e.repeat) return;
+      if (current) void add(current);
+      else writeCode();
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
-      setActive((a) => Math.max(0, Math.min(results.length - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
+      setActive((a) => Math.max(0, Math.min(total - 1, a + (e.key === 'ArrowDown' ? 1 : -1))));
       setReveal((r) => r + 1);
     } else if (!query && e.key === 'ArrowDown') {
       // Down from an empty search goes into the palette.
@@ -2496,16 +2508,12 @@ export function InsertPanel() {
   };
   // In search, where every theme's components are listed together, the site theme's are named by it too.
   const groupLine = (it: Item) => (it.theme?.own && otherThemes.length ? `${it.group} from ${it.theme.name}` : it.group);
-  const found = query
-    ? results.length
-      ? `${results.length} result${results.length === 1 ? '' : 's'} for ${q.trim()}`
-      : `No matches for ${q.trim()}`
-    : '';
+  const found = query ? (total ? `${total} result${total === 1 ? '' : 's'} for ${q.trim()}` : `No matches for ${q.trim()}`) : '';
   const confirmed = added ? `Added ${added.name} ${added.where?.lead ?? ''} ${added.where ? placeText(added.where) : ''}` : '';
 
   // What the strip says next: the item about to be added and where it goes, else where the next one goes.
   // Under a confirmation there is room for one short line, so it names only the place: the tile in view says what.
-  const aim = query ? (current?.key ?? null) : (pointed ?? focused);
+  const aim = query ? (codeActive ? 'new' : (current?.key ?? null)) : (pointed ?? focused);
   const aimItem = aim && aim !== 'new' && aim !== 'new-component' && aim !== 'import' ? byKey.get(aim) : undefined;
   const next = !!added;
   const fallback: Kind = next
@@ -2518,7 +2526,7 @@ export function InsertPanel() {
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
   const aimTo = aimItem ? whereOf(aimItem) : null;
   const line: Line =
-    query && !results.length
+    query && !total
       ? { verb: '' }
       : aim === 'new'
         ? { verb: 'Opens the code editor to write a new component' }
@@ -2579,14 +2587,8 @@ export function InsertPanel() {
       <strong>Create component</strong>
     </button>
   );
-  const newCode = dev && (
-    <button
-      className="insert-tile new"
-      data-kind="new"
-      data-key="new"
-      onClick={() => setState({ modal: { kind: 'new-code' } })}
-      {...hover('new')}
-    >
+  const newCode = writesCode && (
+    <button className="insert-tile new" data-kind="new" data-key="new" onClick={writeCode} {...hover('new')}>
       <span className="ico">
         <Code />
       </span>
@@ -2620,13 +2622,13 @@ export function InsertPanel() {
       hint: getState().settings?.ai?.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI',
       onSelect: () => setState({ modal: { kind: 'new-component' } })
     },
-    ...(dev
+    ...(writesCode
       ? [
           {
             label: 'New code component',
             icon: <Code />,
             hint: 'In the code editor',
-            onSelect: () => setState({ modal: { kind: 'new-code' } })
+            onSelect: writeCode
           }
         ]
       : []),
@@ -2956,10 +2958,10 @@ export function InsertPanel() {
           ref={searchRef}
           className="input"
           role="combobox"
-          aria-expanded={!!query && results.length > 0}
-          aria-controls={query && results.length ? `${id}-results` : undefined}
+          aria-expanded={!!query && total > 0}
+          aria-controls={query && total ? `${id}-results` : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={query && current ? `${id}-r${results.indexOf(current)}` : undefined}
+          aria-activedescendant={query && total ? `${id}-r${at}` : undefined}
           placeholder="Search items to add"
           aria-label="Search items to add"
           value={q}
@@ -3039,8 +3041,8 @@ export function InsertPanel() {
               <LineText line={line} row={next} />
             </span>
           </Tooltip>
-          {query && current && typing && !refusalOf(current) && (
-            <Tooltip side="right" label="Enter adds it">
+          {query && (codeActive || (current && !refusalOf(current))) && typing && (
+            <Tooltip side="right" label={codeActive ? 'Enter opens it' : 'Enter adds it'}>
               <kbd className="kbd">↵</kbd>
             </Tooltip>
           )}
@@ -3076,7 +3078,7 @@ export function InsertPanel() {
         onScroll={onBodyScroll}
       >
         {query ? (
-          results.length ? (
+          total ? (
             <div
               className="insert-results"
               role="listbox"
@@ -3198,6 +3200,30 @@ export function InsertPanel() {
                   </div>
                 </Tooltip>
               ))}
+              {offersCode && (
+                <div
+                  id={`${id}-r${results.length}`}
+                  role="option"
+                  data-kind="new"
+                  data-key="new"
+                  aria-selected={codeActive}
+                  className={`insert-result${codeActive ? ' active' : ''}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseMove={() => active !== results.length && setActive(results.length)}
+                  onClick={writeCode}
+                >
+                  <span className="ico">
+                    <Code />
+                  </span>
+                  <span className="txt">
+                    <strong>New code component</strong>
+                    <small>
+                      <span className="sr-only">, </span>
+                      Opens the code editor
+                    </small>
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="insert-none">

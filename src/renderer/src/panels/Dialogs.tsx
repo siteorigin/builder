@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleMinus,
+  Code,
   Component,
   Copy,
   CornerDownRight,
@@ -63,7 +64,7 @@ import {
   toast,
   useStore
 } from '../store';
-import { Facts, Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
+import { dialogOpener, Facts, Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import {
   BlockedNote,
@@ -508,6 +509,10 @@ export function NewComponentModal() {
   useHeldFocus(input);
   const close = useCloseOwn();
   const [own] = useState(() => getState().modal);
+  // What opened this dialog, which New code component's takes over to give the focus back to.
+  const [opener] = useState(dialogOpener);
+  // Write it by hand instead (#4120), with Developer mode on.
+  const dev = useStore((s) => !!s.settings?.developerMode);
   // Opened from a search that found nothing, it starts with what was searched for, clipped to what a name may hold.
   const [name, setName] = useState(() => (own?.kind === 'new-component' && own.name ? own.name.trim().slice(0, NAME_MAX) : ''));
   const [description, setDescription] = useState('');
@@ -723,6 +728,15 @@ export function NewComponentModal() {
               onChange={(e) => setDescription(e.target.value.replace(/\s*\n\s*/g, ' '))}
             />
           </Field>
+          {dev && (
+            <div className="new-component-code">
+              <span className="muted">Writing the Svelte yourself?</span>
+              <button className="btn btn-sm" disabled={busy} onClick={() => setState({ modal: { kind: 'new-code', opener } })}>
+                <Code aria-hidden="true" />
+                New code component
+              </button>
+            </div>
+          )}
           {held && <BlockedNote block={held} id="new-component-held" live={false} />}
         </div>
       )}

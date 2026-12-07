@@ -720,6 +720,33 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await row.innerText()).toContain('Read-only');
   });
 
+  it('opens the code workspace from the Project menu in Developer mode, and not in a live session (#4120)', async () => {
+    const project = () => page.locator('.toolbar-project');
+    expect(await openMenu(project())).not.toContain('Code workspace…');
+    await page.keyboard.press('Escape');
+    await set({ settings: { developerMode: true } });
+    expect(await openMenu(project())).toContain('Code workspace…');
+    await page.getByRole('menuitem', { name: 'Code workspace…' }).click();
+    expect(
+      await page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal)
+    ).toEqual({
+      kind: 'code-workspace'
+    });
+    // A narrow window's App menu carries it with the project's other actions.
+    await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
+    await expect.poll(() => project().isVisible()).toBe(false);
+    // The App menu takes the rows on once the layout has been observed.
+    await expect
+      .poll(async () => {
+        const rows = await openMenu(mark());
+        await page.keyboard.press('Escape');
+        return rows;
+      })
+      .toContain('Code workspace…');
+    await set({ remote: { phase: 'joining' } });
+    expect(await openMenu(mark())).not.toContain('Code workspace…');
+  });
+
   it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
     expect(await openMenu(mark())).toEqual([

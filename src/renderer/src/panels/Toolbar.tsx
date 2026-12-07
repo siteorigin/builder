@@ -8,10 +8,10 @@ import {
   CircleAlert,
   Component,
   Copy,
+  Eye,
+  FileCode2,
   FileDown,
   FilePlus,
-  Plus,
-  Eye,
   FileText,
   FolderOpen,
   FolderSearch,
@@ -19,13 +19,16 @@ import {
   House,
   Keyboard,
   LayoutGrid,
+  LayoutTemplate,
   Library,
+  LoaderCircle,
   LogOut,
   Monitor,
   Moon,
   MousePointer2,
   Newspaper,
   Pencil,
+  Plus,
   Radio,
   Redo2,
   SearchCheck,
@@ -37,9 +40,7 @@ import {
   Sun,
   SunMoon,
   Tablet,
-  Undo2,
-  LoaderCircle,
-  LayoutTemplate
+  Undo2
 } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
@@ -276,6 +277,8 @@ export function Toolbar() {
   const header = useRef<HTMLElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const focusAfterMenu = useRef(false);
+  // Developer mode, outside a live session: the command menu's own condition for the code workspace.
+  const codeTools = useStore((s) => !!s.settings?.developerMode && s.remote.phase === 'idle');
   // Whether the Project menu is drawn: a narrow column lets it go (Toolbar.css), and the App menu then carries its rows.
   const [projectDrawn, setProjectDrawn] = useState(true);
   // Its own menu, open when it went, closed with it: focus then goes on to the crumbs that are drawn.
@@ -823,6 +826,10 @@ export function Toolbar() {
   projectRows.current = [
     { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
     { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
+    // The project's own code files, as the command menu offers them (#4120).
+    ...(codeTools
+      ? [{ label: 'Code workspace…', icon: <FileCode2 />, onSelect: () => setState({ modal: { kind: 'code-workspace' } }) }]
+      : []),
     { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
     // Both open Saved versions, at its name field, ready to type a version's name and save it. The undo list is the
     // dialog's other tab, Changes.

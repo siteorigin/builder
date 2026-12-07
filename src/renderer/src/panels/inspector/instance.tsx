@@ -556,6 +556,8 @@ export function InstanceInspector({
   // with that content. Not while other layers are selected with it: the menu's other commands act on them all.
   const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);
   const viewSource = () => setState({ modal: { kind: 'source', definitionId: def.id } });
+  // Code of the project's own, changeable from here, has Edit code in the header (#4120), not in the Component section.
+  const headerCode = dev && def.kind === 'code' && def.owner === 'project' && !designLocked && !plan?.several;
   // The copy's structure is now edited in source, so offer to open it straight away.
   const convertToCode = async () => {
     const r = await applyOps([{ type: 'component.convertToCode', owner, nodeId: node.id }], 'Convert to code');
@@ -905,7 +907,21 @@ export function InstanceInspector({
         tone={shell || owner.kind === 'template' ? 'shared' : 'local'}
         icon={shell ? owner.id === 'footer' ? <PanelBottom /> : <PanelTop /> : <Component />}
         actions={
-          <SelectionActions title={title} selection={selection} items={items} group={plan?.several ? groupCount(plan.group) : undefined} />
+          <>
+            {headerCode && (
+              <Tooltip label="Edit code">
+                <button className="icon-btn" aria-label="Edit code" data-edit-code onClick={viewSource}>
+                  <FileCode2 />
+                </button>
+              </Tooltip>
+            )}
+            <SelectionActions
+              title={title}
+              selection={selection}
+              items={items}
+              group={plan?.several ? groupCount(plan.group) : undefined}
+            />
+          </>
         }
       >
         <GroupScope plan={plan} title={title} />
@@ -1498,7 +1514,7 @@ export function InstanceInspector({
                 </button>
               </Tooltip>
             )}
-            {dev && (
+            {dev && !headerCode && (
               <button className="btn btn-sm" onClick={viewSource}>
                 <FileCode2 /> {def.kind === 'code' && def.owner === 'project' ? 'Edit code' : 'View source'}
               </button>

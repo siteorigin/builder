@@ -35,6 +35,7 @@ import {
   BookmarkPlus,
   ChevronRight,
   ClipboardCopy,
+  Code,
   Component,
   Copy,
   CornerDownRight,
@@ -1064,7 +1065,31 @@ export function ComponentsPanel() {
     </div>
   );
 
+  // Write a component by hand (#4120): offered where the Code filter finds none.
+  const newCodeButton = (
+    <button
+      type="button"
+      className="btn btn-sm"
+      data-cmp-new-code
+      disabled={readOnly}
+      onClick={() => setState({ modal: { kind: 'new-code' } })}
+    >
+      <Code aria-hidden="true" />
+      New code component
+    </button>
+  );
   const group = (g: ComponentsGroup): ReactNode => {
+    // The theme's code components can fill the Code filter while the site has none of its own: said, with the way in.
+    // A copy of the header or footer in code is the site's own too, listed in its own group.
+    const ownCode = () => library.some((e) => e.kind === 'code' && e.source !== 'saved' && e.def.owner === 'project');
+    if (g.id === 'own' && shownFilter === 'code' && !q.trim() && !nothingFound && !guest && !ownCode())
+      return section(
+        g,
+        <div className="cmp-empty" data-empty="code">
+          <p>This site has no code components of its own.</p>
+          <div className="cmp-empty-actions">{newCodeButton}</div>
+        </div>
+      );
     // A group the site has nothing in is left out, except Your components, which offers to make one.
     if (g.id === 'own' && noOwn) return narrowed ? null : section(g, ownEmpty);
     if (!g.rows.length) return null;
@@ -1074,7 +1099,7 @@ export function ComponentsPanel() {
   // A group's heading stays at the top of the list while its cards scroll under it, with how many it shows: all of
   // them, or how many of how many while the search or a filter narrows it. The theme's also names the theme.
   const section = (g: ComponentsGroup, body: ReactNode, sub?: ReactNode) => {
-    const shown = g.id === 'own' && noOwn ? null : g.rows.length === g.total ? `${g.total}` : `${g.rows.length} of ${g.total}`;
+    const shown = g.id === 'own' && !g.rows.length ? null : g.rows.length === g.total ? `${g.total}` : `${g.rows.length} of ${g.total}`;
     return (
       <section key={g.id} className="cmp-group" data-group={g.id} aria-labelledby={`cmp-group-${g.id}`}>
         <div className="cmp-group-head">
@@ -1237,6 +1262,7 @@ export function ComponentsPanel() {
                   {q.trim() ? 'Clear filter' : 'Show all'}
                 </button>
               )}
+              {shownFilter === 'code' && !guest && newCodeButton}
               {offerAi && (
                 <button className="btn btn-sm" disabled={readOnly} onClick={() => buildWithAi(q.trim() || undefined)}>
                   <Sparkles aria-hidden="true" />
