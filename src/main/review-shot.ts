@@ -16,11 +16,15 @@ import {
 } from '@shared/review-edition';
 import { integrationRequest, posthogScript } from '@shared/integrations';
 
-/** A DevTools Protocol session attached to one page. */
+/**
+ * A DevTools Protocol session attached to one page. `sessionId`: a session the page's own session attached to (one of
+ * its frames in a process of its own, Target.setAutoAttach with `flatten`), where a session can reach them; without
+ * it, the page's.
+ */
 export interface CdpPage {
-  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
   /** Listen to every event of the session; returns the way to stop. */
-  listen(listener: (method: string, params: Record<string, unknown>) => void): () => void;
+  listen(listener: (method: string, params: Record<string, unknown>, sessionId?: string) => void): () => void;
 }
 
 export type ReviewShot =

@@ -1,0 +1,154 @@
+/**
+ * The AI's check of a page's layout (inspect_layout, and the checks a run makes before and after its changes), measured
+ * by the main process (#4279): a load of the page measured by its bridge (main/layout-inspection-page, in a hidden
+ * window of main/layout-inspection-window), checked against the project as it is now, loaded once more when it looked
+ * behind, and its findings named as operations address them. Only structural and geometric evidence is collected; no
+ * pixels leave the app. Pure but for what `deps` gives, so it is tested without Electron.
+ */
+import type { InspectLayoutOptions } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import type { PaletteScheme } from '@shared/color-scheme';
+import { descOf } from '@shared/model';
+import {
+  attributeFindings,
+  elsewhere,
+  failedImages,
+  measuredTree,
+  missingImages,
+  missingSections,
+  notIndex,
+  staleImages
+} from '@shared/inspect-check';
+
+/**
+ * `pageId`: a page's ID, or a published collection entry's or a collection index's address (see measuredTree).
+ * `targets`: only these elements are measured; `focus`: only findings on these elements are listed.
+ */
+export type LayoutRequest = { requestId: string; pageId: string; width: number } & InspectLayoutOptions;
+
+/** One load of the page to measure (main/layout-inspection-page). `attempt`: the first, or the second after it looked behind. */
+export interface LayoutLoad {
+  url: string;
+  width: number;
+  scheme?: PaletteScheme;
+  requestId: string;
+  attempt: number;
+  /** The inspect command's payload, made once the page is ready. */
+  command: () => Record<string, unknown>;
+}
+
+export interface LayoutDeps {
+  /** The project as it is now: what the page is checked against. */
+  state(): ProjectState | undefined;
+  /** The preview's address while it is ready to serve pages, else null. */
+  preview(): string | null;
+  /** The palette a page is measured in (measuringScheme): the one asked for, else the canvas's; none with one palette. */
+  scheme(requested: unknown): PaletteScheme | undefined;
+  /** Measure one load of the page: the bridge's report, or why there is none. */
+  load(load: LayoutLoad): Promise<unknown>;
+  /** Wait `ms`, or less once the check is called off. */
+  pause(ms: number): Promise<void>;
+  /** Ask the page for how long it waited for its images and fonts, and the pictures it held (scripts/perf). */
+  timing?: boolean;
+}
+
+/** How long a page that looked behind is given before it is loaded again. */
+export const RETRY_MS = 1500;
+const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
+
+/**
+ * Measure a page for the AI at `req.width` CSS px. With `targets`, only those elements and what is inside them are
+ * measured (the report's `targets` lists each one's boxes, in order), beside what belongs to the page as a whole: its
+ * width, its runtime errors.
+ */
+export async function inspectLayoutPage(req: LayoutRequest, deps: LayoutDeps): Promise<unknown> {
+  const state = () => deps.state();
+  let report = await measure(req, 1, deps);
+  // A second look shows the same palette as the first, whatever the canvas switched to meanwhile.
+  const measuredIn = (report as { scheme?: unknown } | null)?.scheme;
+  if (measuredIn === 'light' || measuredIn === 'dark') req = { ...req, scheme: measuredIn };
+  // A page the dev server has not caught up with (a route created moments ago, sections just added, an image
+  // just changed) is missing some of its sections or images, or shows an image it no longer uses, and a file the
+  // server has not picked up yet fails to load; give it one more chance before reporting.
+  // An element asked for that rendered nowhere may be one the server has not shown yet, rather than one this width hides.
+  const unfound = (r: unknown) =>
+    Array.isArray((r as { targets?: unknown } | null)?.targets) &&
+    (r as { targets: Array<{ elements?: unknown[] } | null> }).targets.some((t) => !t?.elements?.length);
+  const behind = (r: unknown) =>
+    elsewhere(state(), req.pageId, r) ||
+    notIndex(state(), req.pageId, r) ||
+    missingSections(state(), req.pageId, r).length ||
+    missingImages(state(), req.pageId, r).length ||
+    staleImages(state(), req.pageId, r).length ||
+    unfound(r);
+  if (behind(report) || failedImages(report)) {
+    const first = report;
+    const absentOnly =
+      !failedImages(report) &&
+      !elsewhere(state(), req.pageId, report) &&
+      !notIndex(state(), req.pageId, report) &&
+      missingSections(state(), req.pageId, report).length === 0 &&
+      missingImages(state(), req.pageId, report).length === 0 &&
+      staleImages(state(), req.pageId, report).length === 0;
+    await deps.pause(RETRY_MS);
+    report = await measure(req, 2, deps);
+    // Asked again only because an element rendered nowhere: a second load that fails leaves the first one's answer.
+    if (absentOnly && (!report || typeof report !== 'object' || (report as { error?: unknown }).error)) report = first;
+  }
+  const missing = missingSections(state(), req.pageId, report);
+  const page = measuredTree(state(), req.pageId)?.tree;
+  // A load still showing the page from before an image change measured that old page, layout included: it is a
+  // check that could not run, not a result.
+  if (
+    (page && missing.length && missing.length === page.rootIds.length) ||
+    elsewhere(state(), req.pageId, report) ||
+    notIndex(state(), req.pageId, report) ||
+    missingImages(state(), req.pageId, report).length ||
+    staleImages(state(), req.pageId, report).length
+  )
+    report = { error: NOT_CAUGHT_UP };
+  if (report && typeof report === 'object') {
+    // The section and image address lists are only for these checks; they are not evidence for the AI.
+    delete (report as { sections?: unknown }).sections;
+    delete (report as { archive?: unknown }).archive;
+    delete (report as { settled?: unknown }).settled;
+    delete (report as { pictures?: unknown }).pictures;
+    delete (report as { images?: { sources?: unknown } }).images?.sources;
+    // Each finding names the element to change as operations address it, against the project measured.
+    attributeFindings(state(), report);
+  }
+  return report;
+}
+
+/** One load of the page, against the project and preview as they are now. */
+async function measure(req: LayoutRequest, attempt: number, deps: LayoutDeps): Promise<unknown> {
+  const preview = deps.preview();
+  const page = measuredTree(deps.state(), req.pageId);
+  if (!preview) return { error: 'The preview is not running.' };
+  if (!page) return { error: 'There is no such page on the site.' };
+  return deps.load({
+    url: preview + page.route,
+    width: req.width,
+    // The palette the page is measured in, set on the frame before the page loads (#2001).
+    scheme: deps.scheme(req.scheme),
+    requestId: req.requestId,
+    attempt,
+    command: () => {
+      // Elements asked for are found as the canvas finds a selection, against the project as it is now.
+      const now = deps.state();
+      const targets = Array.isArray(req.targets) && now ? req.targets.map((t) => descOf(now, t)) : undefined;
+      // `focus`: only findings on these elements are listed (validate_project narrowed to them).
+      const focus = Array.isArray(req.focus) ? req.focus : undefined;
+      // `animations`: an entrance under way is let end, so a box part way in is not measured as overflow.
+      return {
+        requestId: req.requestId,
+        ctx: page.ctx,
+        rootIds: [...page.tree.rootIds],
+        animations: true,
+        ...(deps.timing ? { timing: true } : {}),
+        ...(targets ? { targets } : {}),
+        ...(focus ? { focus } : {})
+      };
+    }
+  });
+}
