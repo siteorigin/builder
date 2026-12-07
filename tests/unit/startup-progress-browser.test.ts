@@ -1,0 +1,408 @@
+/**
+ * The canvas shows how far a project's first page has got while it is on its way (#4403): a short bar and the phase,
+ * over the outline and over the picture standing in for the page (the one kept from the last opening, #1766, or a new
+ * project's starter page while its website tools are set up, #3832), from the preview starting to the page ready. It is
+ * only a sign: it takes no pointer events, moves nothing, says nothing to screen readers, stands still with motion
+ * reduced, and is gone in the commit the page is ready, or a card has something to say. The real Canvas, store and
+ * styles run in a real browser, under a frame that speaks the bridge's protocol and a preload that hands out pictures.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import type { KeptFrame, KeptPageInfo } from '@shared/kept-page';
+import type { PreviewStartStep } from '@shared/preview-start';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://startup-progress.test';
+const PREVIEW = 'http://preview.startup-progress.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'window.mount = (state, packs, over) => {',
+  '  registerPacks(packs);',
+  '  flushSync(() => useStore.setState({',
+  "    screen: 'editor', mode: 'edit', zoom: 1, viewport: 900, pageId: state.site.homePageId, frameReady: false, previewIssue: null,",
+  "    runtime: over.runtime ?? { state: 'idle' }, ...(over.store ?? {}),",
+  "    snapshot: { workspaceKey: '/sites/acme#1', dir: '/sites/acme', state, assetUsage: {}, missingAssets: [], conflicts: [], diagnostics: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null, ...(over.snapshot ?? {}) }",
+  '  }));',
+  "  const root = createRoot(document.getElementById('stage'));",
+  '  flushSync(() => root.render(h(Canvas)));',
+  '};',
+  'window.so = {',
+  '  set: (p) => flushSync(() => useStore.setState(p)),',
+  // Another opening, as App's openSnapshot puts it in place: its snapshot and runtime, the frame not ready, no page problem.
+  '  reopen: (snapshot, runtime) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, ...snapshot }, runtime, frameReady: false, previewIssue: null })))',
+  '};'
+].join('\n');
+
+/**
+ * The preload bridge: the picture kept of the project and the starter's page, as the test sets them, made into PNGs
+ * here and decoded by the canvas's own hooks; the perf bridge keeps the editor's marks. Every other call answers a
+ * promise of nothing.
+ */
+const BRIDGE = `
+  window.perfRecords = [];
+  window.builderPerf = { send: (record) => window.perfRecords.push(record) };
+  window.asked = [];
+  window.pictures = { kept: null, starter: false };
+  async function png(w, h) {
+    const c = new OffscreenCanvas(w, h);
+    const g = c.getContext('2d');
+    g.fillStyle = '#d33';
+    g.fillRect(0, 0, w, h);
+    return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  }
+  const answers = {
+    'projects.keptPicture': async (dir) => {
+      window.asked.push({ kind: 'kept', dir });
+      const k = window.pictures.kept;
+      return k ? { token: k.token, bytes: await png(k.pixelWidth, k.pixelHeight), type: 'image/png' } : null;
+    },
+    'project.starterPicture': async (opening, frame) => {
+      window.asked.push({ kind: 'starter', opening, frame });
+      if (!window.pictures.starter) return null;
+      const w = Math.round(frame.width * frame.scale);
+      const h = Math.round(frame.height * frame.scale);
+      return { info: { ...frame, token: 's'.repeat(64), pixelWidth: w, pixelHeight: h }, bytes: await png(w, h), type: 'image/png' };
+    }
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) =>
+      path === 'on' || path.endsWith('.on') ? () => {} : answers[path] ? answers[path](...args) : (window.asked.push({ kind: path }), Promise.resolve(undefined))
+  });
+  window.builder = any('');
+`;
+
+/** The page in the frame: it keeps the editor's commands and sends reports as the preview's bridge does. */
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
+  window.got = [];
+  addEventListener('message', (e) => window.got.push(e.data));
+  window.send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*');
+</script></body>`;
+
+/** The editor's styles, in its cascade order (styles/index.css). */
+const css = [
+  '@layer tokens, reset, base, primitives, layout, components;',
+  ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css'],
+  'components/EditorSkeleton.css',
+  'panels/PreviewStatus.css',
+  'panels/Canvas.css'
+]
+  .map((n) => (n.startsWith('@') ? n : readFileSync(resolve('src/renderer/src', n), 'utf8')))
+  .join('\n');
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'startup-progress',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The canvas did not bundle');
+  return chunk.code;
+}
+
+type Box = { left: number; top: number; width: number; height: number };
+type Shown = { phase: string | null; text: string | null } | null;
+type Asked = { kind: string; dir?: string; opening?: string; frame?: KeptFrame };
+type Global = {
+  mount(state: unknown, packs: unknown, over: unknown): void;
+  so: { set(p: unknown): void; reopen(snapshot: unknown, runtime: unknown): void };
+  asked: Asked[];
+  pictures: { kept: KeptPageInfo | null; starter: boolean };
+  perfRecords: { kind: string; name: string }[];
+};
+
+describe.skipIf(!browserInstalled)('the progress over a project’s first page (#4403)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let state: ReturnType<typeof createStarterState>;
+  let home: { id: string; route: string };
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.clock.install();
+    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>html,body{margin:0}</style><style>${css}</style><body><div id="stage" style="position:absolute;left:0;top:0;width:1100px;height:800px;display:flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    state = createStarterState('business', 'Acme', false);
+    const p = state.pages[state.site.homePageId];
+    home = { id: p.id, route: p.route };
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const mount = (over: { runtime?: unknown; snapshot?: unknown; store?: unknown } = {}) =>
+    page.evaluate(([s, packs, o]) => (globalThis as unknown as Global).mount(s, packs, o), [state, listThemes(), over] as unknown[]);
+  const set = (p: unknown) => page.evaluate((x) => (globalThis as unknown as Global).so.set(x), p);
+  const reopen = (snapshot: unknown, runtime: unknown) =>
+    page.evaluate(([s, r]) => (globalThis as unknown as Global).so.reopen(s, r), [snapshot, runtime] as const);
+  const steps = (...names: PreviewStartStep[]) => names.map((step, i) => ({ step, at: 1000 + i }));
+  /** The progress as shown now: its phase and words, or null when there is none. */
+  const shown = () =>
+    page.evaluate<Shown>(() => {
+      const el = document.querySelector('[data-testid="startup-progress"]');
+      return el ? { phase: el.getAttribute('data-phase'), text: el.textContent } : null;
+    });
+  const rect = (sel: string) =>
+    page.evaluate<Box | null>((s) => {
+      const r = document.querySelector(s)?.getBoundingClientRect();
+      return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+    }, sel);
+  const filled = () => page.evaluate<number>(() => document.querySelector('.startup-progress-fill')!.getBoundingClientRect().width);
+  const visible = (testId: string) => page.getByTestId(testId).isVisible();
+  /** The frame showing the preview's page, once the canvas has given it one. */
+  const frame = async (): Promise<Frame> => {
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(PREVIEW + '/'))).toBe(true);
+    const f = page.frames().find((x) => x.url().startsWith(PREVIEW + '/'))!;
+    await f.waitForFunction("typeof window.send === 'function'");
+    return f;
+  };
+  const send = (f: Frame, type: string, payload: Record<string, unknown>) =>
+    f.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
+  const marks = (name: string) =>
+    page.evaluate((n) => (globalThis as unknown as Global).perfRecords.filter((r) => r.kind === 'mark' && r.name === n).length, name);
+  /** The frame the canvas draws the home page in, as it asks the main process to picture a starter's page at. */
+  const frameAsked = async (): Promise<KeptFrame> => {
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as Global).asked.some((a) => a.kind === 'starter'))).toBe(true);
+    return page.evaluate(() => (globalThis as unknown as Global).asked.find((a) => a.kind === 'starter')!.frame!);
+  };
+
+  it('says the start as a whole, then each step its process reports, then the page opening, over the outline', async () => {
+    // A preview not started yet, as an early start the opening has not taken over shows: no steps to go on.
+    await mount({ runtime: { state: 'idle' } });
+    expect(await page.getByTestId('canvas-skeleton').count()).toBe(1);
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    const before = await filled();
+    await set({ runtime: { state: 'starting', attempt: 1 } });
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    await set({ runtime: { state: 'starting', attempt: 1, steps: steps('process') } });
+    expect(await shown()).toEqual({ phase: 'process', text: 'Starting the preview process…' });
+    const process = await filled();
+    await set({ runtime: { state: 'starting', attempt: 1, steps: steps('process', 'loading') } });
+    expect(await shown()).toEqual({ phase: 'loading', text: 'Loading Vite…' });
+    const loading = await filled();
+    expect(process).toBeGreaterThan(before);
+    expect(loading).toBeGreaterThan(process);
+    // The preview running and the page given to the frame: the page opening, until it is ready.
+    await set({ runtime: { state: 'ready', url: PREVIEW } });
+    const f = await frame();
+    expect(await shown()).toEqual({ phase: 'opening', text: 'Opening page…' });
+    expect(await filled()).toBeGreaterThan(loading);
+    await send(f, 'ready', { path: home.route, title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    // Gone in the commit the page is ready, while the outline still lifts off it.
+    expect(await shown()).toBeNull();
+    expect(await page.locator('.canvas-skeleton.leaving').count()).toBe(1);
+  });
+
+  it('sits over the page’s top-left corner in the strip above it, at Fit and at a set zoom', async () => {
+    await mount({ runtime: { state: 'starting' }, store: { zoom: 'fit', viewport: 1280 } });
+    for (const [zoom, viewport] of [
+      ['fit', 1280],
+      ['fit', 390],
+      [0.75, 900]
+    ] as const) {
+      await set({ zoom, viewport });
+      const sheet = (await rect('.sk-page'))!;
+      const bar = (await rect('[data-testid="startup-progress"]'))!;
+      expect(Math.abs(bar.left - sheet.left)).toBeLessThanOrEqual(1);
+      // In the strip: clear of the page below it, and inside the page's width.
+      expect(bar.top + bar.height).toBeLessThanOrEqual(sheet.top);
+      expect(bar.left + bar.width).toBeLessThanOrEqual(sheet.left + sheet.width + 1);
+    }
+  });
+
+  it('takes no pointer events, says nothing to screen readers, and stands still with motion reduced', async () => {
+    await mount({ runtime: { state: 'starting', attempt: 1, steps: steps('process') } });
+    const facts = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="startup-progress"]') as HTMLElement;
+        const label = el.querySelector('.startup-progress-label')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(label.left + label.width / 2, label.top + label.height / 2);
+        return {
+          hidden: el.getAttribute('aria-hidden'),
+          pointer: getComputedStyle(el).pointerEvents,
+          hitInside: !!hit && el.contains(hit),
+          speaks: el.querySelectorAll('[role], [aria-live], [tabindex], button, a, input').length,
+          moving: el.getAnimations({ subtree: true }).length
+        };
+      });
+    expect(await facts()).toEqual({ hidden: 'true', pointer: 'none', hitInside: false, speaks: 0, moving: 1 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await facts()).toEqual({ hidden: 'true', pointer: 'none', hitInside: false, speaks: 0, moving: 0 });
+    // It says the phase where the outline's own caption would have said the preview is loading: never both.
+    expect(await page.locator('.sk-caption').count()).toBe(0);
+    expect(await shown()).toEqual({ phase: 'process', text: 'Starting the preview process…' });
+  });
+
+  it('stands over the picture kept of the page through its first screen, with the picture’s marks as they were', async () => {
+    // The frame the page is drawn in, as the canvas asks a starter's page to be pictured at; then the project opened
+    // again with its page kept at that frame.
+    await mount({ runtime: { state: 'starting' }, snapshot: { starterPage: { pageId: home.id, route: home.route } } });
+    const at = await frameAsked();
+    const kept: KeptPageInfo = {
+      ...at,
+      token: 'k'.repeat(64),
+      pixelWidth: Math.round(at.width * at.scale),
+      pixelHeight: Math.round(at.height * at.scale)
+    };
+    await page.evaluate((k) => void ((globalThis as unknown as Global).pictures.kept = k), kept);
+    await reopen({ workspaceKey: '/sites/acme#2', starterPage: undefined, keptPage: kept }, { state: 'starting' });
+    await page.getByTestId('kept-page').waitFor();
+    expect(await marks('canvas.keptPageShown')).toBe(1);
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    // At the frame's own corner, measured.
+    const box = (await rect('.frame-box'))!;
+    const bar = (await rect('[data-testid="startup-progress"]'))!;
+    expect(Math.abs(bar.left - box.left)).toBeLessThanOrEqual(1);
+    expect(bar.top + bar.height).toBeLessThanOrEqual(box.top);
+    // Nothing under it moves for it, and what the pointer meets there is what it meets without it.
+    const under = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="startup-progress"]')!;
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2);
+        const box = (s: string) => JSON.stringify(document.querySelector(s)!.getBoundingClientRect());
+        return { hit: hit?.className ?? null, frame: box('.frame-box'), picture: box('.kept-page'), wrap: box('.frame-wrap') };
+      });
+    const withIt = await under();
+    await page.evaluate(() => void ((document.querySelector('[data-testid="startup-progress"]') as HTMLElement).style.display = 'none'));
+    expect(await under()).toEqual(withIt);
+    await page.evaluate(() => void ((document.querySelector('[data-testid="startup-progress"]') as HTMLElement).style.display = ''));
+
+    await set({ runtime: { state: 'ready', url: PREVIEW } });
+    const f = await frame();
+    expect(await shown()).toEqual({ phase: 'opening', text: 'Opening page…' });
+    // The page says it is ready under the picture: the canvas marks it ready as always, and holds the picture (and the
+    // progress) until its first screen is drawn.
+    await send(f, 'ready', { path: home.route, title: 'Home' });
+    await expect.poll(() => f.evaluate<boolean>("window.got.some((m) => m.type === 'firstScreen')")).toBe(true);
+    expect(await marks('canvas.ready')).toBe(1);
+    expect(await shown()).toEqual({ phase: 'opening', text: 'Opening page…' });
+    expect(await page.locator('main.canvas[data-frame="ready"]').count()).toBe(0);
+    await send(f, 'firstScreen', {});
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    expect(await shown()).toBeNull();
+    expect(await page.getByTestId('kept-page').count()).toBe(0);
+    expect(await marks('canvas.keptPageShown')).toBe(1);
+    expect(await marks('canvas.ready')).toBe(1);
+  });
+
+  it('says a new project’s website tools are being set up once its starter’s page stands in, not before', async () => {
+    await page.evaluate(() => void ((globalThis as unknown as Global).pictures.starter = true));
+    await mount({
+      runtime: { state: 'preparing', message: 'Installing the website tools…' },
+      snapshot: { starterPage: { pageId: home.id, route: home.route } }
+    });
+    // Until the starter's page is pictured, the setup has its card.
+    expect(await shown()).toBeNull();
+    expect(await visible('preview-preparing')).toBe(true);
+    await page.getByTestId('kept-page').waitFor();
+    expect(await shown()).toEqual({ phase: 'setup', text: 'Setting up website tools…' });
+    expect(await page.getByTestId('preview-preparing').count()).toBe(0);
+    await set({ runtime: { state: 'starting', attempt: 1, steps: steps('process', 'natives') } });
+    expect(await shown()).toEqual({ phase: 'natives', text: 'Loading native binaries…' });
+  });
+
+  it('gives way to the card once a start runs long, timed for each opening on its own', async () => {
+    await mount({ runtime: { state: 'starting', attempt: 1, steps: steps('process') } });
+    await page.clock.runFor(14_800);
+    expect((await shown())?.phase).toBe('process');
+    // Another project opened just before the last one's start would have run long, its early start not taken over yet.
+    await reopen({ workspaceKey: '/sites/harbour#1', dir: '/sites/harbour' }, { state: 'idle' });
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    await page.clock.runFor(400);
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    // Its own start taken over is the same wait, timed from its opening.
+    await set({ runtime: { state: 'starting', attempt: 7, steps: steps('process', 'loading') } });
+    await page.clock.runFor(14_000);
+    expect((await shown())?.phase).toBe('loading');
+    await page.clock.runFor(1_000);
+    expect(await shown()).toBeNull();
+    expect(await visible('preview-starting')).toBe(true);
+  });
+
+  it('gives way to the card for a stop or a preview that cannot run, and comes back for a start tried again', async () => {
+    await mount({ runtime: { state: 'starting', attempt: 1, steps: steps('process') } });
+    await set({ runtime: { state: 'error', message: 'Vite could not start.' } });
+    expect(await shown()).toBeNull();
+    expect(await visible('preview-stopped')).toBe(true);
+    await page.getByTestId('preview-stopped').getByRole('button', { name: 'Try again' }).click();
+    await set({ runtime: { state: 'starting', attempt: 2 } });
+    expect(await shown()).toEqual({ phase: 'starting', text: 'Starting preview…' });
+    await set({ runtime: { state: 'unavailable', message: 'This folder cannot be previewed.' } });
+    expect(await shown()).toBeNull();
+    expect(await visible('preview-unavailable')).toBe(true);
+  });
+
+  it('is gone for a page that failed to open, and while it is retried', async () => {
+    await mount({ runtime: { state: 'ready', url: PREVIEW } });
+    await frame();
+    expect((await shown())?.phase).toBe('opening');
+    await set({ previewIssue: 'This page couldn’t be previewed.' });
+    expect(await shown()).toBeNull();
+    await page
+      .getByRole('group', { name: 'Page problem' })
+      .getByRole('button', { name: /Try again/ })
+      .click();
+    expect(await shown()).toBeNull();
+  });
+
+  it('is never shown over a project followed from another computer, whose preview is the host’s', async () => {
+    await mount({ runtime: { state: 'starting', attempt: 1, steps: steps('process') }, snapshot: { workspaceKey: 'remote:host-1' } });
+    expect(await shown()).toBeNull();
+    await set({ runtime: { state: 'ready', url: PREVIEW } });
+    await frame();
+    expect(await shown()).toBeNull();
+  });
+});
