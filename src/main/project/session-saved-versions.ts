@@ -22,7 +22,15 @@ import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
-import type { AiTurnReview, CloudCopy, RestoreVersionResult, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
+import type {
+  AiTurnReview,
+  CloudCopy,
+  RestoreVersionResult,
+  TurnLaterChange,
+  UnversionedWork,
+  VersionReview,
+  VersionsInfo
+} from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
 import { anchorsInUse, displayName } from '@engine/tree';
@@ -419,6 +427,91 @@ export function versionsInfo(session: SavedVersionsHost): VersionsInfo {
   timing();
   session.versionsShown = { store, versions: store.versions, problem: store.problem, sizes: store.sizesChanged, info };
   return info;
+}
+
+/**
+ * What the reminder to save a version compares (#4621): neither the brief nor the publication record, which no version
+ * holds, nor the manifest, whose fields outside History a restore keeps as they are now.
+ */
+const UNCOMPARED = new Set([BRIEF_FILE, PUBLISHED_FILE, MANIFEST_FILE]);
+
+/** One opening's record of the reminder's work, kept beside its session (unversionedWork). */
+interface UnversionedMemo {
+  /** What the last answer was worked out from: the revision and History's place in it, and the versions listed. */
+  key: string;
+  versions: readonly SavedVersion[] | null;
+  /** Each listed version's documents, as one string to compare (fingerprint). */
+  prints: Map<SavedVersion, string>;
+  /** Each document's text as it was last hashed, and that hash: a document left alone is not hashed again. */
+  texts: Map<string, { text: string; hash: string }>;
+  /** The revision the site last matched a saved version at: only the steps after it are work no version holds. */
+  cleanAt: number;
+  /** When this opening first saw the site match no saved version since it last did: the oldest work it knows of. */
+  seen: string | null;
+  result: UnversionedWork | null;
+}
+
+const unversionedMemos = new WeakMap<SavedVersionsHost, UnversionedMemo>();
+
+/** Documents, by path, as one string that is the same for the same documents whatever their order. */
+function fingerprint(docs: Iterable<[string, string]>): string {
+  return JSON.stringify([...docs].filter(([p]) => !UNCOMPARED.has(p)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * Work no saved version holds (#4621): null while the site's documents are exactly those of a saved version, any of
+ * them (after restoring an older one, the newest is the way back from it), and in a project open read-only or whose
+ * versions can't be read. Otherwise when the oldest of that work was made and how many History steps it takes: the
+ * applied steps made since the newest version was saved, or since the site last matched one in this opening. A coalesced
+ * step's time moves on as it is added to, so what this opening first saw is the oldest it can be. Worked out again only
+ * once the documents, History or the versions listed changed, hashing only the documents that changed.
+ */
+export function unversionedWork(session: SavedVersionsHost): UnversionedWork | null {
+  const store = session.versions;
+  if (session.readOnly || store.problem) return null;
+  let memo = unversionedMemos.get(session);
+  if (!memo) {
+    memo = { key: '', versions: null, prints: new Map(), texts: new Map(), cleanAt: 0, seen: null, result: null };
+    unversionedMemos.set(session, memo);
+  }
+  // The documents hold the AI's provisional work while it runs: what was said before it stands until it is kept or not.
+  if (session.activeRun) return memo.result;
+  const h = session.history;
+  const last = h.entries[h.entries.length - 1];
+  const key = `${session.revision}:${h.cursor}:${h.entries.length}:${last?.id ?? ''}:${last?.revision ?? ''}`;
+  if (memo.key === key && memo.versions === store.versions) return memo.result;
+  if (memo.versions !== store.versions) {
+    const prints = new Map<SavedVersion, string>();
+    for (const v of store.versions) prints.set(v, memo.prints.get(v) ?? fingerprint(Object.entries(v.docs)));
+    memo.prints = prints;
+    memo.versions = store.versions;
+  }
+  memo.key = key;
+  const texts = new Map<string, { text: string; hash: string }>();
+  const hashes: Array<[string, string]> = [];
+  for (const [path, text] of session.docs) {
+    if (UNCOMPARED.has(path)) continue;
+    const was = memo.texts.get(path);
+    const hash = was && was.text === text ? was.hash : sha(text);
+    texts.set(path, { text, hash });
+    hashes.push([path, hash]);
+  }
+  memo.texts = texts;
+  const now = fingerprint(hashes);
+  if ([...memo.prints.values()].includes(now)) {
+    memo.cleanAt = session.revision;
+    memo.seen = null;
+    return (memo.result = null);
+  }
+  const cutoff = Math.max(memo.cleanAt, ...store.versions.map((v) => v.revision));
+  const steps = h.entries.slice(0, h.cursor).filter((e) => e.revision > cutoff);
+  // A project with no saved version yet that no step has changed is as it was made: there is nothing to keep.
+  if (!store.versions.length && !steps.length) return (memo.result = null);
+  memo.seen ??= new Date().toISOString();
+  const since = steps.reduce((oldest, e) => (Date.parse(e.time) < Date.parse(oldest) ? e.time : oldest), memo.seen);
+  const edits = Math.max(1, steps.length);
+  if (memo.result?.since === since && memo.result.edits === edits) return memo.result;
+  return (memo.result = { since, edits });
 }
 
 /** Why a version can't be saved or restored now, if so. */

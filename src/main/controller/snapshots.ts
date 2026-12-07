@@ -152,6 +152,7 @@ export class SnapshotFeed {
       revision: s.revision,
       history: s.historyInfo(),
       versions: s.versionsInfo(),
+      unversioned: s.unversionedWork(),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
       diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
       runtime: this.peers.lifecycle.runtimeStatus(),

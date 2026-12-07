@@ -24,6 +24,7 @@ import type {
   SavedCopy,
   SaveFailure,
   StorageInfo,
+  UnversionedWork,
   VersionReview,
   VersionsInfo
 } from '@shared/api';
@@ -3058,6 +3059,10 @@ export class ProjectSession extends EventEmitter {
 
   versionsInfo(): VersionsInfo {
     return savedVersions.versionsInfo(this.host);
+  }
+  /** Work no saved version holds yet (#4621), for the toolbar's reminder to save one. */
+  unversionedWork(): UnversionedWork | null {
+    return savedVersions.unversionedWork(this.host);
   }
   private versionsBlocked(): Promise<string | null> {
     return savedVersions.versionsBlocked(this.host);
