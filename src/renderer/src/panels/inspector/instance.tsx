@@ -1248,7 +1248,7 @@ export function InstanceInspector({
         </CountsLinks.Provider>
       </Section>
       <PlacedSlotsSection state={state} owner={owner} node={node} selection={selection} onSelect={selectAndFocus} level={LEVEL} />
-      <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onStyle} />
+      <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onShownStyle} />
       {axes.length > 0 && (
         <Section title="Design" id="design" level={LEVEL}>
           {axes.map(([axisId, axis]) => (

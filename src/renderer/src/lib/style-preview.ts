@@ -28,10 +28,10 @@ import {
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
-import { overrideWeight } from '@generator/style-rules';
+import { framedDecls, overrideWeight, ruleFrame } from '@generator/style-rules';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { repeatedPartList } from '@shared/item-styles';
 import { treeFor } from '@shared/model';
+import { sendingHeldPicks } from './pick-gate';
 import { overrideClass, pageNodeClass } from '@shared/component-names';
 
 /**
@@ -171,8 +171,8 @@ interface Target {
   cls: string;
   /** The code whose own important values beat the saved rule, when the rule reaches what a code component renders. */
   code?: ReturnType<typeof codeAt>;
-  /** The element is a picture, whose box the stylesheet may write in a frame of its own. */
-  image: boolean;
+  /** How the stylesheet frames the element's box, which rewrites some of its declarations (see framedDecls). */
+  frame: ReturnType<typeof ruleFrame>;
 }
 
 function previewTarget(p: StylePick): Target | null {
@@ -190,7 +190,7 @@ function previewTarget(p: StylePick): Target | null {
       times: 1,
       important: false,
       cls: pageNodeClass(node.id),
-      image: node.kind === 'image'
+      frame: ruleFrame(p.state, undefined, node)
     };
   }
   const partId = p.partId;
@@ -204,11 +204,21 @@ function previewTarget(p: StylePick): Target | null {
     if (!codeTakesOverrides(def)) return null;
     // A design converted to code styles the design's parts as the design did (see the generator's stylesCode).
     if (designCalled(p.state, def)) return null;
-    // One rule for every copy of a repeated part, which the page marks by the copy it is: left to the save.
-    if (partId !== 'root' && repeatedPartList(def, partId)) return null;
+    // The page finds the root by a class it gives only beside the root's own: a placement with no root style yet is
+    // given none (see the generator's emitInstance), so its first waits for its save.
+    if (partId === 'root' && !Object.hasOwn(node.overrides ?? {}, 'root')) return null;
+    // A repeated part's rule reaches every copy (one item's own styles, which outrank it, are left to the save above).
     const ref = partId === 'root' ? placement : pickRef(p.owner, node.id, partId, p.state);
     return ref
-      ? { ref, styles: node.overrides?.[partId] ?? {}, times, important, cls: overrideClass(node.id, partId), code: def, image: false }
+      ? {
+          ref,
+          styles: node.overrides?.[partId] ?? {},
+          times,
+          important,
+          cls: overrideClass(node.id, partId),
+          code: def,
+          frame: ruleFrame(p.state, def, undefined, node, partId)
+        }
       : null;
   }
   if (def.kind !== 'managed' || !def.tree) return null;
@@ -223,7 +233,7 @@ function previewTarget(p: StylePick): Target | null {
     important,
     cls: overrideClass(node.id, partId),
     code: important ? codeAt(p.state, at) : undefined,
-    image: at.kind === 'image'
+    frame: ruleFrame(p.state, def, at, node, partId)
   };
 }
 
@@ -251,12 +261,12 @@ export function stylePreview(p: StylePick): StyleShow | null {
   const fallback = styleFallbackCss(p.property, value);
   const shift = p.property === 'translateX' || p.property === 'translateY';
   if (wideOnlyStyle(p.property, value, true) || (fallback.length && !shift) || styleReducedMotionCss(p.property, value).length) return null;
-  const decls = styleToCss(p.property, value).map(split);
+  // As the stylesheet writes them for the element's box: a picture in a frame of its own is laid out at its content's
+  // width where it would be auto (see framedDecls).
+  const decls = framedDecls(t.frame, styleToCss(p.property, value)).map(split);
   const base = fallback.map(split);
   if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d) || base.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
-  // A picture in a frame of its own is laid out at its content's width where it would be auto (see framedDecls).
-  if (t.image && pairs.some(([k, v]) => k === 'width' && v === 'auto')) return null;
   const mine = new Set(pairs.flatMap(([k]) => longhands(k)));
   // A value the code marks important beats the placement's style, saved or shown: written out, as a shorthand of type
   // (font), or as a Svelte style directive.
@@ -420,7 +430,9 @@ let sending = false;
  * dragged is handed to this save.
  */
 export function savePick(id: string, pick: () => StylePick | null, save: () => unknown): unknown {
-  if (sending) {
+  // Sent ahead of a newer edit: synchronously from that edit's own save, or as the edit is sent after others it waited
+  // for, its own pick already showing (see pick-gate).
+  if (sending || sendingHeldPicks()) {
     const held = save();
     handOverShown(id, held);
     return held;

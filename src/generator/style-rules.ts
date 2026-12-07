@@ -352,7 +352,7 @@ function addBackgroundImage(
 }
 
 /** A framed node's declarations for one style (see RuleOpts.frame). */
-function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
+export function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[] {
   return frame === 'image' ? decls.map((d) => (d === 'width: auto' ? 'width: fit-content' : d)) : decls;
 }
 
@@ -961,6 +961,22 @@ export function codeParallaxFrame(
   styles: ResponsiveStyles | undefined
 ): ParallaxFrame | undefined {
   return setsParallax(styles) ? codeFrameKind(def, partId) : undefined;
+}
+
+/**
+ * How the site's stylesheet frames the box of a page element (`inst` absent) or of a placement's part (or root), as
+ * its rule's options say (see pageRule's and overrideOpts' `frame`, and a zoomed picture's in addRules).
+ */
+export function ruleFrame(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  node: GraphNode | undefined,
+  inst?: InstanceNode,
+  partId?: string
+) {
+  const frame =
+    parallaxFrame(state, def, node) ?? (def && inst && partId ? codeParallaxFrame(def, partId, inst.overrides?.[partId]) : undefined);
+  return zoomFramed(node) ? (frame ?? 'image') : frame;
 }
 
 /** The background image options for an element that can carry one (see RuleOpts.media). */

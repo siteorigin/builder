@@ -15,7 +15,7 @@ import { checkSvelteSource, codeContractNames, withoutCodeMarkers, type CodeCont
 import { declareCodeNames } from '@engine/definitions';
 import { carriesCodeMarker } from '../../src/main/export';
 import { descOf, isCodePart, selectionFromChain } from '@shared/model';
-import { CODE_ROOT_CLASS } from '@shared/component-names';
+import { CODE_ROOT_CLASS, overrideClass } from '@shared/component-names';
 
 const SOURCE = `<script>
 \tlet { title = 'Total', class: className = '', so_o = undefined, slot_content = undefined } = $props();
@@ -290,14 +290,22 @@ describe('a code placement takes managed content in its slot', () => {
     expect(filled).not.toContain('so_slot_empty');
   });
 
-  it('names each declared part, and the root, through its class in the editor’s preview only', async () => {
-    const { s, pageId } = await calculator();
+  it('names each declared part through its class in the editor’s preview only, and the root beside its own class', async () => {
+    const { s, pageId, owner, calc } = await calculator();
     const so = (file: string) => JSON.parse(file.match(/so_o=\{(\{[^}]*\})\}/)?.[1] ?? 'null') as Record<string, string> | null;
-    expect(so(generateProject(s, { instrument: true }).get(homeFile(s, pageId))!)).toEqual({
-      root: CODE_ROOT_CLASS,
+    // No root style: the root is given no class, in the editor as on the site, so code falling back to its own draws alike.
+    expect(so(generateProject(s, { instrument: true }).get(homeFile(s, pageId))!)).toEqual({ total: 'so-part--total' });
+    expect(so(generateProject(s, { instrument: false }).get(homeFile(s, pageId))!)).toBeNull();
+    const styled = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: calc, partId: 'root', scope: 'base', property: 'paddingBlock', value: '1rem' }
+    ]).state;
+    expect(so(generateProject(styled, { instrument: true }).get(homeFile(styled, pageId))!)).toEqual({
+      root: `${overrideClass(calc, 'root')} ${CODE_ROOT_CLASS}`,
       total: 'so-part--total'
     });
-    expect(so(generateProject(s, { instrument: false }).get(homeFile(s, pageId))!)).toBeNull();
+    expect(so(generateProject(styled, { instrument: false }).get(homeFile(styled, pageId))!)).toEqual({
+      root: overrideClass(calc, 'root')
+    });
   });
 });
 

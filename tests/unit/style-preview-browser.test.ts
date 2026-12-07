@@ -17,7 +17,7 @@ body{margin:0;font:16px/20px sans-serif;color:rgb(0, 0, 0)}
 .so-part--motion.so-part--motion.so-part--motion{transition-property:color !important;transition-duration:2s !important}
 </style><style id="site" data-vite-dev-id="/site/src/lib/siteorigin/styles/site.css"></style><style id="global"></style></head><body>
 <div style="display:contents" data-so-ctx="page:p" data-so-node="hero" data-so-code="true">
-  <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b></section>
+  <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
 </div>
 <div id="outer" style="--_so-translate-y: 30px"><div id="box" class="so-n-box" data-so-ctx="page:p" data-so-node="box">Box</div></div>
 <div id="item-a" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="a">A</div><div id="item-b" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="b">B</div>
@@ -176,6 +176,39 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     });
     expect(await css('item-a', 'padding-left')).toBe('9px');
     expect(await css('item-b', 'padding-left')).toBe('9px');
+  });
+
+  it('shows a repeated part on every copy, each told apart by a class of its own', async () => {
+    await show('a', 1, 'card', [['padding-inline-start', '9px']]);
+    expect(await css('card-a', 'padding-left')).toBe('9px');
+    expect(await css('card-b', 'padding-left')).toBe('9px');
+  });
+
+  it('shows a pick in the frame it is picked in, never eased there by the element’s own transition', async () => {
+    await inFrame(`doc.getElementById('global').textContent = '#box{transition:padding-top 2s linear}';`);
+    await settle();
+    await showOwn('a', 1, 'box', [['padding-block-start', '40px']]);
+    expect(await css('box', 'padding-top')).toBe('40px');
+  });
+
+  it('hands a pick over only once its own save shows, whatever another pick on the element shows meanwhile', async () => {
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{width:250px}';`);
+    await showOwn('w', 1, 'box', [['width', '300px']]);
+    // A narrower maximum shown on the same box: the box is 200px wide with or without the width shown.
+    await showOwn('m', 1, 'box', [['max-width', '200px']]);
+    expect(await css('box', 'width')).toBe('200px');
+    await send('stylePreview', { id: 'w', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    await settle();
+    // The width's save is not on the page yet: kept (both stylesheets, the box marked), so taking the maximum off
+    // shows the width picked.
+    expect(await shown()).toBe(3);
+    await send('stylePreview', { id: 'm', seq: 1, clear: true });
+    expect(await css('box', 'width')).toBe('300px');
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-box{width:300px}';`);
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'width')).toBe('300px');
   });
 
   it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {
@@ -369,7 +402,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       [9, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, base: [['--_so-translate-y', '5px']] }],
       [10, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, base: [['color', '0px']] }],
       [11, { ...strong, desc: part('heading'), decls: [['padding', '5px']], media: WIDE }],
-      [12, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, important: 'yes' }]
+      [12, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, important: 'yes' }],
+      [13, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px /*']], media: WIDE }]
     ];
     for (const [seq, p] of rejected) {
       await send('stylePreview', { id: `x${seq}`, seq, ...(p as object) });

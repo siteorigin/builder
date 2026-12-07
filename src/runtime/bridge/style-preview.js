@@ -75,8 +75,12 @@ const STYLE_LONGHANDS = {
 const STYLE_PREVIEW_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** The class the saved rule names: a page element's, or a placement's override of one of its parts. */
 const STYLE_CLASS = /^so-[A-Za-z0-9_-]{1,300}$/;
-/** Classes the site's stylesheet styles a placement's parts and items with (see the generator's overrideClass). */
-const OVERRIDE_CLASS = /^so-oi?-/;
+/**
+ * Classes the site's stylesheet styles a placement's parts with (see the generator's overrideClass). Not an item's
+ * (`so-oi-`): the editor gives every copy of a code placement's repeated part one, to tell the copies apart, and the
+ * editor shows nothing early for a part one item styles on its own (lib/style-preview).
+ */
+const OVERRIDE_CLASS = /^so-o-/;
 /** How long after the save is on the page a pick that still differs from it is kept: then the page shows the save. */
 const STYLE_HANDOFF_MS = 1000;
 /** How long a pick shows at most, its save not handed over (a save that never answers). */
@@ -92,6 +96,8 @@ function validStyleDecls(decls, props, max) {
     if (!Array.isArray(d) || d.length !== 2) return null;
     const [prop, value] = d;
     if (!props.has(prop) || typeof value !== 'string' || value.length > 300 || !STYLE_PREVIEW_VALUE.test(value)) return null;
+    // A comment would carry on past the value, over the rest of the rule.
+    if (value.includes('/*') || value.includes('*/')) return null;
     if (window.CSS && CSS.supports && !CSS.supports(prop, value)) return null;
     out.push([prop, value]);
   }
@@ -163,7 +169,9 @@ function styleRule(p) {
   const body = p.decls.map(([prop, value]) => `${prop}: ${value}${p.important ? ' !important' : ''};`).join(' ');
   // A shift's starting values beneath every rule, as the saved stylesheet writes them (styleFallbackCss).
   const base = p.base.length ? ` :where(${markOf(p)}) { ${p.base.map(([prop, value]) => `${prop}: ${value};`).join(' ')} }` : '';
-  return `@media ${p.media} {${base} ${markOf(p).repeat(p.times)} { ${body} } }`;
+  // Shown in the frame it is picked in, not eased there by the element's own transitions, so it is where it is
+  // measured (the outline, the spacing handles) and the save takes over from it with nothing left moving.
+  return `@media ${p.media} {${base} ${markOf(p).repeat(p.times)} { ${body} } ${holdOf(p)} { transition: none !important; } }`;
 }
 /**
  * Put the picks' stylesheets right after the site's own stylesheet, in the order they were shown, when the page has
@@ -270,16 +278,21 @@ function settleStyle(id) {
       p.raf = requestAnimationFrame(() => settleStyle(id));
       return;
     }
+    // Read with every other pick off too: one on the same element (a max width under a width) could make the two
+    // reads agree before the save is on the page. Their elements held as well, while they are off.
+    const others = [...stylesShown.values()].filter((q) => q !== p && !q.el.disabled);
     const hold = document.createElement('style');
-    hold.textContent = `${holdOf(p)} { transition: none !important; }`;
+    hold.textContent = [p, ...others].map((q) => `${holdOf(q)} { transition: none !important; }`).join('\n');
     document.head.appendChild(hold);
+    for (const q of others) q.el.disabled = true;
     const shown = read();
     p.el.disabled = true;
     const own = read();
     p.el.disabled = false;
+    for (const q of others) q.el.disabled = false;
     const same = own.every((v, i) => v === shown[i]);
-    // Back as they were before the hold lets go, so no transition starts from the value read without the pick.
-    if (!same) read();
+    // Back as they were before the hold lets go, so no transition starts from a value read without a pick.
+    read();
     hold.remove();
     if (same) return clearStyle(id);
   }
