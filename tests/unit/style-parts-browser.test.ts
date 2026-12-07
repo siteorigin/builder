@@ -158,7 +158,7 @@ describe.skipIf(!browserInstalled)('Custom border and shadow fields (#4178)', { 
       borderInlineStart: '3px solid red',
       borderInlineEnd: '4px solid red'
     });
-    const widths = page.getByLabel(/ width$/);
+    const widths = page.locator('input[aria-label$=" width"]');
     await expect.poll(async () => Promise.all((await widths.all()).map((w) => w.inputValue()))).toEqual(['1px', '2px', '3px', '4px']);
     for (const width of await widths.all()) {
       await width.fill('9');
