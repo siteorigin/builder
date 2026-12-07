@@ -74,7 +74,7 @@ describe('finding content', () => {
       ['Contact', 'Contact details', 'Contact methods › Email › Value', 'text'],
       ['Contact', 'Contact details', 'Contact methods › Email › Link', 'link'],
       ['Contact', 'Contact details', 'Action link', 'link'],
-      ['Footer', 'Footer', 'Contact details › hello@example.com › Label', 'text'],
+      ['Footer', 'Footer', 'Contact details › hello@example.com › Text shown', 'text'],
       ['Footer', 'Footer', 'Contact details › hello@example.com › Destination', 'link']
     ]);
     // The footer is one shared field shown on every page that uses it; the page's copy is its own.
@@ -105,7 +105,7 @@ describe('finding content', () => {
     const defaults = (def.properties.contact as { default: ListItem[] }).default;
     const ms = findContent(s, defaults[0].label as string).filter((m) => m.field.where === 'Footer');
     expect(ms.map((m) => m.kind)).toEqual(['text', 'link']);
-    expect(ms[0].field.label).toBe(`Contact details › ${defaults[0].label} › Label`);
+    expect(ms[0].field.label).toBe(`Contact details › ${defaults[0].label} › Text shown`);
     const { after } = apply(s, ms, 'books@example.org');
     const own = footerOf(after).props.contact as ListItem[];
     expect(own.map((x) => x.id)).toEqual(defaults.map((x) => x.id));
@@ -1519,14 +1519,14 @@ describe('the starter’s sample contact details (#15)', () => {
       ['Contact', 'Contact methods › Email › Value', 'text', 'hello@example.com'],
       ['Contact', 'Contact methods › Email › Link', 'link', 'hello@example.com'],
       ['Contact', 'Action link', 'link', 'hello@example.com'],
-      ['Footer', 'Contact details › hello@example.com › Label', 'text', 'hello@example.com'],
+      ['Footer', 'Contact details › hello@example.com › Text shown', 'text', 'hello@example.com'],
       ['Footer', 'Contact details › hello@example.com › Destination', 'link', 'hello@example.com']
     ]);
     // The number as written and as its links dial it are the same sample.
     expect(rows(group(s, 'phone'))).toEqual([
       ['Contact', 'Contact methods › Phone › Value', 'text', '+1 555 0134'],
       ['Contact', 'Contact methods › Phone › Link', 'link', '+15550134'],
-      ['Footer', 'Contact details › +1 555 0134 › Label', 'text', '+1 555 0134'],
+      ['Footer', 'Contact details › +1 555 0134 › Text shown', 'text', '+1 555 0134'],
       ['Footer', 'Contact details › +1 555 0134 › Destination', 'link', '+15550134']
     ]);
     // The header's call to action goes to the Contact page, not to a sample address.
