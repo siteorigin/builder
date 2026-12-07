@@ -86,22 +86,15 @@ describe('the Schedule outside its code (#4206)', () => {
     });
     expect(searched(linked).at(-1)).toBe('Get tickets');
     expect(markdown(linked)).toContain('[Get tickets](https://tickets.test/)');
-    // Hidden by its placement, at every size or by the section on a phone and the button on the larger sizes.
-    const split = applyOperations(
-      linked,
-      [
-        ['root', 'phone'],
-        ['action', 'tablet'],
-        ['action', 'desktop']
-      ].map(
-        ([partId, scope]) =>
-          ({ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property: 'hidden', value: true }) as EditOperation
-      )
-    ).state;
-    for (const s of [hide(linked, owner, node.id, 'action'), split]) {
-      expect(searched(s)).not.toContain('Get tickets');
-      expect(markdown(s)).not.toContain('Get tickets');
-    }
+    // Hidden by its placement at every size, it is left out; hidden on a phone alone, larger screens still show it.
+    const hidden = hide(linked, owner, node.id, 'action');
+    expect(searched(hidden)).not.toContain('Get tickets');
+    expect(markdown(hidden)).not.toContain('Get tickets');
+    const phoneOnly = applyOperations(linked, [
+      { type: 'node.setStyle', owner, nodeId: node.id, partId: 'action', scope: 'phone', property: 'hidden', value: true } as EditOperation
+    ]).state;
+    expect(searched(phoneOnly)).toContain('Get tickets');
+    expect(markdown(phoneOnly)).toContain('[Get tickets](https://tickets.test/)');
   });
 
   it('lists its heading and each run’s day in the page’s outline, one level below it', () => {

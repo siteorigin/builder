@@ -2437,14 +2437,14 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
     'items.price': (c) => !c.hidden(['item', 'price']),
     'items.description': (c) => !c.hidden(['item'])
   },
-  // The same for the Schedule's items, each time and title in a part of its own, all inside the section (#4206).
+  // The same for the Schedule's items, each time and title in a part of its own (#4206).
   'content.schedule': {
-    heading: (c) => !c.hidden(['root', 'heading']),
-    'items.time': (c) => !c.hidden(['root', 'item', 'time']),
-    'items.title': (c) => !c.hidden(['root', 'item', 'title']),
-    'items.details': (c) => !c.hidden(['root', 'item']),
-    'items.place': (c) => !c.hidden(['root', 'item']),
-    actionLabel: (c) => !c.hidden(['root', 'action'])
+    heading: (c) => !c.hidden(['heading']),
+    'items.time': (c) => !c.hidden(['item', 'time']),
+    'items.title': (c) => !c.hidden(['item', 'title']),
+    'items.details': (c) => !c.hidden(['item']),
+    'items.place': (c) => !c.hidden(['item']),
+    actionLabel: (c) => !c.hidden(['action'])
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };

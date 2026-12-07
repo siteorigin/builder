@@ -591,7 +591,7 @@ export function pageMarkdown(
           .join('\n')
       );
     }
-    if (!codePartsHidden(def, n, ['root', 'action']))
+    if (!codePartsHidden(def, n, ['action']))
       addLink(inline(typeof props.actionLabel === 'string' ? props.actionLabel.trim() : ''), props.actionLink as LinkValue | undefined);
   };
 
