@@ -26,9 +26,29 @@ const takesTyping = (el) =>
   el instanceof HTMLTextAreaElement ||
   (el instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(el.type)) ||
   (el instanceof HTMLElement && el.isContentEditable);
+/** The open shadow roots focus has gone into, each heard from once. */
+const shadowsHeard = new WeakSet();
+/**
+ * What has focus, inside a web component's open shadow root too: the document names only the component, so a field
+ * inside one would pass for something that takes no typing, and the editor's keys would act from it. Focus moving
+ * from one control to another inside the same component never reaches the document, so each root focus goes into is
+ * listened to as well.
+ */
+const focusedElement = () => {
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+    const root = el.shadowRoot;
+    if (!shadowsHeard.has(root)) {
+      shadowsHeard.add(root);
+      root.addEventListener('focusin', reportTextFocus, true);
+    }
+    el = root.activeElement;
+  }
+  return el;
+};
 let textFocused = null;
 export function reportTextFocus() {
-  const on = takesTyping(document.activeElement);
+  const on = takesTyping(focusedElement());
   if (on === textFocused) return;
   textFocused = on;
   send('textFocus', { on });

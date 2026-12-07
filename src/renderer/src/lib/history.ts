@@ -114,6 +114,15 @@ export function forwardedVisitorStep(c: HistoryContext, k: KeyChord, mac: boolea
 }
 
 /**
+ * Whether a canvas command's key (its zoom, or the switch between Edit and Preview, #4198) forwarded while the preview
+ * frame had focus runs: from the page in Edit and in Preview alike, but never from text being typed there (a visitor's
+ * field, or site copy edited on the page), and not under an editor menu or dialog, which keeps the keyboard.
+ */
+export function forwardedCanvasCommandRuns(c: HistoryContext): boolean {
+  return c.editor && c.focus === 'canvas' && !c.overlay && !c.inlineEdit && !c.frameText;
+}
+
+/**
  * Whether an editor shortcut forwarded by the main process (the preview frame had focus, so the editor's own
  * keydown handler could not see it) should run. In Preview the page is the visitor's, and a text field on the
  * page keeps its keys in Edit mode too: Undo, Delete and paste belong to the field, never to the project. While

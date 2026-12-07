@@ -79,6 +79,30 @@ export function matchesShortcut(k: ShortcutChord, binding: string, mac: boolean)
   return chordKey(k) === b.key;
 }
 
+/**
+ * The canvas's own commands (#4198): zoom it a step in or out, fit it to the window, show it at 100%, and switch it
+ * between Edit and Preview. App zoom keeps ⌘+, ⌘− and ⌘0 (an accessibility control), so the canvas's keys are Mod+Shift
+ * with a number or a letter: they type nothing, stay out of the lists' type-ahead and a visitor's own keys, and read the
+ * same on every layout (a shifted number by its key's place).
+ */
+export type CanvasCommand = 'zoom-in' | 'zoom-out' | 'zoom-fit' | 'zoom-100' | 'switch-mode';
+
+/** Each canvas command's binding, and what the recorder names it by when Edit with AI is asked to take it. */
+export const CANVAS_SHORTCUTS: Record<CanvasCommand, { binding: string; name: string }> = {
+  'zoom-in': { binding: 'Mod+Shift+9', name: 'Zoom in' },
+  'zoom-out': { binding: 'Mod+Shift+8', name: 'Zoom out' },
+  'zoom-fit': { binding: 'Mod+Shift+1', name: 'Fit to window' },
+  'zoom-100': { binding: 'Mod+Shift+0', name: 'Zoom to 100%' },
+  'switch-mode': { binding: 'Mod+Shift+P', name: 'switching between Edit and Preview' }
+};
+
+/** The canvas command a key press is, by the same test as every other shortcut, or null. */
+export function canvasCommandKey(k: ShortcutChord, mac: boolean): CanvasCommand | null {
+  for (const [command, { binding }] of Object.entries(CANVAS_SHORTCUTS))
+    if (matchesShortcut(k, binding, mac)) return command as CanvasCommand;
+  return null;
+}
+
 /** Shortcuts on keys that are not a letter or a number, named when one is pressed while recording (`⇧` for Shift). */
 const OTHER_KEYS: Record<string, string> = {
   '\\': 'It’s already the shortcut for showing or hiding the sidebar.',
@@ -158,7 +182,8 @@ const EDITOR: Record<string, string> = {
   'Mod+U': 'Underline',
   'Mod+O': 'Open Project',
   'Mod+Shift+N': 'New Project',
-  'Mod+Shift+W': 'Close Project'
+  'Mod+Shift+W': 'Close Project',
+  ...Object.fromEntries(Object.values(CANVAS_SHORTCUTS).map(({ binding, name }) => [binding, name]))
 };
 
 /** What the app's own menus (Electron's standard roles) keep, by platform as Node names it. */

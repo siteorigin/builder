@@ -69,7 +69,11 @@ import {
   PanelLeft,
   PanelTop,
   LockOpen,
-  FileDown
+  FileDown,
+  ZoomIn,
+  ZoomOut,
+  Scan,
+  Percent
 } from 'lucide-react';
 import { useDialogFocus, sendCommand } from '../components/ui';
 import { closeProject } from '../lib/leave';
@@ -117,6 +121,9 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
+import { VIEWPORT_PRESETS } from '@shared/styles';
+import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
+import { runCanvasCommand } from '../lib/canvas-commands';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
@@ -142,6 +149,9 @@ import {
 import { guestCanSend } from '@shared/seoHandoff';
 import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
+
+/** A canvas command's key (#4198), written the Mac way as every row's is. */
+const canvasKeys = (command: CanvasCommand) => shortcutHint(CANVAS_SHORTCUTS[command].binding);
 
 /**
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
@@ -854,12 +864,50 @@ export function CommandMenu() {
         : [
             {
               id: 'preview',
+              kbd: canvasKeys('switch-mode'),
               label: mode === 'edit' ? 'Switch to preview' : 'Switch to editing',
               keywords: 'edit preview mode',
               action: undefined,
               group: 'View',
               icon: <Eye />,
               run: () => setMode(useStore.getState().mode === 'edit' ? 'preview' : 'edit')
+            },
+            // The canvas's zoom (#4198), as the toolbar's Zoom menu and its keys set it, from the zoom when chosen.
+            {
+              id: 'zoom-in',
+              kbd: canvasKeys('zoom-in'),
+              label: 'Zoom in',
+              keywords: 'canvas zoom bigger larger magnify scale',
+              group: 'View',
+              icon: <ZoomIn />,
+              run: () => void runCanvasCommand('zoom-in')
+            },
+            {
+              id: 'zoom-out',
+              kbd: canvasKeys('zoom-out'),
+              label: 'Zoom out',
+              keywords: 'canvas zoom smaller scale',
+              group: 'View',
+              icon: <ZoomOut />,
+              run: () => void runCanvasCommand('zoom-out')
+            },
+            {
+              id: 'zoom-fit',
+              kbd: canvasKeys('zoom-fit'),
+              label: 'Zoom to fit the window',
+              keywords: 'canvas zoom fit window scale',
+              group: 'View',
+              icon: <Scan />,
+              run: () => void runCanvasCommand('zoom-fit')
+            },
+            {
+              id: 'zoom-100',
+              kbd: canvasKeys('zoom-100'),
+              label: 'Zoom to 100%',
+              keywords: 'canvas zoom actual size 100 percent scale',
+              group: 'View',
+              icon: <Percent />,
+              run: () => void runCanvasCommand('zoom-100')
             }
           ]),
       {

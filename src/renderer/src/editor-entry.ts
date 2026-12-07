@@ -7,6 +7,7 @@ export { frameTextFocus, inlineEdit, stepVisitor } from './panels/Canvas';
 export { cancelComponentPreviews, runComponentPreviews, runInspection } from './lib/inspect';
 export { forgetCopy } from './lib/clipboard';
 export { runPreviewControl } from './lib/preview-control';
+export { runCanvasCommand } from './lib/canvas-commands';
 // Whether a theme can make a starting point, which New project asks once the engine has loaded.
 export { starterProblem } from '@catalogue/starters';
 

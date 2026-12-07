@@ -5,7 +5,7 @@ import type { MenuCommand } from './menu-commands';
 import { menuKeyCopy } from './history-keys';
 import { REPORT_URL } from '@shared/links';
 import type { GuestRole } from '@shared/live/limits';
-import { DEFAULT_SHORTCUTS, shortcutAccelerator } from '@shared/shortcuts';
+import { CANVAS_SHORTCUTS, DEFAULT_SHORTCUTS, shortcutAccelerator, type CanvasCommand } from '@shared/shortcuts';
 import type { EditorViewMenuState, ViewMenuAction } from '@shared/view-menu';
 
 /** What the application menu's own items do: hand a command to the editor, route Undo and Redo through it, open a
@@ -102,7 +102,17 @@ export function menuCommandsOffered({
 }
 
 /** The View menu's items that the mounted editor acts on (#2889). */
-export type ViewMenuItemId = 'view-sidebar' | 'view-right-panel' | 'view-ai' | 'view-edit' | 'view-preview' | 'view-open-in-browser';
+export type ViewMenuItemId =
+  | 'view-sidebar'
+  | 'view-right-panel'
+  | 'view-ai'
+  | 'view-edit'
+  | 'view-preview'
+  | 'view-open-in-browser'
+  | 'view-zoom-in'
+  | 'view-zoom-out'
+  | 'view-zoom-fit'
+  | 'view-zoom-100';
 
 /**
  * Whether each of the View menu's editor items is offered, and checked, for the mounted editor's state (`null`: no
@@ -124,7 +134,12 @@ export function viewMenuItems(
     'view-edit': item(modeAvailable, view?.mode === 'edit'),
     'view-preview': item(modeAvailable, view?.mode === 'preview'),
     // A live session's guest has no preview of their own to open (#3775).
-    'view-open-in-browser': item(modeAvailable && !guestRole, false)
+    'view-open-in-browser': item(modeAvailable && !guestRole, false),
+    // The canvas's zoom (#4198), offered wherever the toolbar's Zoom is: a step past the last level does nothing.
+    'view-zoom-in': item(modeAvailable, false),
+    'view-zoom-out': item(modeAvailable, false),
+    'view-zoom-fit': item(modeAvailable, false),
+    'view-zoom-100': item(modeAvailable, false)
   };
 }
 
@@ -209,6 +224,11 @@ export function appMenuTemplate(
   // With AI features off (#3385), View has no AI Assistant at all.
   const aiShown = aiFeatures;
   const aiAccelerator = shortcutAccelerator(askAiShortcut ?? DEFAULT_SHORTCUTS.askAi);
+  // The canvas's keys (#4198) are the editor's, which runs them from the page too: the menu shows them.
+  const canvasKey = (command: CanvasCommand) => ({
+    accelerator: shortcutAccelerator(CANVAS_SHORTCUTS[command].binding),
+    registerAccelerator: false
+  });
   // Electron's own Edit menu, with Undo and Redo routed through the editor.
   const editMenu: MenuItemConstructorOptions = {
     label: 'Edit',
@@ -245,7 +265,8 @@ export function appMenuTemplate(
         : ([{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }] satisfies MenuItemConstructorOptions[]))
     ]
   };
-  // The editor's panels and modes, developer tools for developers, app zoom (named apart from the preview's zoom), and full screen.
+  // The editor's panels and modes, the canvas's zoom, developer tools for developers, app zoom (named apart from the
+  // canvas's zoom, and on keys of its own), and full screen.
   const viewMenu: MenuItemConstructorOptions = {
     label: 'View',
     submenu: [
@@ -287,6 +308,8 @@ export function appMenuTemplate(
         label: 'Edit',
         type: 'checkbox',
         ...viewItems['view-edit'],
+        // One key switches between the two (#4198), so each shows it.
+        ...canvasKey('switch-mode'),
         click: actions.view('edit')
       },
       {
@@ -294,6 +317,7 @@ export function appMenuTemplate(
         label: 'Preview',
         type: 'checkbox',
         ...viewItems['view-preview'],
+        ...canvasKey('switch-mode'),
         click: actions.view('preview')
       },
       // The live local preview in the default browser, with no export first (#3775).
@@ -302,6 +326,36 @@ export function appMenuTemplate(
         label: 'Open in Browser',
         enabled: viewItems['view-open-in-browser'].enabled,
         click: actions.view('open-in-browser')
+      },
+      { type: 'separator' },
+      // The canvas's zoom, as the toolbar's Zoom menu sets it (#4198).
+      {
+        id: 'view-zoom-in',
+        label: 'Zoom In',
+        enabled: viewItems['view-zoom-in'].enabled,
+        ...canvasKey('zoom-in'),
+        click: actions.view('zoom-in')
+      },
+      {
+        id: 'view-zoom-out',
+        label: 'Zoom Out',
+        enabled: viewItems['view-zoom-out'].enabled,
+        ...canvasKey('zoom-out'),
+        click: actions.view('zoom-out')
+      },
+      {
+        id: 'view-zoom-fit',
+        label: 'Fit to Window',
+        enabled: viewItems['view-zoom-fit'].enabled,
+        ...canvasKey('zoom-fit'),
+        click: actions.view('zoom-fit')
+      },
+      {
+        id: 'view-zoom-100',
+        label: 'Zoom to 100%',
+        enabled: viewItems['view-zoom-100'].enabled,
+        ...canvasKey('zoom-100'),
+        click: actions.view('zoom-100')
       },
       { type: 'separator' },
       ...(developer

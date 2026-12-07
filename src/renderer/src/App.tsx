@@ -32,7 +32,14 @@ import { dismissTooltip } from './components/Tooltip';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { FormRoutingHost } from './components/FormRoutingHost';
 import { forgetComponentThumbs } from './components/ComponentThumb';
-import { focusedSurface, forwardedKeyRuns, forwardedVisitorStep, menuHistoryOwner, type HistoryContext } from './lib/history';
+import {
+  focusedSurface,
+  forwardedCanvasCommandRuns,
+  forwardedKeyRuns,
+  forwardedVisitorStep,
+  menuHistoryOwner,
+  type HistoryContext
+} from './lib/history';
 import { runWriterHistory } from './lib/post-draft';
 import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
@@ -42,6 +49,7 @@ import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
+import { canvasCommandKey } from '@shared/shortcuts';
 import { followLive, syncPresence } from './lib/live-host';
 import { followRemote, syncRemotePresence } from './lib/remote-session';
 import { aiFeaturesOn } from './lib/ai-features';
@@ -336,6 +344,13 @@ export function App() {
         const editor = editorModule();
         if (dir) {
           if (!getState().leaving) editor?.stepVisitor(dir);
+          return;
+        }
+        // The canvas's zoom and the switch between Edit and Preview (#4198): from the page in either mode, never from
+        // text being typed there.
+        const canvasCommand = canvasCommandKey(k, api.platform === 'darwin');
+        if (canvasCommand) {
+          if (forwardedCanvasCommandRuns(historyContext())) editor?.runCanvasCommand(canvasCommand, !!k.repeat);
           return;
         }
         const askAi = isAskAiKey(k);

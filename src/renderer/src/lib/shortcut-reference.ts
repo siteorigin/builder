@@ -1,4 +1,4 @@
-import { shortcutHint } from '@shared/shortcuts';
+import { CANVAS_SHORTCUTS, shortcutHint } from '@shared/shortcuts';
 import { windowChrome } from '@shared/window-chrome';
 import { shortcutLabel } from './shortcut-keys';
 
@@ -31,6 +31,11 @@ export type ShortcutId =
   | 'redo'
   | 'publish'
   | 'publishChanges'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'zoomFit'
+  | 'zoom100'
+  | 'switchMode'
   | 'newProject'
   | 'openProject'
   | 'closeProject'
@@ -86,6 +91,7 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
   });
   const named = (id: ShortcutId, action: string, hints: string[]) => row(action, hints, 'or', id);
   const each = (action: string, hints: string[], ids: ShortcutId[]): RowSource => ({ action, hints, join: 'or', each: ids });
+  const canvas = (command: keyof typeof CANVAS_SHORTCUTS) => shortcutHint(CANVAS_SHORTCUTS[command].binding);
   return [
     {
       title: 'Anywhere in the editor',
@@ -119,6 +125,16 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         named('newProject', 'New project', ['⇧⌘N']),
         named('openProject', 'Open project', ['⌘O']),
         named('closeProject', 'Close project', ['⇧⌘W'])
+      ]
+    },
+    {
+      // The canvas's zoom and mode (#4198), from anywhere in the editor but text being typed.
+      title: 'Canvas',
+      rows: [
+        each('Zoom in or out', [canvas('zoom-in'), canvas('zoom-out')], ['zoomIn', 'zoomOut']),
+        named('zoomFit', 'Fit to window', [canvas('zoom-fit')]),
+        named('zoom100', 'Zoom to 100%', [canvas('zoom-100')]),
+        named('switchMode', 'Switch between Edit and Preview', [canvas('switch-mode')])
       ]
     },
     {

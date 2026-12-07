@@ -75,7 +75,13 @@ import { appMenuTemplate, menuCommandsOffered, noticesFile, offersDeveloperItems
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
 import type { GuestRole } from '@shared/live/limits';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
-import { isEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type EditorViewMenuState, type ViewMenuAction } from '@shared/view-menu';
+import {
+  CANVAS_ZOOM_ACTIONS,
+  isEditorViewMenuSnapshot,
+  type EditorViewMenuSnapshot,
+  type EditorViewMenuState,
+  type ViewMenuAction
+} from '@shared/view-menu';
 import { createMenuPopups } from './app-menu-popup';
 import { DEFAULT_WINDOW, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
@@ -3469,7 +3475,12 @@ function buildMenu() {
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
     if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
-    if ((action === 'edit' || action === 'preview' || action === 'open-in-browser') && current.view.mode === 'other') return;
+    const canvasAction =
+      action === 'edit' ||
+      action === 'preview' ||
+      action === 'open-in-browser' ||
+      (CANVAS_ZOOM_ACTIONS as readonly string[]).includes(action);
+    if (canvasAction && current.view.mode === 'other') return;
     if (action === 'open-in-browser' && current.guestRole) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };

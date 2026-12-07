@@ -316,6 +316,19 @@ export const restoreViewport = (saved: unknown) =>
     ? saved
     : DEFAULT_VIEWPORT;
 
+/**
+ * The level a step in (`1`) or out (`-1`) of the canvas's zoom goes to (#4198): the nearest of the menu's levels past
+ * the scale it draws at now, Fit's at the percentage the toolbar shows for it (`fitScale`). Null where there is none
+ * further that way, and from Fit before the canvas has measured itself, when its scale is not known yet.
+ */
+export function steppedZoom(zoom: Zoom, fitScale: number | null, dir: 1 | -1): number | null {
+  const now = zoom === 'fit' ? (fitScale === null ? null : fitScale / 100) : zoom;
+  if (now === null) return null;
+  const levels: readonly number[] = ZOOM_LEVELS;
+  const next = dir > 0 ? levels.find((z) => z > now) : levels.findLast((z) => z < now);
+  return next ?? null;
+}
+
 /** A saved zoom: Fit or one of the menu's levels; Fit when it is anything else (the canvas divides by it). */
 export const restoreZoom = (saved: unknown): Zoom =>
   typeof saved === 'number' && (ZOOM_LEVELS as readonly number[]).includes(saved) ? saved : 'fit';

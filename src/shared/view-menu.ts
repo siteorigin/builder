@@ -3,7 +3,21 @@
  * (issue #2889). Pure data only, so main, preload, renderer and unit tests share one contract.
  */
 
-export type ViewMenuAction = 'sidebar' | 'right-panel' | 'ai' | 'edit' | 'preview' | 'open-in-browser';
+export type ViewMenuAction =
+  | 'sidebar'
+  | 'right-panel'
+  | 'ai'
+  | 'edit'
+  | 'preview'
+  | 'open-in-browser'
+  // The canvas's zoom (#4198), as the toolbar's Zoom menu sets it.
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'zoom-fit'
+  | 'zoom-100';
+
+/** The View menu's canvas zoom actions (#4198). */
+export const CANVAS_ZOOM_ACTIONS = ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const satisfies readonly ViewMenuAction[];
 
 export interface EditorViewMenuState {
   /** Whether the left sidebar is open. */

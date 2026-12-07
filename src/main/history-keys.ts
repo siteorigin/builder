@@ -1,4 +1,4 @@
-import { matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
+import { canvasCommandKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
 import { visitorStepKey } from '@shared/preview-keys';
 import type { HistoryExpectation } from '@shared/api';
 
@@ -51,6 +51,8 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     // F6 and Shift+F6 move between the editor's panes, out of the page too (#2267).
     (!mod && !k.alt && key === 'f6') ||
     // Back and Forward through a visitor's journey in Preview.
-    !!visitorStepKey(k, mac)
+    !!visitorStepKey(k, mac) ||
+    // The canvas's zoom and the switch between Edit and Preview (#4198), which the page would otherwise keep.
+    canvasCommandKey(k, mac) !== null
   );
 }

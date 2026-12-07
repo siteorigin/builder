@@ -7,6 +7,7 @@ import { openDialogs, openMenus } from '../components/ui';
 import { editRunStatus, getState, openRunThread, setState, toast, toggleRightPanel, toggleSidebar, type State } from '../store';
 import { focusWritingShown } from './focus-writing';
 import { setMode } from './actions';
+import { runCanvasCommand } from './canvas-commands';
 import { aiChatOffered, aiChatUnavailable } from './remote-session';
 import { aiShown, shownDockView } from './right-rail';
 import { canOpenInBrowser, openPreviewInBrowser } from './open-in-browser';
@@ -150,5 +151,11 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       if (canvasCovered(activeWorkspace(s))) return false;
       if (s.mode !== action) setMode(action);
       return true;
+    // The canvas's zoom (#4198), as its keys and the toolbar's Zoom menu set it.
+    case 'zoom-in':
+    case 'zoom-out':
+    case 'zoom-fit':
+    case 'zoom-100':
+      return runCanvasCommand(action);
   }
 }

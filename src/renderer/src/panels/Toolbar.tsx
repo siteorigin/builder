@@ -42,6 +42,7 @@ import {
   LayoutTemplate
 } from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
+import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { isContainerScope } from '@shared/types';
 import { projectDisplayName } from '@shared/project-name';
@@ -71,6 +72,7 @@ import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from 
 import {
   VIEWPORT_LIMITS,
   ZOOM_LEVELS,
+  steppedZoom,
   toolbarTier,
   TOOLBAR_DETAIL_ROOM,
   TOOLBAR_PUBLISH_STATE_ROOM,
@@ -657,15 +659,45 @@ export function Toolbar() {
   const zoomText = zoom === 'fit' ? (fitScale !== null ? `${fitScale}%` : 'Fit') : `${Math.round(zoom * 100)}%`;
   const zoomName = zoom === 'fit' ? `fit to window${fitScale !== null ? `, ${fitScale}%` : ''}` : `${Math.round(zoom * 100)}%`;
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
+  // Each zoom command's key (#4198), which works from anywhere in the editor but text being typed.
+  const canvasKeys = (command: CanvasCommand) => shortcutHint(CANVAS_SHORTCUTS[command].binding);
+  // A step in or out goes to the next level past the scale the canvas draws at; past the last one there is none.
+  const zoomInTo = steppedZoom(zoom, fitScale, 1);
+  const zoomOutTo = steppedZoom(zoom, fitScale, -1);
   const zoomItems: MenuItem[] = [
+    {
+      id: 'zoom-in',
+      label: 'Zoom in',
+      shortcut: canvasKeys('zoom-in'),
+      disabled: zoomInTo === null,
+      onSelect: () => {
+        if (zoomInTo !== null) setZoom(zoomInTo);
+      }
+    },
+    {
+      id: 'zoom-out',
+      label: 'Zoom out',
+      shortcut: canvasKeys('zoom-out'),
+      disabled: zoomOutTo === null,
+      onSelect: () => {
+        if (zoomOutTo !== null) setZoom(zoomOutTo);
+      }
+    },
+    { separator: true },
     // Fit's row says the scale it would draw at, so the choice is known before it is made.
     {
       label: 'Fit to window',
       checked: zoom === 'fit',
       hint: fitScale !== null ? `${fitScale}%` : undefined,
+      shortcut: canvasKeys('zoom-fit'),
       onSelect: () => setZoom('fit')
     },
-    ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) })),
+    ...ZOOM_LEVELS.map((z) => ({
+      label: `${Math.round(z * 100)}%`,
+      checked: zoom === z,
+      ...(z === 1 && { shortcut: canvasKeys('zoom-100') }),
+      onSelect: () => setZoom(z)
+    })),
     // The canvas as a visitor who asks for reduced motion sees it (#3491): the author's view only, never saved.
     { separator: true },
     {
@@ -1095,14 +1127,17 @@ export function Toolbar() {
                   icon: roomForDetail ? <MousePointer2 aria-hidden="true" /> : undefined,
                   label: 'Edit',
                   name: 'Edit',
-                  tip: 'Click things on the page to select and change them'
+                  tip: 'Click things on the page to select and change them',
+                  // The key switches to the other mode (#4198): the option it would choose names it.
+                  shortcut: mode === 'edit' ? undefined : 'switchMode'
                 },
                 {
                   value: 'preview',
                   icon: roomForDetail ? <Eye aria-hidden="true" /> : undefined,
                   label: 'Preview',
                   name: 'Preview',
-                  tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would'
+                  tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would',
+                  shortcut: mode === 'preview' ? undefined : 'switchMode'
                 }
               ]}
             />

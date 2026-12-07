@@ -393,6 +393,30 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     expect(store.getState().mode).toBe('edit');
   });
 
+  it('zooms the canvas as the toolbar’s Zoom menu does, stepping from the scale it draws at, never while it is covered (#4198)', () => {
+    store.setState({ zoom: 'fit', fitScale: 63 });
+    expect(viewMenu.runViewMenuAction('zoom-in', target)).toBe(true);
+    expect(store.getState().zoom).toBe(0.75);
+    expect(viewMenu.runViewMenuAction('zoom-out', target)).toBe(true);
+    expect(store.getState().zoom).toBe(0.5);
+    // Past the last level a step does nothing.
+    expect(viewMenu.runViewMenuAction('zoom-out', target)).toBe(true);
+    expect(store.getState().zoom).toBe(0.5);
+    expect(viewMenu.runViewMenuAction('zoom-100', target)).toBe(true);
+    expect(store.getState().zoom).toBe(1);
+    expect(viewMenu.runViewMenuAction('zoom-fit', target)).toBe(true);
+    expect(store.getState().zoom).toBe('fit');
+    // The SEO view in the canvas's place: as Edit and Preview, nothing.
+    store.setState({ leftTab: 'seo' });
+    for (const action of ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-100'] as const)
+      expect(viewMenu.runViewMenuAction(action, target), action).toBe(false);
+    expect(store.getState().zoom).toBe('fit');
+    // Nor for another opening than the one shown.
+    store.setState({ leftTab: 'pages' });
+    expect(viewMenu.runViewMenuAction('zoom-in', 'other-opening')).toBe(false);
+    expect(store.getState().zoom).toBe('fit');
+  });
+
   it('ignores commands for a stale target, while leaving, on Welcome, or without a snapshot', () => {
     expect(viewMenu.runViewMenuAction('sidebar', 'other-opening')).toBe(false);
     expect(store.getState().leftTab).toBe('pages');

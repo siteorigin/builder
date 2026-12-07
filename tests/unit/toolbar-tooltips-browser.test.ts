@@ -146,7 +146,7 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect(await toolbar().locator('.ai-run-mark').count()).toBe(0);
   });
 
-  it('names the preview widths and the two modes, which have no key', async () => {
+  it('names the preview widths, and the two modes with the key that switches to the other (#4198)', async () => {
     await open(1440);
     // A preset's tooltip names its width and what choosing it styles (#4139).
     expect(await hoverTip(page, page.getByRole('radio', { name: 'Tablet' }))).toEqual({
@@ -154,11 +154,22 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
       keys: [],
       state: '834 px. Choosing it styles tablets only'
     });
-    expect(await hoverTip(page, page.getByRole('radio', { name: 'Preview', exact: true }))).toEqual({
+    const edit = page.getByRole('radio', { name: 'Edit', exact: true });
+    const preview = page.getByRole('radio', { name: 'Preview', exact: true });
+    // In Edit, the key goes to Preview, so Preview names it; Edit, already chosen, names none.
+    expect(await hoverTip(page, preview)).toEqual({ name: null, keys: ['⇧⌘P'], state: 'Use the site as a visitor would' });
+    expect(await preview.getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+P');
+    expect(await hoverTip(page, edit)).toEqual({ name: null, keys: [], state: 'Click things on the page to select and change them' });
+    expect(await edit.getAttribute('aria-keyshortcuts')).toBeNull();
+    await set({ mode: 'preview' });
+    expect(await hoverTip(page, edit)).toEqual({
       name: null,
-      keys: [],
-      state: 'Use the site as a visitor would'
+      keys: ['⇧⌘P'],
+      state: 'Click things on the page to select and change them'
     });
+    expect(await edit.getAttribute('aria-keyshortcuts')).toBe('Meta+Shift+P');
+    expect(await preview.getAttribute('aria-keyshortcuts')).toBeNull();
+    await set({ mode: 'edit' });
     expect(await hoverTip(page, page.getByLabel('Preview width in pixels'))).toEqual({
       name: 'Preview width, from 240 to 2560 px',
       keys: [],
