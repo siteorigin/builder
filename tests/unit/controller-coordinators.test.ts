@@ -137,6 +137,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'settlePreview',
       'prepareComponentPreview',
       'releaseComponentPreview',
+      'prepareSavedVersionPage',
       'repairDependencies',
       'ensureHostTools',
       'projectPackages',

@@ -95,8 +95,12 @@ async function isolatedFolder(root: string): Promise<string | null> {
 /**
  * Write a preview's files under a new key, all at once: the folder only appears under its key once every file is
  * in it, so the preview server never serves part of one. Returns the key and the address the server shows it at.
+ * Generated files are text; a saved version's page (#4062) also keeps the bytes of the media it shows.
  */
-export async function writeComponentPreview(root: string, files: FileMap): Promise<{ key: string; path: string }> {
+export async function writeComponentPreview(
+  root: string,
+  files: FileMap | ReadonlyMap<string, string | Uint8Array>
+): Promise<{ key: string; path: string }> {
   const base = await isolatedFolder(root);
   // The cache must really be the project's: a link planted there must not make the editor write elsewhere.
   if (!base) throw new Error('The editor’s preview cache is not inside the project folder.');
@@ -115,6 +119,33 @@ export async function writeComponentPreview(root: string, files: FileMap): Promi
     throw e;
   }
   return { key, path: `${COMPONENT_PREVIEW_ROUTE}${key}/` };
+}
+
+/** A site address a generated file names, from its root: a candidate for a media file it shows. */
+const ROOT_ADDRESS = /\/[A-Za-z0-9._~%!$&+=@-]+(?:\/[A-Za-z0-9._~%!$&+=@-]+)*/g;
+
+/**
+ * The media of a saved version that the files of its page's view name (#4062), by project path: each file of `media`
+ * the version holds (a hash, not null) whose address on the site (`static/` is the site's root) a file names, in its
+ * markup, its code or its stylesheets. The view keeps the saved bytes of each, so it shows them as they were saved.
+ */
+export function referencedMedia(files: ReadonlyMap<string, string>, media: Readonly<Record<string, string | null>>): string[] {
+  const byAddress = new Map<string, string>();
+  for (const [path, hash] of Object.entries(media)) if (hash && path.startsWith('static/')) byAddress.set(`/${path.slice(7)}`, path);
+  if (!byAddress.size) return [];
+  const found = new Set<string>();
+  for (const text of files.values())
+    for (const [address] of text.matchAll(ROOT_ADDRESS)) {
+      let path = byAddress.get(address);
+      if (path === undefined)
+        try {
+          path = byAddress.get(decodeURI(address));
+        } catch {
+          // Not an address the site serves.
+        }
+      if (path !== undefined) found.add(path);
+    }
+  return [...found].sort();
 }
 
 /** Remove one preview's files: its folder, or a link left in its place, never what a link leads to. */

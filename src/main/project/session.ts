@@ -3113,6 +3113,14 @@ export class ProjectSession extends EventEmitter {
   reviewVersion(id: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }> {
     return savedVersions.reviewVersion(this.host, id);
   }
+  /** Saved version `id`'s site as it was saved, for its view (#4062). Changes nothing. */
+  savedVersionSite(id: string): ReturnType<typeof savedVersions.savedVersionSite> {
+    return savedVersions.savedVersionSite(this.host, id);
+  }
+  /** The saved bytes of media `paths` of saved version `id`, for its view (#4062). Changes nothing. */
+  savedVersionMedia(id: string, paths: readonly string[]): Promise<Map<string, Buffer>> {
+    return savedVersions.savedVersionMedia(this.host, id, paths);
+  }
   restoreVersion(
     id: string,
     expectedRevision: number,

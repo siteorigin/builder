@@ -625,6 +625,23 @@ export interface VersionReview {
   unchanged: boolean;
 }
 
+/** A page of a saved version, as its view lists the pages to choose from (#4062). */
+export interface SavedVersionPageInfo {
+  id: string;
+  /** Its title as the version has it. */
+  title: string;
+  /** Its address in the version's site. */
+  route: string;
+}
+
+/**
+ * A page of a saved version prepared for its view on the preview server running now (#4062): released, as a component
+ * preview is, with `releaseComponentPreview(key)`.
+ */
+export type SavedVersionPage =
+  | { ok: true; key: string; path: string; pageId: string; pages: SavedVersionPageInfo[] }
+  | { ok: false; message: string };
+
 export interface RestoreVersionResult {
   ok: boolean;
   message?: string;
@@ -3867,6 +3884,12 @@ export interface BuilderApi {
     saveVersion(name: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; id?: string; missing?: string[] }>;
     /** What restoring saved version `id` would change now. */
     reviewVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: VersionReview }>;
+    /**
+     * Prepare a page of saved version `id` to be looked at as it was saved (#4062), on the preview server running now:
+     * `pageId` null for its Home, else its first page. Changes nothing in the project. Release it with
+     * releaseComponentPreview once it is no longer shown.
+     */
+    prepareSavedVersionPage(id: string, pageId: string | null, workspaceKey: string): Promise<SavedVersionPage>;
     /**
      * Restore saved version `id` as reviewed at `revision`, putting back the files the review listed: one Undo step for
      * the documents, after saving the work it replaces as a version. Anything else changed since is `stale`.

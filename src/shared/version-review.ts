@@ -1,4 +1,5 @@
-import type { VersionReview } from './api';
+import type { SavedVersionPageInfo, VersionReview } from './api';
+import type { ProjectState } from './types';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -106,3 +107,27 @@ function leftLine(left: string[]): string {
 
 /** A file named by its own name, for lists of missing files. */
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/**
+ * A saved version's pages, as its view lists them to choose from (#4062): in the site's page order, then any page the
+ * order leaves out, by title.
+ */
+export function savedVersionPages(state: Pick<ProjectState, 'pages' | 'site'>): SavedVersionPageInfo[] {
+  const info = (id: string): SavedVersionPageInfo => ({
+    id,
+    title: state.pages[id].title?.trim() || 'Untitled page',
+    route: state.pages[id].route
+  });
+  const ordered = [...new Set(state.site.pageOrder)].filter((id) => Object.hasOwn(state.pages, id));
+  const listed = new Set(ordered);
+  const rest = Object.keys(state.pages)
+    .filter((id) => !listed.has(id))
+    .map(info)
+    .sort((a, b) => a.title.localeCompare(b.title) || a.route.localeCompare(b.route));
+  return [...ordered.map(info), ...rest];
+}
+
+/** The page a saved version's view opens on (#4062): its Home, else its first page; null when it has none. */
+export function savedVersionFirstPage(pages: readonly SavedVersionPageInfo[]): string | null {
+  return (pages.find((p) => p.route === '/') ?? pages[0])?.id ?? null;
+}

@@ -271,6 +271,7 @@ export {
   breadcrumbContext,
   generatePage,
   generateIsolatedInstance,
+  generateSavedPageView,
   SHELL_LANGUAGE_FILE,
   generateLayout,
   crossFadesPages,

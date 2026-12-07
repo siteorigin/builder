@@ -153,6 +153,26 @@ export const PREVIEW_COMPONENT_STYLES = 'src/lib/siteorigin/styles/components.cs
 /** The site's Custom CSS (SiteDoc.globalCss), from the project itself, loaded after every other stylesheet as the site's layout does. */
 export const PREVIEW_SITE_STYLES = 'src/lib/siteorigin/styles/global.css';
 
+/**
+ * The page styles (each placement's and page node's own rules), from the preview's own folder, after the component
+ * styles as the site's layout loads them: only the view of a saved version's page (#4062) has a copy of them.
+ */
+export const PREVIEW_PAGE_STYLES = 'src/lib/siteorigin/styles/site.css';
+/** Every stylesheet the view of a saved version's page carries of its own (#4062), in the order the site's layout loads them. */
+export const SAVED_PAGE_STYLES: readonly string[] = [
+  ...PREVIEW_PROJECT_STYLES,
+  PREVIEW_COMPONENT_STYLES,
+  PREVIEW_PAGE_STYLES,
+  PREVIEW_SITE_STYLES
+];
+
+/**
+ * The folder, inside a preview's own, that holds the saved bytes of the media a saved version's page shows (#4062), by
+ * their project paths: the preview server answers the page's requests for those files from here, so an image deleted
+ * or replaced since shows as it was saved.
+ */
+export const PREVIEW_MEDIA_DIR = 'media';
+
 /** A preview's key: made by the editor, letters and digits only, so it is always one safe path segment. */
 export const PREVIEW_KEY = /^[a-z0-9]{16,64}$/;
 

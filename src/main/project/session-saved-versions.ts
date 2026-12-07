@@ -914,24 +914,16 @@ export function listExported(session: SavedVersionsHost, v: SavedVersion): Promi
 }
 
 /**
- * What restoring `v` leaves: the project it holds, with this
- * project's own manifest (its identity stays, whichever version of the site it holds), and the files to put back.
- * Every object it needs is read and checked, and the project it leaves validated, before anything is written.
+ * The site saved version `v` holds, as restoring it reads it: every document it holds read and checked, then the
+ * project they make, with this project's own manifest (its identity stays, whichever version of the site it holds), its
+ * brief and its record of what was exported, validated. Nothing is written. `doing` says what a refusal stops: the
+ * version being restored, or shown (#4062).
  */
-export async function restorePlan(
+async function savedSite(
   session: SavedVersionsHost,
-  v: SavedVersion
-): Promise<
-  | { ok: false; message: string }
-  | {
-      ok: true;
-      state: ProjectState;
-      docs: Map<string, string>;
-      files: Array<{ path: string; hash: string; replaces: boolean }>;
-      left: string[];
-      others: string[];
-    }
-> {
+  v: SavedVersion,
+  doing: 'restored' | 'shown'
+): Promise<{ ok: false; message: string } | { ok: true; state: ProjectState; stored: Map<string, string> }> {
   const refuse = (message: string) => ({ ok: false as const, message });
   if (isOtherFormat(v.schemaVersion)) return refuse(formatRefusal(`“${v.name}”`, v.schemaVersion));
   const stored = new Map<string, string>();
@@ -960,12 +952,81 @@ export async function restorePlan(
     if (session.state.published) state.published = session.state.published;
     else delete state.published;
   } catch (e) {
-    return refuse(`“${v.name}” can’t be restored: ${(e as Error).message}`);
+    return refuse(`“${v.name}” can’t be ${doing}: ${(e as Error).message}`);
   }
   // Reading fills a component's missing code with nothing: a version without it is damaged, not empty.
   for (const def of Object.values(state.components)) if (def.sourcePath && !stored.has(def.sourcePath)) return refuse(VERSION_DAMAGED);
   const fatal = validateState(state, { sectionLinks: false }).find((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
-  if (fatal) return refuse(`“${v.name}” can’t be restored: ${fatal.message}`);
+  if (fatal) return refuse(`“${v.name}” can’t be ${doing}: ${fatal.message}`);
+  return { ok: true, state, stored };
+}
+
+/**
+ * Saved version `id`'s site as it was saved, for its view (#4062), with the version's name and the media it holds (by
+ * project path, null for a file missing when it was saved): read as restoring reads it, queued behind any save, restore
+ * or deletion under way, and never writing, so a project open read-only, or one the AI is at work on, can be looked at.
+ */
+export function savedVersionSite(
+  session: SavedVersionsHost,
+  id: string
+): Promise<
+  { ok: false; message: string } | { ok: true; name: string; state: ProjectState; media: Readonly<Record<string, string | null>> }
+> {
+  return session.serialize(async () => {
+    const v = session.versions.versions.find((x) => x.id === id);
+    if (!v) return { ok: false as const, message: 'That saved version is no longer there.' };
+    const read = await savedSite(session, v, 'shown');
+    if (!read.ok) return read;
+    return { ok: true as const, name: v.name, state: read.state, media: { ...v.media } };
+  }, false);
+}
+
+/**
+ * The saved bytes of media `paths` of saved version `id`, by path, for its view (#4062): each file the version holds,
+ * read and checked as restoring reads it. A file it holds none of (or can't be read) is left out, and the view shows
+ * what the project has there now. Never writes.
+ */
+export function savedVersionMedia(session: SavedVersionsHost, id: string, paths: readonly string[]): Promise<Map<string, Buffer>> {
+  return session.serialize(async () => {
+    const out = new Map<string, Buffer>();
+    const v = session.versions.versions.find((x) => x.id === id);
+    if (!v) return out;
+    for (const path of new Set(paths)) {
+      const h = Object.hasOwn(v.media, path) ? v.media[path] : null;
+      if (!h || !heldAsMedia(path)) continue;
+      try {
+        out.set(path, await session.versions.readFile(v, path, h));
+      } catch {
+        // Shown as the project has it now.
+      }
+    }
+    return out;
+  }, false);
+}
+
+/**
+ * What restoring `v` leaves: the project it holds, with this
+ * project's own manifest (its identity stays, whichever version of the site it holds), and the files to put back.
+ * Every object it needs is read and checked, and the project it leaves validated, before anything is written.
+ */
+export async function restorePlan(
+  session: SavedVersionsHost,
+  v: SavedVersion
+): Promise<
+  | { ok: false; message: string }
+  | {
+      ok: true;
+      state: ProjectState;
+      docs: Map<string, string>;
+      files: Array<{ path: string; hash: string; replaces: boolean }>;
+      left: string[];
+      others: string[];
+    }
+> {
+  const refuse = (message: string) => ({ ok: false as const, message });
+  const read = await savedSite(session, v, 'restored');
+  if (!read.ok) return read;
+  const { state } = read;
   const resolve = componentSources(state.components);
   // The package files stay as they are now: restored code may import what the project declares now.
   const packages = await session.declaredPackages();
