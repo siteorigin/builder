@@ -12397,7 +12397,7 @@ describe('the preview check before a changed run finishes (#742)', () => {
     ]);
     expect(result!.checks?.slice(0, 2)).toEqual([
       { status: 'pass', text: 'Fits the screen at desktop width on About.' },
-      { status: 'unverified', text: "Didn't check this change in the preview on every page that shows it: only some of those pages were checked." }
+      { status: 'unverified', text: "Some pages that show this change were not checked in the preview." }
     ]);
   });
 
