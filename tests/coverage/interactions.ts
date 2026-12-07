@@ -1673,8 +1673,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:context-menu:Move right',
       'item:Layers:Move into…',
       'item:Layers:Move within…',
-      'item:Layers:Before *',
-      'item:Layers:To the end',
+      'item:context-menu:Move within…',
       'item:Layers:Move to page…',
       'item:Layers:<data>'
     ],
@@ -1699,6 +1698,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/layer-set.test.ts',
         kind: 'unit',
         step: 'moves two sections to the end of another page, in order, and off this one'
+      },
+      {
+        test: 'tests/unit/cut-and-move-within.test.ts',
+        kind: 'unit',
+        step: 'takes the last section to the top in one change, which one Undo takes back'
       }
     ],
     gaps: [
@@ -1833,6 +1837,29 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/copy-paste-menus.test.ts', kind: 'unit' },
       { test: 'tests/unit/cross-project-paste.test.ts', kind: 'unit' }
     ]
+  },
+  {
+    id: 'layers.cut',
+    area: 'layers',
+    intent: 'Cut a section and paste it somewhere else',
+    start: 'Business site Home, a section selected',
+    routes: ['key:x', 'item:CopyPaste:Cut'],
+    outcome:
+      'Cut copies the section and removes it as one change that one Undo puts back; Paste then places it as it does a copy; a locked section, a part of a placed component and the shared header are never cut; a text field keeps its own Cut',
+    scenario: 'Business starter · none',
+    proof: [
+      {
+        test: 'tests/unit/cut-and-move-within.test.ts',
+        kind: 'unit',
+        step: 'copies a section and removes it in one change, which one Undo puts back where it was'
+      },
+      {
+        test: 'tests/unit/cut-and-move-within.test.ts',
+        kind: 'unit',
+        step: 'cuts from the editor’s key handler once, and not again while held'
+      }
+    ],
+    gaps: [{ missing: 'Cut in the Layers and canvas menus, and Cmd/Ctrl+X, are never chosen by an e2e script', owner: 'layers' }]
   },
   {
     id: 'layers.wrap',
