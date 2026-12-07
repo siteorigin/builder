@@ -55,11 +55,15 @@ export function noteNotices() {
         const now = notes.find((n) => n.id === x.note.id);
         return now && !now.resolved ? [{ ...x, note: now }] : [];
       });
-      // Named as Share names them ("Ann (2)"). A name the notice already gives someone else stays theirs, should they
-      // have left since.
-      const gone = still.filter((x) => !live.participants.some((p) => p.guestId === x.guestId)).map((x) => x.name);
-      const name = still.find((x) => x.guestId === guestId)?.name ?? distinctNames(live.participants, gone).get(guestId) ?? note.authorName;
-      const about = [{ note, guestId, name }, ...still];
+      // Named as Share names them now ("Ann (2)"), all from one reading of the roster so no two read alike. One who
+      // has left keeps the name the notice gave them, and it stays theirs.
+      const here = new Set(live.participants.map((p) => p.guestId));
+      const names = distinctNames(
+        live.participants,
+        still.filter((x) => !here.has(x.guestId)).map((x) => x.name)
+      );
+      const newest = { note, guestId, name: still.find((x) => x.guestId === guestId)?.name ?? note.authorName };
+      const about = [newest, ...still].map((x) => ({ ...x, name: names.get(x.guestId) ?? x.name }));
       dismiss();
       const id = toastWithId(wording(about), 'info');
       setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, guestNotes: true as const } : t)) });
