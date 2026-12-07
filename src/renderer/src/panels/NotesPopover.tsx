@@ -613,7 +613,7 @@ function NotesPopover({
           if (mod && !e.altKey && (key === 'z' || key === 'y') && focusedSurface(e.target as HTMLElement) !== 'text') {
             e.preventDefault();
             e.stopPropagation();
-            projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo');
+            projectHistory(key === 'y' || e.shiftKey ? 'redo' : 'undo', e.repeat);
           }
           // The open shortcut again: from the new-task field it puts the window away; from anywhere else it goes there.
           if (mod && e.shiftKey && !e.altKey && key === 't') {

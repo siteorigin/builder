@@ -87,6 +87,7 @@ export function setDraft(key: string, on: boolean, note?: string | null): boolea
   if (on) drafts.add(key);
   else drafts.delete(key);
   draftListeners.forEach((f) => f());
+  if (on) editBegun();
   return true;
 }
 
@@ -101,10 +102,21 @@ export function onDraftsChange(fn: () => void): () => void {
   return () => void draftListeners.delete(fn);
 }
 
+/** Told as the author starts a change: one followed on its way (trackApply), or text typed into a field (a draft). */
+const editListeners = new Set<() => void>();
+const editBegun = () => editListeners.forEach((f) => f());
+/** Hear of every change the author starts from now on (see editListeners). Undo and Redo of the project are none. */
+export function onEditBegun(fn: () => void): () => void {
+  editListeners.add(fn);
+  return () => void editListeners.delete(fn);
+}
+
 /** Follow a change until it lands: a settle running meanwhile waits for it and hears if it failed, even one
- *  started before the settle (by leaving a field just before choosing Close Project). */
-export function trackApply(p: Promise<ApplyOutcome>): void {
+ *  started before the settle (by leaving a field just before choosing Close Project). `history`: an Undo or Redo of
+ *  the project (or presses of them still waiting), which is no change the author started (onEditBegun). */
+export function trackApply(p: Promise<ApplyOutcome>, history = false): void {
   inflight.add(p);
+  if (!history) editBegun();
   void p
     .catch((e: unknown): ApplyOutcome => ({ ok: false, message: e instanceof Error ? e.message : undefined }))
     .then((o) => {

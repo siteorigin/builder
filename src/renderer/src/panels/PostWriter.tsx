@@ -932,7 +932,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }
       if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
       e.preventDefault();
-      void history(e.inputType === 'historyRedo' ? 'redo' : 'undo');
+      // It cannot say whether a key held down sent it: taken as a repeat may be, dropped while a step is on its way.
+      void history(e.inputType === 'historyRedo' ? 'redo' : 'undo', true);
     };
     el.addEventListener('beforeinput', onBeforeInput);
     if (!unreadable) {
@@ -998,7 +999,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (typed) => startRef.current(typed)
     );
     const offHistory = setWriterHistory(
-      (action) => void history(action),
+      (action, repeat) => void history(action, repeat),
       () => draft.dirty
     );
     return () => {
@@ -1150,16 +1151,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     return false;
   };
 
-  /** Undo or Redo the project, with what was typed saved first as its own step. */
-  async function history(action: 'undo' | 'redo') {
+  /** Undo or Redo the project, with what was typed saved first as its own step. `repeat` as projectHistory's. */
+  async function history(action: 'undo' | 'redo', repeat = false) {
     // Saving typed text makes it the newest step, which ends what Redo could bring back.
     if (draft.isComposing || (action === 'redo' && draft.dirty)) return;
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
+    const typed = draft.changes;
     const saved = await draft.flush();
     if (!saved && draft.dirty) return;
+    // Typing after the press, saved with what came before it, is never what the press takes back (#4058).
+    if (draft.changes !== typed) return;
     draft.newStep();
-    projectHistory(action);
+    projectHistory(action, repeat);
   }
 
   /**
@@ -1789,7 +1793,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.altKey && (k === 'z' || k === 'y')) {
       e.preventDefault();
       e.stopPropagation();
-      void history(k === 'y' || e.shiftKey ? 'redo' : 'undo');
+      void history(k === 'y' || e.shiftKey ? 'redo' : 'undo', e.repeat);
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));

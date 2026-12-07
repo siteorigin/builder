@@ -343,7 +343,7 @@ export function App() {
         }
         const askAi = isAskAiKey(k);
         if (forwardedKeyRuns(historyContext(), k.key, k.meta || k.ctrl, askAi))
-          editor?.handleShortcut(k.key, k.meta || k.ctrl, k.shift, askAi);
+          editor?.handleShortcut(k.key, k.meta || k.ctrl, k.shift, askAi, !!k.repeat);
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),

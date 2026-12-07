@@ -139,3 +139,15 @@ export function forwardedKeyRuns(c: HistoryContext, key: string, mod: boolean, a
   if (c.mode === 'edit' && !c.frameText && !c.overlay) return true;
   return mod ? askAi || PREVIEW_KEYS.has(key.toLowerCase()) : key === 'Escape';
 }
+
+/**
+ * Enter held down on a button that undoes or redoes the project: each repeat would be a click of its own, and a click
+ * is a separate press, which waits its turn while a step is on its way (#4058). The repeat is run as a held key's
+ * instead (`run(true)`), dropped while a step is on its way, so letting go stops within a step of what the editor
+ * shows (#1452). Any other key is the button's as usual.
+ */
+export function historyKeyRepeat(e: { key: string; repeat: boolean; preventDefault: () => void }, run: (repeat: boolean) => void): void {
+  if (e.key !== 'Enter' || !e.repeat) return;
+  e.preventDefault();
+  run(true);
+}
