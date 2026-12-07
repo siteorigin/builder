@@ -6,69 +6,131 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The column's head names the panel, so this sticky row carries only the jump links: one 36px sub-row, the seven links
-     spread across it. Sized to stay on one line down to the narrowest dock (300px); it wraps when zoomed. */
+  /* The column's head names the panel, so this row carries only the jump links: one 36px strip above the panel's
+     scroller (SiteStyles.tsx), its divider across the whole column like the head's. The links share the strip edge to
+     edge, so every point of it is a target and there is no dead gap to miss. The section in view is marked by one
+     thing: its label in --text at 600 over a 2px accent bar resting on the divider, the bar as wide as the word. A
+     pointer or keyboard face (a quiet fill, or the focus ring) is a 24px --r-sm tile inside the target, so the mark
+     and the face never stack. Each label reserves its bold width (as .segmented's do), so the mark moving shifts
+     nothing. Narrow docks spread the links across the strip, the first word on the panel's 14px inset; wider
+     ones keep them together on that inset, as tabs do. One row down to the narrowest dock (300px); it wraps when zoomed. */
   .insp-head.ss-head {
-    padding: 5px 6px 6px;
+    position: relative;
+    flex: none;
+    padding: 0 6px;
+    gap: 0;
+    font-size: 12px;
     container-type: inline-size;
   }
   .ss-head .insp-jump {
+    display: flex;
     flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 2px 0;
+    gap: 0;
     margin: 0;
+    padding: 0 3px;
   }
   .ss-head .insp-jump button {
     position: relative;
-    height: 24px;
-    padding: 0 3px;
+    flex: 1 1 auto;
+    display: inline-flex;
+    justify-content: center;
+    height: 36px;
+    /* The 11px step up to the default dock and a little past it, so the space between the seven words stays a clear
+       gap rather than a word space; eased to 12px by a 374px strip, so a dragged dock never jumps a size. The side
+       padding (the least gap between words) gives way first in the narrowest dock, so a wider system font still keeps
+       one row there. */
+    padding: 0 clamp(0px, calc((100cqi - 287px) / 10), 3px);
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: 0;
     background: transparent;
     color: var(--text-2);
-    font-size: 12px;
+    font-size: clamp(11px, calc(11px + (100cqi - 330px) / 44), 12px);
     font-weight: 500;
     white-space: nowrap;
   }
-  .ss-head .insp-jump button:focus-visible {
-    outline-offset: 1px;
-  }
-  /* The section under the header is marked by more than colour: a fill, weight and an underline in the accent, as a
-     current location; the underline holds where fills are dropped (forced colours). */
-  .ss-head .insp-jump button[aria-current='location'] {
-    color: var(--accent-text);
-    background: var(--accent-soft);
-    font-weight: 600;
-  }
-  .ss-head .insp-jump button[aria-current='location']::after {
+  /* The face: drawn inside the target, under the label, for the pointer and the keyboard. */
+  .ss-head .insp-jump button::before {
     content: '';
     position: absolute;
-    left: 3px;
-    right: 3px;
-    bottom: 2px;
-    height: 2px;
-    border-radius: 1px;
-    background: currentColor;
+    inset: 6px 1px;
+    border-radius: var(--r-sm);
   }
-  @container (max-width: 300px) {
-    .ss-head .insp-jump button {
-      padding: 0 1px;
-      font-size: 11px;
-    }
-    .ss-head .insp-jump button[aria-current='location']::after {
-      left: 1px;
-      right: 1px;
-    }
-  }
-  @media (forced-colors: active) {
-    .ss-head .insp-jump button[aria-current='location']::after {
-      background: Highlight;
-    }
-  }
-  /* A pointer over another link is only a quiet fill, never the accent, so one link at a time reads as the current one. */
-  .ss-head .insp-jump button:not([aria-current='location']):hover {
-    background: var(--hover);
+  .ss-head .insp-jump button:hover {
+    background: transparent;
     color: var(--text);
+  }
+  .ss-head .insp-jump button:hover::before {
+    background: var(--hover);
+  }
+  .ss-head .insp-jump button:focus-visible {
+    outline: none;
+  }
+  .ss-head .insp-jump button:focus-visible::before {
+    outline: 2px solid var(--focus);
+    outline-offset: 0;
+  }
+  .ss-jump-label {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  .ss-jump-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
+  .ss-head .insp-jump button[aria-current='location'] {
+    color: var(--text);
+    font-weight: 600;
+  }
+  /* The bar: straight, on the strip's divider, under the word. */
+  .ss-head .insp-jump button[aria-current='location'] .ss-jump-label::before {
+    content: '';
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+  }
+  /* Wide: the links stop spreading at the width they take with 8px each side, and sit left on the 14px inset. Handed
+     over where the spread links already sit there, so dragging the dock wider never makes them jump. */
+  @container (min-width: 374px) {
+    .ss-head .insp-jump {
+      max-width: 374px;
+      padding: 0;
+    }
+    .ss-head .insp-jump button {
+      padding: 0 6px;
+    }
+  }
+  /* Too narrow for one row, as larger text makes it (set in em, so it moves with the text): whole rows of links packed
+     left from the 14px inset, each at its own width, and the bar inside its own row rather than on the divider, 2px
+     clear of a focus ring. */
+  @container (max-width: 23.4em) {
+    .ss-head .insp-jump button {
+      flex: none;
+      height: 35px;
+      padding: 0 5px;
+    }
+    .ss-head .insp-jump button::before {
+      inset: 5px 1px 6px;
+    }
+    .ss-head .insp-jump button[aria-current='location'] .ss-jump-label::before {
+      bottom: 0;
+    }
+  }
+  /* Forced colours: the bar in the panel's own text colour, the pair that holds against Canvas, lifted a pixel clear of
+     the divider so it never merges into it. */
+  @media (forced-colors: active) {
+    .ss-head .insp-jump button[aria-current='location'] .ss-jump-label::before {
+      bottom: 1px;
+      background: CanvasText;
+    }
   }
   .ss-intro {
     display: flex;
