@@ -104,19 +104,19 @@ describe('the way from an empty index’s warning to its collection (#4213)', ()
 
   it('closes Project health and lists the collection’s entries in Content, with focus on its options', async () => {
     dest.openEditorDestination(JOURNAL);
-    await settle();
+    // Focus follows a frame after the list shows: waited for, as a loaded machine may take longer than a settle.
+    await vi.waitFor(() => expect(options.focus).toHaveBeenCalledTimes(1));
     expect(store.getState().modal).toBeNull();
     expect([store.getState().leftTab, store.getState().contentCollection, store.getState().post]).toEqual(['posts', 'journal', null]);
-    expect(options.focus).toHaveBeenCalledTimes(1);
   });
 
   it('saves the entry open in the writer first, and lets it go once saved', async () => {
     const saves: string[] = [];
     unregister = writing(async () => (saves.push('saved'), true));
     dest.openEditorDestination(JOURNAL);
-    await settle();
+    await vi.waitFor(() => expect(store.getState().contentCollection).toBe('journal'));
     expect(saves.length).toBeGreaterThan(0);
-    expect([store.getState().modal, store.getState().contentCollection, store.getState().post]).toEqual([null, 'journal', null]);
+    expect([store.getState().modal, store.getState().post]).toEqual([null, null]);
   });
 
   it('keeps Project health and the entry open when the entry can’t be saved', async () => {
