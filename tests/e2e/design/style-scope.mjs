@@ -304,4 +304,4 @@ await app.close();
 cleanup?.();
 const files = readdirSync(OUT).filter((f) => f.endsWith('.png'));
 console.log(`style scope capture: ${written.length} written, ${files.length} PNGs in ${OUT}`);
-if (written.length !== 22) throw new Error(`expected 22 captures, wrote ${written.length}`);
+if (written.length !== 23) throw new Error(`expected 23 captures, wrote ${written.length}`);

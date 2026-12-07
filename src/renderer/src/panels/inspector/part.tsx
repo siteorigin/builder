@@ -701,6 +701,7 @@ export function PartInspector({
                 spacingHints
                 key={`item:${itemId}`}
                 ownStates={partOwnStates}
+                measured
                 styles={ownItemStyles}
                 inherited={sharedPartStyles(def, part.nodeId, inst, partId!)}
                 wideColumns
@@ -780,6 +781,7 @@ export function PartInspector({
                 spacingHints
                 key="all"
                 ownStates={partOwnStates}
+                measured
                 styles={inst.overrides?.[partId!]}
                 inherited={shownDesign(def, part.nodeId, designStyles(def, part.nodeId, inst.variants))}
                 layers={shownLayers(def, part.nodeId, designLayers(def, part.nodeId, inst.variants))}

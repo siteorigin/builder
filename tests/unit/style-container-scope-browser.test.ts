@@ -104,7 +104,14 @@ function fixture() {
   const home = s.pages[s.site.homePageId];
   home.nodes.n_head = { id: 'n_head', kind: 'text', tag: 'h2', text: 'Welcome' };
   home.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: null, alt: '' } };
-  home.nodes.n_btn = { id: 'n_btn', kind: 'link', link: { type: 'none', target: '' }, label: 'Go', appearance: 'primary' };
+  home.nodes.n_btn = {
+    id: 'n_btn',
+    kind: 'link',
+    link: { type: 'url', target: 'https://example.com/' },
+    label: 'Go',
+    appearance: 'primary'
+  };
+  home.nodes.n_icon = { id: 'n_icon', kind: 'icon', icon: 'star' };
   home.nodes.n_focused = {
     id: 'n_focused',
     kind: 'text',
@@ -112,7 +119,7 @@ function fixture() {
     text: 'Focused',
     styles: { 'cq-narrow:focus': { color: '#ff0000' } }
   };
-  home.rootIds.push('n_head', 'n_pic', 'n_btn', 'n_focused');
+  home.rootIds.push('n_head', 'n_pic', 'n_btn', 'n_icon', 'n_focused');
   return { s, owner, sideCard: site.columns.sideCard.id };
 }
 
@@ -318,7 +325,7 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await page.getByRole('menuitem', { name: /^Style by container width/ }).click();
     const trigger = page.locator('.style-container-trigger');
     await expect.poll(() => trigger.count()).toBe(1);
-    await expect.poll(() => trigger.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => trigger.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
     await chooseContainer(/^Narrow container/);
     await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('Narrow container only');
     // Another element starts without it again.
@@ -331,6 +338,15 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await show('n_head');
     await measure('n_head', 400);
     await expect.poll(() => page.locator('.style-container-trigger').count()).toBe(1);
+    // A range chosen stays offered when the page loses the container, and Any width hides it again.
+    await chooseContainer(/^Narrow container/);
+    await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('shown here at 400px');
+    await measure('n_head', null);
+    await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('no query container here');
+    await chooseContainer(/^Any width/);
+    await expect.poll(() => page.locator('.style-container-trigger').count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'More style options' }).count()).toBe(1);
+
     await show('n_focused');
     expect(await page.locator('.style-container-trigger').count()).toBe(1);
     expect(await page.getByRole('button', { name: 'More style options' }).count()).toBe(0);
@@ -340,6 +356,8 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await show('n_head');
     expect(await stateChoices()).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Hover/)]);
     await show('n_pic');
+    expect(await stateChoices()).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Hover/)]);
+    await show('n_icon');
     expect(await stateChoices()).toEqual([expect.stringMatching(/^Default/), expect.stringMatching(/^Hover/)]);
     await show('n_btn');
     expect(await stateChoices()).toEqual([

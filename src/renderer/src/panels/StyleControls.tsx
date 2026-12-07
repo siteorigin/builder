@@ -664,13 +664,16 @@ export function StyleControls({
       hasStateStyles(start));
   // The element's own states besides hover that apply (#4047): those it can be in, any it holds rules for (so they can
   // be seen and reset), and the one chosen, which stays until Default or another selection.
+  // Every set of rules on this element is read: its own, as it started, and the design's under a placement's (a part's
+  // focus rule, or its container widths, set in its design).
+  const ruleSets = [styles, stored, start, inherited, ...(layers ?? []).map((l) => l.styles)];
   const holds = (st: StyleState) =>
-    [styles, stored, start].some((sx) =>
+    ruleSets.some((sx) =>
       Object.entries(sx ?? {}).some(([k, v]) => parseStyleScopeKey(k)?.state === st && !!v && Object.keys(v).length > 0)
     );
   const ownOffered = ownStates && OWN_STATES.filter((st) => ownStates.includes(st) || chosenState === st || holds(st));
   // Container width rules, in any state, changed or as the element started: Container width shows for them (#4047).
-  const contained = [styles, stored, start].some((sx) => CONTAINER_SCOPES.some((c) => has(sx, c, null, true)));
+  const contained = ruleSets.some((sx) => CONTAINER_SCOPES.some((c) => has(sx, c, null, true)));
   // A group state chosen for another element is no state of this one.
   const state = statesOffered && (!isGroupStyleState(chosenState) || groupOffered) ? chosenState : null;
   // A value set outside the offered controls (by the AI, say) still gets a row, so it can be seen and reset.

@@ -762,9 +762,10 @@ export const OWN_STATES: readonly StyleState[] = ['selected', 'focus', 'active']
  * Which of `OWN_STATES` can ever hold on a node of this kind (#4047), or undefined where that is not known (a
  * container, or anything else): a static heading, paragraph, unlinked picture, icon or divider is never chosen,
  * focused or pressed. Rich text keeps focus and pressed for the links it may hold (focus counts focus inside it); a
- * button or link keeps them, and is chosen only where it sets a UI state (`aria-pressed`, `aria-expanded`).
+ * button or link keeps them, and is chosen only where it sets a UI state (a tab's `aria-selected`, a toggle's
+ * `aria-pressed`, a disclosure's `aria-expanded`): never a Next or Previous button, which takes none of them.
  */
-export function ownStatesOf(node: { kind: string; rich?: boolean; stateAction?: unknown }): StyleState[] | undefined {
+export function ownStatesOf(node: { kind: string; rich?: boolean; stateAction?: { op: string } }): StyleState[] | undefined {
   switch (node.kind) {
     case 'text':
       return node.rich ? ['focus', 'active'] : [];
@@ -773,7 +774,9 @@ export function ownStatesOf(node: { kind: string; rich?: boolean; stateAction?: 
     case 'divider':
       return [];
     case 'link':
-      return node.stateAction ? ['selected', 'focus', 'active'] : ['focus', 'active'];
+      return node.stateAction && node.stateAction.op !== 'next' && node.stateAction.op !== 'prev'
+        ? ['selected', 'focus', 'active']
+        : ['focus', 'active'];
     default:
       return undefined;
   }
