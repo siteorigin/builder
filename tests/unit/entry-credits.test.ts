@@ -248,8 +248,8 @@ describe('a live session’s guests', () => {
     expect(guest(s, [update('en_draft', { authors: [{ authorId: A }, { credit: 'Guest Writers Inc.' }] })])).toBeNull();
     expect(guest(s, [update('en_draft', { authors: [{ credit: 'Intro by Sam' }, { authorId: A }] })])).toBeNull();
     // A new draft of theirs takes no default author, and may name people written out.
-    expect(guest(s, [post('en_new', { entryId: 'en_new', authors: [{ credit: 'Sam' }] })])).toBeNull();
-    expect(guest(s, [post('en_new2')])).toBeNull();
+    expect(guest(s, [post('en_fresh01', { authors: [{ credit: 'Sam' }] })])).toBeNull();
+    expect(guest(s, [post('en_fresh02')])).toBeNull();
     for (const role of ['collaborator', 'copy-editor'] as const)
       expect(checkEditBatch(role, { operations: [update('en_draft', { authors: [{ authorId: A }, { credit: 'Sam' }] })] }), role).toMatchObject({
         ok: true
@@ -266,12 +266,16 @@ describe('a live session’s guests', () => {
     const two = apply(s, [update('en_draft', { authors: [{ authorId: A }, { authorId: B }] })]);
     expect(guest(two, [update('en_draft', { authors: [{ authorId: B }, { authorId: A }] })])).toMatch(host);
     // A new draft naming one, the collection's default included, is refused before it runs, and by the host's check.
-    expect(guest(s, [post('en_new', { authors: [{ authorId: C }] })])).toMatch(host);
-    for (const role of ['collaborator', 'copy-editor'] as const)
-      expect(checkEditBatch(role, { operations: [post('en_new', { entryId: 'en_new', authors: [{ authorId: C }] })] }), role).toMatchObject({
+    expect(guest(s, [post('en_fresh01', { authors: [{ authorId: C }] })])).toMatch(host);
+    const draft = (authors: unknown): EditOperation =>
+      ({ type: 'entry.create', collectionId: 'posts', entryId: 'en_fresh01', title: 'Fresh', draft: true, authors }) as EditOperation;
+    for (const role of ['collaborator', 'copy-editor'] as const) {
+      expect(checkEditBatch(role, { operations: [draft([{ credit: 'Sam' }, { authorId: C }])] }), role).toMatchObject({
         ok: false,
-        error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+        error: { code: 'PERMISSION_DENIED', operationIndex: 0, message: expect.stringMatching(host) }
       });
+      expect(checkEditBatch(role, { operations: [draft([{ credit: 'Sam' }])] }), role).toMatchObject({ ok: true });
+    }
     // And a published post's byline is the host's, as the rest of it is (#4323).
     expect(guest(s, [update('en_live', { authors: [{ authorId: B }, { credit: 'Sam' }] })])).toMatch(/Only the host can change a published entry/);
   });
