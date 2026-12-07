@@ -2140,9 +2140,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const paged = hasDetailPages(collection.settings);
   const synced = isReadOnlyCollection(collection);
   const guest = role !== null;
-  // What visitors read is the host's to change (#4323): published, a guest's entry is only read here, however it got
-  // there (opened published, or published by the host while it was being written).
-  const hostsOwn = guest && published;
+  // What visitors read is the host's to change (#4323): published, a writing guest's entry is only read here, however
+  // it got there (opened published, or published by the host while it was being written). A viewer writes nothing.
+  const hostsOwn = (role === 'collaborator' || role === 'copy-editor') && published;
   const readOnly = synced || guestHolds || hostsOwn;
   readOnlyRef.current = readOnly;
   const copyOnly = role === 'copy-editor';

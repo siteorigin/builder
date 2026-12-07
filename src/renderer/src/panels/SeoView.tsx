@@ -853,9 +853,10 @@ function SeoViewDocument({
   const synced =
     subject.kind === 'entry' &&
     isReadOnlyCollection(Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined);
-  // A published post is the host's to change in a live session (#4323), as the post writer says: a guest reads it here.
-  const guest = useStore((s) => guestSeoScope(s) !== 'all');
-  const hostsOwn = guest && subject.kind === 'entry' && postAt(state, subject)?.draft === false;
+  // A published post is the host's to change in a live session (#4323), as the post writer says: a guest that writes
+  // search text reads it here. A viewer's view is locked anyway.
+  const writingGuest = useStore((s) => guestSeoScope(s) === 'sharing' || guestSeoScope(s) === 'text');
+  const hostsOwn = writingGuest && subject.kind === 'entry' && postAt(state, subject)?.draft === false;
   const settingsLocked = locked || synced || hostsOwn;
   // Write or Improve with AI on the title and description fields (#3109): left out where they can't be changed
   // (read-only, a synced post), and while the view is put away.
