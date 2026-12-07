@@ -1,5 +1,5 @@
 // Code components: create in the editor, see compiler diagnostics, save, render, undo.
-// LIVE_FIX=1 keeps the syntax error and OPENAI_API_KEY, so the code-fixing agent repairs it (costs money).
+// LIVE_FIX=1 keeps the syntax error and OPENAI_API_KEY, and asks the code-fixing agent to fix it with Fix with AI (costs money).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -198,6 +198,18 @@ const bounced = await win.evaluate(() => {
 });
 assert.ok(bounced, 'focus left the editor and came straight back');
 await indentRoundTrip('when focus comes straight back', { first: true });
+if (LIVE_FIX) {
+  // Fixing with the AI is the author's own action (#4118): its fix is shown first, then taken into the editor to create.
+  await win.getByRole('button', { name: 'Fix with AI' }).click();
+  const use = win.getByRole('button', { name: 'Use the AI’s fix' });
+  await use.waitFor({ timeout: 120000 });
+  await use.click();
+  await eventually(
+    async () => assert.equal(await win.locator('.cm-lint-marker-error').count(), 0, 'the AI’s fix clears the error'),
+    30000
+  );
+  await win.locator('.modal .cm-content').click();
+}
 // Out of the editor to Create, past whatever lies between, and never through the discard prompt.
 const createButton = win.getByRole('button', { name: 'Create and insert' });
 const discard = win.getByText('Discard this new component?');

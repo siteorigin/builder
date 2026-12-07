@@ -409,7 +409,7 @@ export function ComponentSourceEditor({
   const discarding = useRef<Promise<boolean | null> | null>(null);
   const latest = useRef({ leave: (_then: () => void, _closing: boolean) => {}, save: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
-  // Closing the editor cancels an automatic fix that is still running, and a save in progress.
+  // Closing the editor cancels a fix the AI is still working on, and a save in progress.
   const alive = useAlive();
   useFocusKeeper(body, alive, problemsList, () =>
     tabNow.current === 'source' ? editor.current?.focus() : document.getElementById('source-tab-manifest')?.focus()

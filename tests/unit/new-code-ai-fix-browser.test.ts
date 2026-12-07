@@ -116,7 +116,7 @@ describe.skipIf(!browserInstalled)('fixing a new code component’s errors with 
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__ai = ${ai}; window.__fix = ${JSON.stringify(fix)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__ai = ${ai}; window.__fix = ${JSON.stringify(fix).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
