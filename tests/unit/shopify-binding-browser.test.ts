@@ -1,5 +1,6 @@
 /**
- * The Inspector's Shopify product field (#3220), in a real browser: with no store it says to connect one; it lists the
+ * The Inspector's Shopify product field (#3220), in a real browser: with no store it says where to connect one, with a
+ * way there where the editor can open it (#4225), and a Product grid offers only the source its From reads; it lists the
  * store's products through the app, with no picture and no request of its own; a late answer to earlier words is
  * stopped and dropped; a choice is saved as a binding, one of another store is asked for again, and Clear takes it away.
  * Only what the store gave for the words shown is chosen from, the keyboard keeps its place as pages arrive, and, through
@@ -27,6 +28,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => ({ on: () => undefined, once: () => undefined, postMessage: () => undefined, kill: () => true }) }
 }));
 const { createStarterState } = await import('@catalogue/starters');
+const { installComponent, makeInstance } = await import('@engine/install');
 const { ProjectSession } = await import('../../src/main/project/session');
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -51,8 +53,11 @@ const Host = () => {
   window.__setValue = (v) => flushSync(() => setValue(v));
   return h(ScalarField, { schema: { type: 'shopify', label: 'Product', bindingKind: 'product', default: null }, value, onChange: setValue, state: snapshot.state });
 };
-window.__site = (shopify, opening = 'opening-1') => flushSync(() => useStore.setState({ snapshot: { workspaceKey: opening, revision: 1, state: { site: { shopify }, tokens: { custom: [] }, pages: {}, components: {}, collections: {}, assets: { assets: {} } } } }));
+window.__site = (shopify, opening = 'opening-1') => flushSync(() => useStore.setState({ snapshot: { workspaceKey: opening, revision: 1, state: { manifest: {}, site: { shopify }, tokens: { custom: [] }, pages: {}, components: {}, collections: {}, assets: { assets: {} } } } }));
 window.__site(undefined);
+// Where the editor was sent, and who it is for: a read-only project, a live session's guest.
+window.__where = () => ({ leftTab: useStore.getState().leftTab, group: useStore.getState().siteSettingsGroup });
+window.__access = (readOnly, remote) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly }, remote: remote ?? { phase: 'idle', ended: null } })));
 const root = createRoot(document.getElementById('root'));
 root.render(h(Host));
 // The whole Inspector, over a project of the test's own.
@@ -173,7 +178,7 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
 
   it('asks for a store, lists its products, saves a choice and takes it away', async () => {
     const trigger = page.getByRole('button', { name: 'Product', exact: true });
-    await page.getByText('Connect a Shopify store to the site first').waitFor();
+    await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store').waitFor();
     expect(await trigger.isDisabled()).toBe(true);
 
     await page.evaluate(`window.__site(${JSON.stringify(STORE)})`);
@@ -236,6 +241,71 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await focusOn(trigger);
     expect(errors).toEqual([]);
     expect(outside).toEqual([]);
+  });
+
+  it('says where a store is connected, and goes there, while the site has none (#4225)', async () => {
+    const trigger = page.getByRole('button', { name: 'Product', exact: true });
+    const words = 'Connect a Shopify store to the site in Site settings > Shopify store, then choose a product.';
+    await page.getByText(words).waitFor();
+    expect(await trigger.isDisabled()).toBe(true);
+    // The words describe the picker; the way there is a control of its own.
+    const described = await page.evaluate(
+      `(document.querySelector('.shopify-binding-btn').getAttribute('aria-describedby') || '').split(' ').map((id) => document.getElementById(id)?.textContent)`
+    );
+    expect(described).toContain(words);
+    const go = page.getByRole('button', { name: 'Open Shopify store settings' });
+    await go.click();
+    expect(await page.evaluate('window.__where()')).toEqual({ leftTab: 'site', group: 'commerce' });
+    // A read-only project, or a live session's guest (the store is the host's), is told where and nothing more.
+    await page.evaluate('window.__access(true)');
+    await page.getByText(words).waitFor();
+    expect(await go.count()).toBe(0);
+    await page.evaluate(`window.__access(false, { phase: 'admitted', joinId: 'join-1', role: 'collaborator' })`);
+    await page.getByText('Ask the host to connect a Shopify store to the site, then choose a product.').waitFor();
+    expect(await go.count()).toBe(0);
+    await page.evaluate('window.__access(false)');
+    await go.waitFor();
+    expect(errors).toEqual([]);
+  });
+
+  it('shows a Product grid’s Collection or its Products as From reads, and adds no product while there is no store (#4225)', async () => {
+    const s = createStarterState('blank', 'Riverside Studio', false);
+    const def = s.components[installComponent(s, 'shop.product-grid')];
+    const grid = makeInstance(def, { source: 'manual', products: [{ id: 'row-1', product: null }] });
+    const home = s.pages[s.site.homePageId];
+    home.nodes[grid.id] = grid;
+    home.rootIds.push(grid.id);
+    const selection = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: grid.id };
+    let revision = 0;
+    const show = () =>
+      page.evaluate(
+        ([state, rev, sel]) => (globalThis as unknown as { __project: (...a: unknown[]) => void }).__project(state, rev, sel),
+        [s, ++revision, selection] as const
+      );
+    await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
+    await show();
+    await page.evaluate('window.__inspect()');
+    const field = (prop: string) => page.locator(`#dock-panel-inspect [data-field="${prop}"]`);
+    const add = page.getByRole('button', { name: /^Add product/ });
+    // Products chosen here, with no store: the list and its row, still removable, and in place of Add, where to connect.
+    await field('products').waitFor();
+    expect(await field('collection').count()).toBe(0);
+    await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store, then add a product.').waitFor();
+    expect(await add.count()).toBe(0);
+    expect(await page.getByRole('button', { name: /^Remove / }).count()).toBe(1);
+    // A collection: its own field, not the list, whose row is kept for a switch back.
+    grid.props.source = 'collection';
+    await show();
+    await field('collection').waitFor();
+    expect(await field('products').count()).toBe(0);
+    await page.getByText('Connect a Shopify store to the site in Site settings > Shopify store, then choose a collection.').waitFor();
+    // Chosen products again, with a store: a product can be added.
+    grid.props.source = 'manual';
+    s.site.shopify = STORE as ProjectState['site']['shopify'];
+    await show();
+    await add.waitFor();
+    expect(await field('collection').count()).toBe(0);
+    expect(errors).toEqual([]);
   });
 
   it('never chooses from what it found for other words, or in another opening', async () => {

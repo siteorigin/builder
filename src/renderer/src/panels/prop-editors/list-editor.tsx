@@ -2,6 +2,7 @@ import { type ReactNode, useState, useEffect, useId, useRef, Fragment } from 're
 import { Images, CornerDownRight, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
+import { isShopifyConnection } from '@shared/shopify/connection';
 import { getState, useStore, toast } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
 import { Tooltip } from '../../components/Tooltip';
@@ -32,6 +33,7 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { listItemImage, listRowTitle, groupFields } from '@shared/fields';
 import { menuGroups, shownUnder, menuRoom } from '@engine/tree';
 import { ImagesPicker, missingKey } from '../ImagesPicker';
+import { ConnectStoreNote } from '../ShopifyBindingField';
 import {
   MOVE_PENDING_MS,
   type LinkPairs,
@@ -495,6 +497,12 @@ export function ListEditor({
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
+  // Rows that are only a Shopify store's products or collections can't be filled while the site has none (#4225): in
+  // place of Add, where to connect one. Rows already there stay, to clear or remove. In a component's design no row is
+  // ever filled from a store, connected or not, so it is left as it is there.
+  const rowFields = Object.values(schema.fields);
+  const needsStore =
+    !everywhere && rowFields.length > 0 && rowFields.every((f) => f.type === 'shopify') && !isShopifyConnection(state.site.shopify);
   const fields = groupFields(Object.entries(schema.fields).map(([key, s]) => ({ key, schema: s, data: null })));
   // Settings that do nothing for an item are left out of its editor; what they hold stays for a switch back.
   const fieldsOf = (it: ListItem) => {
@@ -886,7 +894,9 @@ export function ListEditor({
               {items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}
             </p>
           )
-        ) : pickOnly ? null : (
+        ) : pickOnly ? null : needsStore ? (
+          <ConnectStoreNote then={`add a ${schema.itemLabel.toLowerCase()}`} />
+        ) : (
           <button
             className="btn btn-sm insp-add"
             aria-disabled={addNote ? true : undefined}
