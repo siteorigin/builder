@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { DARK_PALETTE_RULES, tokenDeclarations } from '@generator/tokens';
 import {
   endTokenPreview,
+  endTypedPreviews,
   previewTokens,
   sendTokens,
   setTokenPreviewSink,
@@ -58,10 +59,19 @@ describe('the declarations a token change shows before its save', () => {
     expect(tokenPreviewRules(state, [set('color.brand', same)], { unchanged: false })).toBeNull();
   });
 
-  it('shows a text style metric by metric, its family never re-declared', () => {
-    const rules = byRule(tokenPreviewRules(starter(), [set('text.h1', { size: '40px' })]));
-    expect(rules['all|:root']).toMatchObject({ '--so-text-h1-size': '40px', '--so-text-h1-weight': '480' });
-    expect(rules['all|:root']).not.toHaveProperty('--so-text-h1-family');
+  it('shows a text style metric by metric: only the metrics a change names, its family never re-declared', () => {
+    const state = starter();
+    // A size alone: the weight an earlier change of the style may have on its way is not declared over again.
+    expect(byRule(tokenPreviewRules(state, [set('text.h1', { size: '40px' })]))['all|:root']).toEqual({ '--so-text-h1-size': '40px' });
+    expect(byRule(tokenPreviewRules(state, [set('text.h1', { tracking: '0.1em' })]))['all|:root']).toEqual({
+      '--so-text-h1-tracking': '0.1em'
+    });
+    // A whole style changes every metric; a reset declares every one but the family.
+    const changed = run(state, set('text.h1', { size: '40px', weight: 700 }));
+    const reset = byRule(tokenPreviewRules(changed, [set('text.h1', null)]))['all|:root'];
+    expect(Object.keys(reset).sort()).toEqual(
+      ['size', 'line-height', 'weight', 'tracking', 'transform'].map((k) => `--so-text-h1-${k}`).sort()
+    );
   });
 
   it('shows nothing the save would refuse, nor a font, nor a family', () => {
@@ -71,6 +81,9 @@ describe('the declarations a token change shows before its save', () => {
     expect(tokenPreviewRules(state, [set('font.body', 'Georgia, serif')])).toBeNull();
     expect(tokenPreviewRules(state, [set('text.h1', { family: { token: 'font.body' } })])).toBeNull();
     expect(tokenPreviewRules(state, [])).toBeNull();
+    // A dark value on a site with one palette, or one that is no colour.
+    expect(tokenPreviewRules(state, [set('color.brand', '#123456', 'dark')])).toBeNull();
+    expect(tokenPreviewRules(withMode('system'), [set('color.brand', 'nope', 'dark')])).toBeNull();
   });
 
   it('declares a light colour’s own dark value beside it, in each of the dark palette’s rules', () => {
@@ -117,7 +130,7 @@ describe('the way a token change reaches the canvas', () => {
     });
   const tick = () => new Promise((r) => setTimeout(r, 0));
   afterEach(() => {
-    for (const id of ['a', 'b', tokenPreviewId(set('color.brand', 0))]) endTokenPreview(id);
+    for (const id of ['a', 'b', tokenPreviewId(set('color.brand', 0)), tokenPreviewId(set('color.accent', 0))]) endTokenPreview(id);
     setTokenPreviewSink(null);
     sent.length = 0;
   });
@@ -173,6 +186,25 @@ describe('the way a token change reaches the canvas', () => {
     expect(previewTokens('a', state, [set('color.brand', '#ff0000')])).toBeNull();
     sink(false);
     expect(previewTokens('a', state, [set('color.brand', '#ff0000')])).toBeNull();
+  });
+
+  it('lets typed text that comes to nothing take off only what it showed, never a pick shown since', () => {
+    sink();
+    const state = starter();
+    const op = set('color.brand', null);
+    const id = tokenPreviewId(op);
+    showTyped(state, op, '#ff0000');
+    // The swatch is picked from: its pick shows under the same control.
+    previewTokens(id, state, [set('color.brand', '#00ff00')]);
+    const shownCount = sent.length;
+    // The field's text is put back a moment later (a refused or held edit): the pick stays.
+    showTyped(state, op, null);
+    endTypedPreviews();
+    expect(sent.length).toBe(shownCount);
+    // Typed text still shown goes with its fields.
+    showTyped(state, set('color.accent', null), '#0000ff');
+    endTypedPreviews();
+    expect(sent.at(-1)).toEqual(['clear', tokenPreviewId(set('color.accent', null)), sent.at(-2)?.[2]]);
   });
 
   it('shows typed text under the same control its save takes over, and nothing for no value', async () => {

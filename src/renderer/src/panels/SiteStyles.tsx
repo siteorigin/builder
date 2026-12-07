@@ -75,7 +75,7 @@ import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shade
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import './SiteStyles.css';
 import { perfTimed } from '../lib/perf';
-import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
 import type { Op } from '@shared/ops';
 
 /**
@@ -1257,6 +1257,9 @@ export function SiteStyles() {
   const deviceDark = useShownValue(useDeviceDark(), usePanelHidden());
   const dual = hasDarkPalette(snap?.state.tokens);
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
+  // Each palette has its own fields: text typed in one and shown on the canvas goes with it when the other is shown,
+  // and all of it when the panel goes.
+  useEffect(() => () => endTypedPreviews(), [palette]);
   const darkTokens = useMemo(
     () => (snap ? effectiveTokens(snap.state, 'dark') : []),
     [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]

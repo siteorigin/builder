@@ -40,6 +40,15 @@ function declared(state: ProjectState): Declared {
 
 /** The metrics a text style is declared as, one custom property each (generator/tokens.ts). */
 const TEXT_METRICS = ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'];
+/** A text style value's metric, as the custom property it is declared as ends. */
+const TEXT_METRIC_OF: Record<string, string> = {
+  family: 'family',
+  size: 'size',
+  lineHeight: 'line-height',
+  weight: 'weight',
+  tracking: 'tracking',
+  transform: 'transform'
+};
 
 /**
  * The rules that show `ops` (token.set changes, made in order) over the saved token stylesheet of `state`, or null
@@ -80,8 +89,14 @@ export function tokenPreviewRules(
   for (const op of ops) {
     const t = tokens.find((x) => x.id === op.tokenId);
     if (!t) return null;
-    // A text style's family is never shown early (below), so it is declared only if it changed, and then refused.
-    const names = t.group === 'text' ? TEXT_METRICS.filter((k) => k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
+    // A text style's metrics as the op names them (a size alone leaves the rest to whatever saved them, an earlier
+    // change of the same style perhaps still on its way); all of them for a whole style or a reset. Its family is never
+    // shown early (below), so it is declared only if it changed, and then refused.
+    const metrics =
+      op.value && typeof op.value === 'object' && !('token' in op.value)
+        ? Object.keys(op.value).flatMap((k) => (Object.hasOwn(TEXT_METRIC_OF, k) ? [TEXT_METRIC_OF[k]] : []))
+        : TEXT_METRICS;
+    const names = t.group === 'text' ? metrics.filter((k) => k !== 'family').map((k) => `${tokenVar(t.id)}-${k}`) : [tokenVar(t.id)];
     for (const name of names) touched[op.scheme === 'dark' ? 'dark' : 'light'].add(name);
   }
   const was = new Map(before.root);
@@ -148,12 +163,21 @@ export interface TokenPreview {
   cancel(): void;
 }
 
+/** The controls whose change shown now is text being typed (showTyped), not yet sent. */
+const typedNow = new Set<string>();
+
 /** Take a control's change off the canvas, if it shows one. */
 export function endTokenPreview(id: string): void {
+  typedNow.delete(id);
   const now = shownNow.get(id);
   if (!now) return;
   shownNow.delete(id);
   sink?.clear(id, now.n);
+}
+
+/** Take every change shown for text being typed off the canvas: the fields typed in have gone (another palette shown). */
+export function endTypedPreviews(): void {
+  for (const id of [...typedNow]) endTokenPreview(id);
 }
 
 /**
@@ -171,6 +195,8 @@ export function previewTokens(
   ops: ReadonlyArray<Op<'token.set'>>,
   opts?: { unchanged?: boolean }
 ): TokenPreview | null {
+  // What shows now is this change (showTyped marks it typed again once it shows).
+  typedNow.delete(id);
   const s = sink;
   const rules = s && state ? tokenPreviewRules(state, ops, opts) : null;
   const names = new Set(rules?.flatMap((r) => r.decls.map(([name]) => name)));
@@ -241,6 +267,7 @@ export function sendTokens<T>(
  */
 export function showTyped(state: ProjectState | undefined, op: Op<'token.set'>, value: unknown): void {
   const id = tokenPreviewId(op);
-  if (value === null || value === undefined) return endTokenPreview(id);
-  previewTokens(id, state, [{ ...op, value } as Op<'token.set'>], { unchanged: false });
+  // Nothing to show: only what was typed goes, never a change the control sent since (a pick, a save on its way).
+  if (value === null || value === undefined) return void (typedNow.has(id) && endTokenPreview(id));
+  if (previewTokens(id, state, [{ ...op, value } as Op<'token.set'>], { unchanged: false })) typedNow.add(id);
 }

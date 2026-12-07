@@ -21,7 +21,7 @@ const SAVED = (brand: string, dark = NAVY) => `:root{--so-color-brand:${brand};-
 @media screen and (prefers-color-scheme: dark){:root:not([data-so-theme="light"]){--so-color-brand:${dark}}}
 @media screen{:root[data-so-theme="dark"]{--so-color-brand:${dark}}}`;
 
-const FRAME = `<!doctype html><html><head><style id="tokens">${SAVED(BLUE)}</style><style>
+const FRAME = `<!doctype html><html><head><style id="tokens" data-vite-dev-id="/site/src/lib/siteorigin/styles/tokens.css">${SAVED(BLUE)}</style><style>
 :root:dir(rtl){--so-text-eyebrow-transform:none}
 body{margin:0;font:16px/20px sans-serif}
 #b{color:var(--so-color-brand)}
@@ -29,7 +29,7 @@ body{margin:0;font:16px/20px sans-serif}
 #section{--so-color-brand:rgb(1, 2, 3)}
 #own{color:var(--so-color-brand)}
 #eyebrow{text-transform:var(--so-text-eyebrow-transform)}
-</style></head><body>
+</style><style id="global"></style></head><body>
 <p id="b">Brand</p><p id="slow">Slow</p><p id="eyebrow">Eyebrow</p><section id="section"><p id="own">Own</p></section>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -86,7 +86,9 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
   beforeEach(async () => {
     await send('mode', { mode: 'edit' });
     await inFrame(`for (const s of doc.querySelectorAll('style[data-so-token-preview]')) s.remove();
-      doc.documentElement.removeAttribute('data-so-theme'); doc.documentElement.removeAttribute('dir');`);
+      doc.documentElement.removeAttribute('data-so-theme'); doc.documentElement.removeAttribute('dir');
+      doc.getElementById('global').textContent = '';`);
+    await page.emulateMedia({ colorScheme: 'light' });
     await send('mode', { mode: 'preview' });
     await send('mode', { mode: 'edit' });
     await saved(SAVED(BLUE));
@@ -119,6 +121,40 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     expect(await css('eyebrow', 'text-transform')).toBe('none');
   });
 
+  it('sits right after the saved token stylesheet, so a stylesheet later on the page still wins as it does over the save', async () => {
+    await inFrame(`doc.getElementById('global').textContent = ':root{--so-color-brand:rgb(9, 9, 9)}';`);
+    await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
+    expect(await css('b', 'color')).toBe('rgb(9, 9, 9)');
+    expect(
+      await inFrame<string>(`return doc.getElementById('tokens').nextElementSibling.hasAttribute('data-so-token-preview') + '';`)
+    ).toBe('true');
+  });
+
+  it('keeps a change handed to its save while the control shows its next one, and lets it go once the page has it', async () => {
+    await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
+    await send('tokenPreview', { id: 'a', seq: 1, handoff: revision + 1 });
+    await show('a', 2, [ROOT([['--so-text-eyebrow-transform', 'lowercase']])]);
+    // The next change names another property: the first is still shown beside it, its save not on the page yet.
+    expect(await shown()).toBe(2);
+    expect(await css('b', 'color')).toBe(RED);
+    await send('revision', { revision: revision + 1 });
+    await saved(SAVED(RED));
+    await settle();
+    expect(await shown()).toBe(1);
+    expect(await css('b', 'color')).toBe(RED);
+  });
+
+  it('lets a dark palette change go only once the saved stylesheet has it, though the page shows light', async () => {
+    await show('d', 1, DARK([['--so-color-brand', GREEN]]));
+    await send('tokenPreview', { id: 'd', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    // Light shows the same with or without it; the saved dark rules still say navy: kept.
+    expect(await shown()).toBe(1);
+    await saved(SAVED(BLUE, GREEN));
+    await settle();
+    expect(await shown()).toBe(0);
+  });
+
   it('keeps the dark palette over a light change, and shows a dark change only where the page is dark', async () => {
     await show('a', 1, [ROOT([['--so-color-brand', RED]]), ...DARK([['--so-color-brand', NAVY]])]);
     expect(await css('b', 'color')).toBe(RED);
@@ -131,6 +167,10 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     await inFrame(`doc.documentElement.removeAttribute('data-so-theme');`);
     await settle();
     expect(await css('b', 'color')).toBe(BLUE);
+    // The visitor's device asking for dark, with no switch set.
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await settle();
+    expect(await css('b', 'color')).toBe(GREEN);
   });
 
   it('lets the newest of two changes of one property win, and takes either off without the other', async () => {

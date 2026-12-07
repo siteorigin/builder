@@ -5,13 +5,14 @@
 import { bridge } from './state.js';
 
 /**
- * The token changes being shown, by control. Each is a stylesheet of the page's own, last in its <head>: the custom
- * properties the saved token stylesheet will declare, under the same selectors and media queries it writes them in
- * (the light palette on :root, the dark palette's under its own). Written after the saved sheet and as strong as it,
- * each wins over it by coming later, and loses to what beats it: a theme's rule for a language or a writing direction
- * (Foundation's `:root:dir(rtl)`), a section that sets a property for itself (a dark section's own colours). Rules of
- * one change keep the saved sheet's order among themselves, so its dark palette still wins over its light one where it
- * applies. { seq, el (its <style>), names, until, landed, timer, raf }
+ * The token changes being shown, by control (and, once handed to a save, by control and number, so the control's next
+ * change shows beside it rather than in its place). Each is a stylesheet of the page's own, placed right after the
+ * saved token stylesheet: the custom properties the save will declare, under the same selectors and media queries it
+ * writes them in (the light palette on :root, the dark palette's under its own). As strong as the saved sheet and after
+ * it, each wins over it, and loses to whatever beats the saved value: a stylesheet later on the page (the theme's, the
+ * project's own), a theme's rule for a language or a writing direction (Foundation's `:root:dir(rtl)`), a section that
+ * sets a property for itself. Rules of one change keep the saved sheet's order among themselves, so its dark palette
+ * still wins over its light one where it applies. { key, seq, el (its <style>), rules, names, until, landed, timer, raf }
  */
 const tokensShown = new Map();
 /** The most changes shown at once: a newer one takes the oldest's place. */
@@ -27,7 +28,7 @@ const TOKEN_RULES = new Set([
 ]);
 const TOKEN_NAME = /^--so-[a-zA-Z0-9-]+$/;
 /** A value as the token stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
-const TOKEN_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
+const TOKEN_VALUE = /^[a-zA-Z0-9\s#%.,()+\-*/_]+$/;
 /** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
 const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
 /** Brackets must close, or the rest of the rule is read as part of the value. */
@@ -67,15 +68,16 @@ function validTokenRules(rules) {
   return out;
 }
 
-/** Take a change (or every change) off the page. */
+/** Take a change off the page. */
+function drop(p) {
+  if (p.raf) cancelAnimationFrame(p.raf);
+  clearTimeout(p.timer);
+  p.el.remove();
+  if (tokensShown.get(p.key) === p) tokensShown.delete(p.key);
+}
+/** Take a control's changes (or every change) off the page. */
 export function clearTokens(id) {
-  for (const [key, p] of tokensShown) {
-    if (id !== undefined && key !== id) continue;
-    if (p.raf) cancelAnimationFrame(p.raf);
-    clearTimeout(p.timer);
-    p.el.remove();
-    tokensShown.delete(key);
-  }
+  for (const p of [...tokensShown.values()]) if (id === undefined || p.id === id) drop(p);
 }
 
 function tokenCss(rules) {
@@ -87,23 +89,38 @@ function tokenCss(rules) {
     .join('\n');
 }
 
+/** The saved token stylesheet on the page (generator: src/lib/siteorigin/styles/tokens.css), the last one when there are two. */
+const SAVED_SHEET = 'style[data-vite-dev-id*="siteorigin/styles/tokens.css"], link[rel="stylesheet"][href*="siteorigin/styles/tokens.css"]';
+/**
+ * Put a change's stylesheet in its place: right after the saved token stylesheet and the changes already shown, so it
+ * comes after both and before every other stylesheet the saved one comes before. Last in <head> on a page without one.
+ */
+function place(el) {
+  const saved = [...document.querySelectorAll(SAVED_SHEET)].pop();
+  if (!saved) return void document.head.appendChild(el);
+  let at = saved;
+  while (at.nextElementSibling && at.nextElementSibling.hasAttribute('data-so-token-preview')) at = at.nextElementSibling;
+  at.after(el);
+}
+
 function showTokens(id, seq, rules) {
-  clearTokens(id);
+  const now = tokensShown.get(id);
+  if (now) drop(now);
   const list = validTokenRules(rules);
   // Only in Edit: Preview shows the page as it is saved.
   if (!list || bridge.mode !== 'edit') return;
   // Bounded: the oldest change still shown makes way (its save has long been on its way).
-  while (tokensShown.size >= MAX_TOKEN_PREVIEWS) clearTokens(tokensShown.keys().next().value);
+  while (tokensShown.size >= MAX_TOKEN_PREVIEWS) drop(tokensShown.values().next().value);
   const el = document.createElement('style');
   el.setAttribute('data-so-token-preview', '');
   el.textContent = tokenCss(list);
   const names = [...new Set(list.flatMap((r) => r.decls.map(([name]) => name)))];
-  const p = { seq, el, names, until: null, landed: false, timer: 0, raf: 0 };
+  const p = { key: id, id, seq, el, rules: list, names, until: null, landed: false, timer: 0, raf: 0 };
   // A change whose save never answers goes at last.
-  p.timer = setTimeout(() => clearTokens(id), TOKEN_SHOW_MS);
+  p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
   tokensShown.set(id, p);
-  // Last in the document, after the saved sheet and any change shown before: shown in the same frame.
-  document.head.appendChild(el);
+  // Shown in the same frame.
+  place(el);
 }
 
 /**
@@ -112,43 +129,91 @@ function showTokens(id, seq, rules) {
  */
 const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not(#so-tp-hold):not(#so-tp-hold)${pseudo}`).join(', ');
 
+const squash = (v) => v.replace(/\s+/g, ' ').trim();
+/** The rules of the page's stylesheets other than the changes shown, nested rules within their @media, in order. */
+function* savedRules() {
+  for (const sheet of document.styleSheets) {
+    if (sheet.ownerNode && sheet.ownerNode.hasAttribute && sheet.ownerNode.hasAttribute('data-so-token-preview')) continue;
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue;
+    }
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) yield ['all', r];
+      else if (r instanceof CSSMediaRule) for (const n of r.cssRules) if (n instanceof CSSStyleRule) yield [r.conditionText, n];
+    }
+  }
+}
 /**
- * Hand a change over to its save: once the page has the revision the save made (or a later one), the change steps aside
- * as soon as the page's root has the same custom properties without it, read with every transition held within one
- * task, so the page never paints without either and nothing animates back. One that still differs is kept at most
- * TOKEN_HANDOFF_MS from then (a stylesheet still on its way), then the page shows its save; one whose save never
- * reaches the page goes TOKEN_SHOW_MS after it was shown.
+ * Whether the page's own stylesheets now declare what the change shows, rule by rule, active on the page or not (a dark
+ * palette change while the canvas shows light): the last of the page's rules with the change's media and selector that
+ * declares each property declares the same value; a dark rule's property no saved dark rule declares is the light one.
  */
-function settleTokens(id) {
-  const p = tokensShown.get(id);
-  if (!p) return;
+function savedMatches(p) {
+  const found = new Map();
+  for (const [media, rule] of savedRules()) {
+    for (const name of p.names) {
+      const v = rule.style.getPropertyValue(name);
+      if (v) found.set(`${media}|${rule.selectorText}|${name}`, squash(v));
+    }
+  }
+  return p.rules.every(({ media, selector, decls }) =>
+    decls.every(([name, value]) => {
+      const saved = found.get(`${media}|${selector}|${name}`) ?? (media === 'all' ? undefined : found.get(`all|:root|${name}`));
+      return saved === squash(value);
+    })
+  );
+}
+
+/**
+ * Hand a change over to its save: once the page has the revision the save made (or a later one) and its stylesheets
+ * declare what the change shows, the change steps aside as soon as the page's root has the same custom properties
+ * without it, read once with every transition held within one task, so the page never paints without either and
+ * nothing animates back. One the page still differs from is kept at most TOKEN_HANDOFF_MS from then (a stylesheet
+ * still on its way, or a later change that undid it), then the page shows its save; one whose save never reaches the
+ * page goes TOKEN_SHOW_MS after it was shown.
+ */
+function settleTokens(p) {
   p.raf = 0;
+  if (tokensShown.get(p.key) !== p) return;
   if (p.until !== null && bridge.revision >= p.until) {
     if (!p.landed) {
       p.landed = true;
       clearTimeout(p.timer);
-      p.timer = setTimeout(() => clearTokens(id), TOKEN_HANDOFF_MS);
+      p.timer = setTimeout(() => drop(p), TOKEN_HANDOFF_MS);
     }
-    const root = document.documentElement;
-    const read = () => {
-      const cs = getComputedStyle(root);
-      return p.names.map((name) => cs.getPropertyValue(name).trim());
-    };
-    const hold = document.createElement('style');
-    hold.textContent = `${HOLD} { transition: none !important; }`;
-    document.head.appendChild(hold);
-    const shown = read();
-    // Only this change is set aside: another still shown stays, as it will over this save.
-    p.el.disabled = true;
-    const own = read();
-    p.el.disabled = false;
-    const same = own.every((v, i) => v === shown[i]);
-    // Back as they were before the hold lets go, so no transition starts from the value read without the change.
-    if (!same) read();
-    hold.remove();
-    if (same) return clearTokens(id);
+    if (savedMatches(p)) {
+      const root = document.documentElement;
+      const read = () => {
+        const cs = getComputedStyle(root);
+        return p.names.map((name) => squash(cs.getPropertyValue(name)));
+      };
+      const hold = document.createElement('style');
+      hold.textContent = `${HOLD} { transition: none !important; }`;
+      document.head.appendChild(hold);
+      let same = false;
+      try {
+        const shown = read();
+        // Only this change is set aside: another still shown stays, as it will over this save.
+        p.el.disabled = true;
+        const own = read();
+        p.el.disabled = false;
+        same = own.every((v, i) => v === shown[i]);
+        // Back as they were before the hold lets go, so no transition starts from the value read without the change.
+        if (!same) read();
+      } finally {
+        p.el.disabled = false;
+        hold.remove();
+      }
+      // The stylesheets say the same and the page shows the same: the change goes. Otherwise something beyond the
+      // saved sheet differs, and the change waits out its time rather than read the page again every frame.
+      if (same) drop(p);
+      return;
+    }
   }
-  p.raf = requestAnimationFrame(() => settleTokens(id));
+  p.raf = requestAnimationFrame(() => settleTokens(p));
 }
 
 function handoffTokens(id, seq, until) {
@@ -156,7 +221,11 @@ function handoffTokens(id, seq, until) {
   // Only the save of the change shown: an earlier change's answer coming late hands nothing over.
   if (!p || p.seq !== seq || p.until !== null || !Number.isSafeInteger(until)) return;
   p.until = until;
-  if (!p.raf) p.raf = requestAnimationFrame(() => settleTokens(id));
+  // Handed over, it keeps its place while the control shows its next change beside it.
+  tokensShown.delete(id);
+  p.key = `${id}#${seq}`;
+  tokensShown.set(p.key, p);
+  if (!p.raf) p.raf = requestAnimationFrame(() => settleTokens(p));
 }
 
 export function tokenPreviewMessage(p) {
@@ -165,7 +234,8 @@ export function tokenPreviewMessage(p) {
   const seq = Number(p.seq);
   if (!id || !Number.isSafeInteger(seq)) return;
   if (p.clear) {
-    if (tokensShown.get(id)?.seq === seq) clearTokens(id);
+    const now = tokensShown.get(id) ?? tokensShown.get(`${id}#${seq}`);
+    if (now && now.seq === seq) drop(now);
   } else if (p.handoff !== undefined) handoffTokens(id, seq, p.handoff);
   else showTokens(id, seq, p.rules);
 }
