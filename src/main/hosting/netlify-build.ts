@@ -25,8 +25,12 @@ import { promises as fs } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import { dirname, join, posix } from 'node:path';
 import { parse } from 'acorn';
+import { THREAD_BYTE_BUDGET, type ThreadPool } from '../thread-pool';
 import { zipEntries } from '../zip';
+import { scanModuleLoads, type ModuleLoad } from './module-loads';
 import { HostingError, type DeployFile, type ServerBuildArtifact } from './provider';
+
+export type { ModuleLoad } from './module-loads';
 
 /** Netlify's runtime for v2 functions, as its packager puts it in each function's bundle. */
 export interface NetlifyBootstrap {
@@ -231,55 +235,52 @@ export function frameworksHeaders(bytes: Buffer): string {
     .join('');
 }
 
-/** A specifier written as a plain string: a string literal, or a template literal with nothing put into it. */
-function plainSpecifier(node: unknown): string | null {
-  if (!isRecord(node)) return null;
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
-    return null;
-  const cooked = (node.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked;
-  return typeof cooked === 'string' ? cooked : null;
-}
-
-/** A specifier a module loads, and whether it loads it as it starts (an import or re-export) or later (`import()`). */
-export interface ModuleLoad {
-  spec: string;
-  dynamic: boolean;
-}
+/** Why a module of the server code stops the publish: it could not be parsed. */
+const unreadableModule = (file: string) => unsupported(`has server code, ${file.slice(0, 80)}, that could not be read`);
 
 /**
  * What a module of the server code loads, by the specifiers written as plain strings: its imports and re-exports, and
- * each `import()` of one. An `import()` of a computed specifier cannot be followed, and is left to run.
+ * each `import()` of one (module-loads.ts). An `import()` of a computed specifier cannot be followed, and is left to run.
  */
 export function moduleLoads(file: string, source: string): ModuleLoad[] {
-  let program: ReturnType<typeof parse>;
-  try {
-    program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
-  } catch {
-    throw unsupported(`has server code, ${file.slice(0, 80)}, that could not be read`);
-  }
-  const out: ModuleLoad[] = [];
-  const stack: unknown[] = [program];
-  while (stack.length) {
-    const node = stack.pop();
-    if (Array.isArray(node)) {
-      // One at a time: a chunk can have more statements than a call takes arguments.
-      for (const item of node as unknown[]) stack.push(item);
-      continue;
-    }
-    if (!isRecord(node)) continue;
-    if (
-      node.type === 'ImportDeclaration' ||
-      node.type === 'ExportNamedDeclaration' ||
-      node.type === 'ExportAllDeclaration' ||
-      node.type === 'ImportExpression'
-    ) {
-      const spec = plainSpecifier(node.source);
-      if (spec !== null) out.push({ spec, dynamic: node.type === 'ImportExpression' });
-    }
-    for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
-  }
-  return out;
+  const loads = scanModuleLoads(source);
+  if (!loads) throw unreadableModule(file);
+  return loads;
+}
+
+/**
+ * Reads what a module of the server code loads, from its bytes as the build holds them (which it must leave as they
+ * are: they are zipped after), or null when it cannot be parsed. Rejects when `signal` aborts.
+ */
+export type ModuleScanner = (bytes: Buffer, signal: AbortSignal | undefined) => Promise<ModuleLoad[] | null>;
+
+/** Each module read here, in the main process: tests, and anything else with no task threads. */
+export const scanHere: ModuleScanner = async (bytes) => scanModuleLoads(bytes.toString('utf8'));
+
+/**
+ * The most memory reading one module takes in a task thread: its copy, the copy decoded, and a parse, which holds at
+ * least one statement's tree (some 15 times that statement's source) and at most the whole module's. A module of more
+ * than some 5 MB takes all the threads have, so it runs alone, its thread's heap the bound.
+ */
+export const scanBytes = (size: number): number => Math.min(THREAD_BYTE_BUDGET, 8 * 1024 * 1024 + 24 * size);
+
+/**
+ * Each module read in a task thread of `run`'s pool (thread-client.ts), one at a time, so the main process's event
+ * loop never parses a server bundle (#4287): only a copy of the module goes to the thread, never the build's own bytes.
+ */
+export function threadModuleScanner(run: ThreadPool['run']): ModuleScanner {
+  return async (bytes, signal) => {
+    const output = await run<typeof import('../thread-tasks/module-loads').default>('module-loads', {
+      bytes: scanBytes(bytes.length),
+      signal,
+      prepare: () => {
+        // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
+        const source = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
+        return { value: { source }, transfer: [source] };
+      }
+    });
+    return 'loads' in output ? output.loads : null;
+  };
 }
 
 /**
@@ -316,7 +317,11 @@ function bundlePath(file: string, spec: string): string | null {
  * it fails, or is done without, just as it is in the preview. Only modules (`.js`, `.mjs`) are read; any other file
  * loaded (JSON, WebAssembly) need only be there. What CommonJS code requires is not seen.
  */
-export function unloadable(entries: string[], modules: Map<string, Buffer>, stopped: () => void): HostingError | null {
+export async function unloadable(
+  entries: string[],
+  modules: Map<string, Buffer>,
+  opts: { stopped(): void; scan: ModuleScanner; signal?: AbortSignal }
+): Promise<HostingError | null> {
   const seen = new Set<string>();
   const queue = [...entries];
   while (queue.length) {
@@ -324,8 +329,11 @@ export function unloadable(entries: string[], modules: Map<string, Buffer>, stop
     if (seen.has(file)) continue;
     seen.add(file);
     if (!/\.m?js$/.test(file)) continue;
-    stopped();
-    for (const { spec, dynamic } of moduleLoads(file, modules.get(file)!.toString('utf8'))) {
+    opts.stopped();
+    const loads = await opts.scan(modules.get(file)!, opts.signal);
+    opts.stopped();
+    if (!loads) throw unreadableModule(file);
+    for (const { spec, dynamic } of loads) {
       const shown = `${spec.slice(0, 120)} (in ${file.slice(0, 120)})`;
       if (spec.startsWith('./') || spec.startsWith('../')) {
         const target = bundlePath(file, spec);
@@ -369,7 +377,14 @@ const madeFile = (path: string, bytes: Buffer): DeployFile => ({
  */
 export async function netlifyPayload(
   artifact: ServerBuildArtifact,
-  opts: { bootstrap: NetlifyBootstrap; stopped(): void }
+  opts: {
+    bootstrap: NetlifyBootstrap;
+    stopped(): void;
+    /** Calls off reading the server code's modules, as `stopped` does between reads. */
+    signal?: AbortSignal;
+    /** How each module of the server code is read for what it loads: here, unless the app gives its task threads. */
+    scanModule?: ModuleScanner;
+  }
 ): Promise<{ files: DeployFile[]; functions: NetlifyFunction[] }> {
   const { assets, server, config } = artifact;
   // The publish folder's files, with the configuration's headers after any of its own.
@@ -438,10 +453,10 @@ export async function netlifyPayload(
     if (type !== 'module') throw unsupported('has a package.json that does not make its server code ES modules ("type": "module")');
   }
   // Every import lands in the bundle as it will be zipped, or Netlify would answer the functions' addresses with an error.
-  const missing = unloadable(
+  const missing = await unloadable(
     settings.map((s) => s.entry),
     new Map(contents.map((c) => [c.name, c.data])),
-    opts.stopped
+    { stopped: opts.stopped, scan: opts.scanModule ?? scanHere, signal: opts.signal }
   );
   if (missing) throw missing;
   const metadata = Buffer.from(JSON.stringify({ bootstrap_version: opts.bootstrap.version, version: 1 }));

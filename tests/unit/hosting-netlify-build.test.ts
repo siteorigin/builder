@@ -20,6 +20,8 @@ import {
   loadNetlifyBootstrap,
   moduleLoads,
   netlifyPayload,
+  scanHere,
+  type ModuleScanner,
   netlifyRoute,
   netlifyRuntime
 } from '../../src/main/hosting/netlify-build';
@@ -443,6 +445,46 @@ describe('Netlify full site: packaging', () => {
     expect(() => moduleLoads('bad.js', 'import {')).toThrow(/has server code, bad\.js, that could not be read/);
     // A chunk with more statements than a call takes arguments.
     expect(moduleLoads('big.js', `import './a.js';\n${'x;\n'.repeat(200_000)}`)).toEqual([{ spec: './a.js', dynamic: false }]);
+  });
+
+  it('names a module’s loads in the order its publish has always met them', () => {
+    // The last statement's first, and within one, the last found first: the first that cannot land is the one named.
+    expect(
+      moduleLoads(
+        'order.js',
+        "'use strict';\nimport 'first';\n[import('left'), import('right')];\nexport * from 'mid';\nfunction f() { return import(`inner`); }\nimport 'last';\n"
+      )
+    ).toEqual([
+      { spec: 'last', dynamic: false },
+      { spec: 'inner', dynamic: true },
+      { spec: 'mid', dynamic: false },
+      { spec: 'right', dynamic: true },
+      { spec: 'left', dynamic: true },
+      { spec: 'first', dynamic: false }
+    ]);
+    // Read a statement at a time, a module is still read to its end: an export of nothing is found there.
+    expect(() => moduleLoads('late.js', "import './a.js';\nexport { nowhere };\n")).toThrow(
+      /has server code, late\.js, that could not be read/
+    );
+  });
+
+  it('reads each module with the scanner it is given, the call’s own signal with it', async () => {
+    const controller = new AbortController();
+    const scanned: string[] = [];
+    const scanModule: ModuleScanner = async (bytes, signal) => {
+      expect(signal).toBe(controller.signal);
+      scanned.push(bytes.toString('utf8').slice(0, 20));
+      return scanHere(bytes, signal);
+    };
+    const { functions } = await netlifyPayload(netlifyArtifact(), {
+      bootstrap: BOOT,
+      stopped: () => undefined,
+      signal: controller.signal,
+      scanModule
+    });
+    expect(functions).toHaveLength(1);
+    // The function's module, its bundle and the bundle's chunk, each once.
+    expect(scanned).toHaveLength(3);
   });
 
   it('stops between files when it is called off', async () => {

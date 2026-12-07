@@ -25,6 +25,7 @@ import {
   type ServerBuildArtifact,
   type ServerDeployRequest
 } from '../../src/main/hosting/provider';
+import { scanHere, type ModuleScanner } from '../../src/main/hosting/netlify-build';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
@@ -2003,6 +2004,35 @@ describe('Netlify: full sites', () => {
       expect(err.code).toBe('failed');
       expect(err.message).toMatch(said);
       expect(net.requests.some((r) => r.method === 'PUT')).toBe(false);
+    }
+  });
+
+  it('calls off reading the server code when the publish is called off, before asking Netlify for anything (#4287)', async () => {
+    // A module being read when the publish is called off: its read answers with the abort (a task thread's does), or
+    // answers anyway; either way nothing more is read and nothing is sent.
+    for (const answer of ['abort', 'loads'] as const) {
+      const net = fakeNetlify();
+      const controller = new AbortController();
+      const scans: Array<AbortSignal | undefined> = [];
+      let reading!: () => void;
+      const begun = new Promise<void>((done) => (reading = done));
+      const scanModule: ModuleScanner = (bytes, signal) => {
+        scans.push(signal);
+        reading();
+        return new Promise((resolve, reject) =>
+          signal!.addEventListener('abort', () => (answer === 'abort' ? reject(signal!.reason) : resolve(scanHere(bytes, signal))), {
+            once: true
+          })
+        );
+      };
+      const publishing = failing(
+        adapter(net, { scanModule }).a.deployServer!(TOKEN, serverRequest(netlifyArtifact(), { signal: controller.signal }))
+      );
+      await begun;
+      controller.abort();
+      expect(await publishing).toMatchObject({ code: 'cancelled' });
+      expect(scans).toEqual([controller.signal]);
+      expect(net.requests).toEqual([]);
     }
   });
 

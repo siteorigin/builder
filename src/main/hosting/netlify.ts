@@ -49,7 +49,7 @@ import {
 import { firstServing, hostName, httpsProbe, type HttpsProbe } from './production-address';
 import { netlifySignInAddress } from './host-sign-in';
 import { DeployListError } from './publish';
-import { loadNetlifyBootstrap, netlifyPayload, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
+import { loadNetlifyBootstrap, netlifyPayload, type ModuleScanner, type NetlifyBootstrap, type NetlifyFunction } from './netlify-build';
 import {
   attachedDomain,
   certificateFor,
@@ -100,6 +100,8 @@ export interface NetlifyAdapterOptions {
   concurrency?: number;
   /** Netlify's function runtime, put in each function's bundle: the one the app ships, unless a test gives another. */
   bootstrap?: () => Promise<NetlifyBootstrap>;
+  /** How a full site's server code is read for what it loads: in this process, unless the app gives its task threads (#4287). */
+  scanModule?: ModuleScanner;
   /** Whether a custom domain answers over HTTPS (production-address.ts). */
   probe?: HttpsProbe;
   /** Whether `name`, a subdomain, has a DNS zone of its own, where no CNAME can go: asked of DNS unless a test says. */
@@ -487,6 +489,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   const concurrency = Math.max(1, options.concurrency ?? 4);
   const probe = options.probe ?? httpsProbe();
   const bootstrap = options.bootstrap ?? loadNetlifyBootstrap;
+  const scanModule = options.scanModule;
   const ownsZone = options.ownsZone ?? dnsOwnsZone;
   /**
    * The names Netlify wants its TXT record for before it takes them, by site: the site does not have them yet, so
@@ -992,7 +995,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const stopped = () => {
           if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
         };
-        payload = await netlifyPayload(request.artifact, { bootstrap: await bootstrap(), stopped });
+        payload = await netlifyPayload(request.artifact, { bootstrap: await bootstrap(), stopped, signal: request.signal, scanModule });
       } catch (e) {
         if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
         if (e instanceof HostingError) throw e;

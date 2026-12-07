@@ -1,0 +1,79 @@
+/**
+ * What a module of a website's server code loads, read from its source with Acorn (netlify-build.ts `unloadable`, #2992).
+ * Imports only Acorn, so it runs in a task thread (thread-tasks/module-loads.ts, #4287) as well as in the main process.
+ *
+ * A module is read one top-level statement at a time: each is walked as it is parsed, then dropped, so the most held at
+ * once is the source and one statement's tree, never the whole module's (a tree takes some 15 times its source's memory,
+ * and a bundled server chunk can run to megabytes).
+ */
+import { parse } from 'acorn';
+
+/** A specifier a module loads, and whether it loads it as it starts (an import or re-export) or later (`import()`). */
+export interface ModuleLoad {
+  spec: string;
+  dynamic: boolean;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A specifier written as a plain string: a string literal, or a template literal with nothing put into it. */
+function plainSpecifier(node: unknown): string | null {
+  if (!isRecord(node)) return null;
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
+    return null;
+  const cooked = (node.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked;
+  return typeof cooked === 'string' ? cooked : null;
+}
+
+/** Every load in `root`'s tree, in the order a depth-first walk from its last child to its first finds them. */
+function walk(root: unknown, out: ModuleLoad[]): void {
+  const stack: unknown[] = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    if (Array.isArray(node)) {
+      // One at a time: a chunk can have more statements than a call takes arguments.
+      for (const item of node as unknown[]) stack.push(item);
+      continue;
+    }
+    if (!isRecord(node)) continue;
+    if (
+      node.type === 'ImportDeclaration' ||
+      node.type === 'ExportNamedDeclaration' ||
+      node.type === 'ExportAllDeclaration' ||
+      node.type === 'ImportExpression'
+    ) {
+      const spec = plainSpecifier(node.source);
+      if (spec !== null) out.push({ spec, dynamic: node.type === 'ImportExpression' });
+    }
+    for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);
+  }
+}
+
+/**
+ * What `source`, an ES module, loads, by the specifiers written as plain strings: its imports and re-exports, and each
+ * `import()` of one; null when it cannot be parsed. An `import()` of a computed specifier cannot be followed.
+ *
+ * The loads come in the order a walk of the whole tree from its last statement back finds them, as they always have
+ * (the first one that cannot land is the one a publish names): each statement's own, the last statement's first.
+ */
+export function scanModuleLoads(source: string): ModuleLoad[] | null {
+  const statements: ModuleLoad[][] = [];
+  // Acorn appends each top-level statement to its program's `body`, and reads the body back only to find directives
+  // ("use strict"), which need no statement kept: none is, once its loads are taken.
+  const body = {
+    length: 0,
+    push(statement: unknown) {
+      const loads: ModuleLoad[] = [];
+      walk(statement, loads);
+      if (loads.length) statements.push(loads);
+      return 0;
+    }
+  };
+  try {
+    parse(source, { ecmaVersion: 'latest', sourceType: 'module', program: { type: 'Program', body } as never });
+  } catch {
+    return null;
+  }
+  return statements.reverse().flat();
+}

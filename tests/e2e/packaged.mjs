@@ -459,12 +459,16 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
         { id: 6, task: 'parse-sitemap', input: { body: '<urlset><url><loc>https://a.test/x?a=1&amp;b=2</loc></url></urlset>' } },
         []
       );
+      // A task with a package of its own (Acorn, #4287) finds it in the packaged app.
+      const source = new TextEncoder().encode("import './a.js';\nexport const later = () => import('./b.js');\n");
+      const loads = await ask({ id: 7, task: 'module-loads', input: { source } }, [source.buffer]);
       return {
         detached: sent.byteLength,
         reply: reply.ok ? { ...reply, output: { ...reply.output, bytes: [...reply.output.bytes] } } : reply,
         unknown,
         page: page.ok ? { title: page.output.title, headings: page.output.headings, links: page.output.links } : page,
-        sitemap
+        sitemap,
+        loads
       };
     } finally {
       await worker.terminate();
@@ -492,6 +496,20 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     threadTask.sitemap,
     { id: 6, ok: true, output: { kind: 'pages', locs: ['https://a.test/x?a=1&b=2'], cutShort: false } },
     'the thread reads a sitemap'
+  );
+  assert.deepEqual(
+    threadTask.loads,
+    {
+      id: 7,
+      ok: true,
+      output: {
+        loads: [
+          { spec: './b.js', dynamic: true },
+          { spec: './a.js', dynamic: false }
+        ]
+      }
+    },
+    'the task thread reads what a server module loads'
   );
 
   // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
