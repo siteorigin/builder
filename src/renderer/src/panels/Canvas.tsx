@@ -458,10 +458,6 @@ export function Canvas() {
     let live = true;
     const requests: string[] = [];
     void (async () => {
-      // A page still showing an older version of the project (or not yet drawn) would answer for the old layout.
-      for (let i = 0; i < 6 && live && shownRevision.current < (getState().snapshot?.revision ?? 0); i++)
-        await new Promise((resolve) => setTimeout(resolve, 400));
-      if (!live) return;
       const axis = await measureAxisFor(sel, requests);
       for (const id of requests) measureWaiters.current.delete(id);
       if (live && axis) setSiblingAxis({ sel: refKey(sel), key: axisKey, axis });
@@ -2296,6 +2292,9 @@ export function Canvas() {
 
   /** Which way the siblings of `ref` sit on the page at the size being previewed; null when it has none to move among. */
   async function measureAxisFor(ref: ElementRef, requests: string[]): Promise<MoveAxis | null> {
+    // A page still showing an older version of the project would answer for the old layout.
+    for (let i = 0; i < 6 && shownRevision.current < (getState().snapshot?.revision ?? 0); i++)
+      await new Promise((resolve) => setTimeout(resolve, 400));
     const s = getState();
     const st = s.snapshot?.state;
     const t = structuralTarget(ref);
