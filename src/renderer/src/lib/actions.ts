@@ -2577,15 +2577,23 @@ export function seoOpenLabel(s: State, subject: SeoViewSubject): 'Open in editor
 }
 
 /**
- * Open what the SEO view shows where it is edited. What is being typed in the view (`root`) is saved first: text that
- * can't be saved keeps the view as it is, with the field saying why, and anything the author goes to while the save
- * runs takes its place. A collection's list or default index is only opened, never given a layout.
+ * Open what the SEO view shows where it is edited, or (`from` 'overview') a row of its site-wide lists. What is being
+ * typed in the view (`root`) is saved first: text that can't be saved keeps the view as it is, with the field saying
+ * why, and anything the author goes to while the save runs takes its place. A collection's list or default index is
+ * only opened, never given a layout.
  */
-export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement | null): Promise<void> {
+export async function openFromSeoView(
+  subject: SeoViewSubject,
+  root: HTMLElement | null,
+  from: 'document' | 'overview' = 'document'
+): Promise<void> {
   const start = getState();
   const workspaceKey = start.snapshot?.workspaceKey;
+  // From the document shown, or from a row of the site-wide lists (the sitemap's, #4550) while no document is.
   const here = (s: State) =>
-    s.snapshot?.workspaceKey === workspaceKey && activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject);
+    s.snapshot?.workspaceKey === workspaceKey &&
+    activeWorkspace(s) === 'seo' &&
+    (from === 'document' ? sameSubject(s.seoSubject, subject) : s.seoSubject === null);
   if (!here(start)) return;
   // Away and back again is a change of mind too, and so is typing on in the view while the save runs.
   let moved = false;

@@ -1,0 +1,143 @@
+@layer components {
+  /* The SEO view's Sitemap tab (#4550): the overview's card, with the sitemap's rows and the file under them. */
+  .seo-site-tabs {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 12px 24px 0;
+  }
+  .seo-sm .seo-ov-card + .seo-ov-card {
+    margin-top: 16px;
+  }
+  .seo-sm-blocked {
+    margin: 0 0 12px;
+    color: var(--text-2);
+  }
+  .seo-sm-head {
+    flex-wrap: wrap;
+  }
+  .seo-sm-range {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  /* Wide enough for its fixed columns and a name and a path beside them; a narrower view scrolls it sideways. */
+  .seo-sm-scroll {
+    overflow-x: auto;
+  }
+  .seo-sm-table {
+    min-width: 640px;
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .seo-sm-table thead th {
+    text-align: start;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .seo-sm-table thead th:nth-child(3) {
+    width: 116px;
+  }
+  .seo-sm-table thead th:nth-child(4) {
+    width: 190px;
+  }
+  .seo-sm-table thead th:nth-child(5) {
+    width: 108px;
+  }
+  .seo-sm-table :is(th, td) {
+    padding: 6px 10px;
+    vertical-align: middle;
+  }
+  .seo-sm-table tbody tr + tr > * {
+    border-top: 1px solid var(--border);
+  }
+  .seo-sm-table :is(thead th, tbody tr > *):first-child {
+    padding-left: 16px;
+  }
+  .seo-sm-table :is(thead th, tbody tr > *):last-child {
+    padding-right: 16px;
+  }
+  .seo-sm-table tbody th {
+    font-weight: 500;
+    color: var(--text);
+    text-align: start;
+  }
+  .seo-sm-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .seo-sm-kind {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .seo-sm-path code {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .seo-sm-date {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .seo-sm-none {
+    color: var(--text-3);
+  }
+  .seo-sm-listed {
+    color: var(--text-2);
+  }
+  .seo-sm-actions {
+    white-space: nowrap;
+    text-align: end;
+  }
+  .seo-sm-actions .icon-btn {
+    width: 26px;
+    height: 26px;
+    vertical-align: middle;
+  }
+  .seo-sm-actions :is(.icon-btn, .copy-text) svg {
+    width: 14px;
+    height: 14px;
+  }
+  .seo-sm-actions .copy-text.compact {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+    vertical-align: middle;
+  }
+  .seo-sm-pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+  }
+  .seo-sm-pages {
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .seo-sm-file-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 16px;
+  }
+  .seo-sm-xml {
+    margin: 0;
+    max-height: 480px;
+    overflow: auto;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+}

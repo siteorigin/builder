@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { generateProject, generateSitemap } from '@generator/index';
+import { sitemapCoverage, type SitemapRow } from '@generator/sitemap';
 import { copy, run, seoSite } from './fixtures/seo-site';
 import { assertWellFormed } from './fixtures/xml';
 
@@ -230,5 +232,159 @@ describe('sitemap.xml', () => {
       ok.replace('</a>', '</a\u00a0>')
     ])
       expect(() => assertWellFormed(bad), bad).toThrow();
+  });
+});
+
+describe('sitemap coverage (#4550)', () => {
+  /** Each row by its path, with what the inspector shows of it. */
+  const byPath = (rows: SitemapRow[]) => new Map(rows.map((r) => [r.path, r]));
+
+  it('lists exactly what the XML lists, and says why each other page, post and archive is left out', () => {
+    const { s } = singleLanguage();
+    const coverage = sitemapCoverage(s);
+    expect(coverage.blocked).toBeNull();
+    // The XML is the generated sitemap, byte for byte.
+    expect(coverage.xml).toBe(generateSitemap(s));
+    const { urls } = sitemapOf(s);
+    const listed = coverage.rows.filter((r) => !r.excluded);
+    expect(new Set(listed.map((r) => r.url))).toEqual(new Set(urls.map((u) => u.loc)));
+    expect(listed).toHaveLength(urls.length);
+    const rows = byPath(coverage.rows);
+    expect(rows.get('/thank-you/')).toMatchObject({ kind: 'page', label: 'Thank you', excluded: 'hidden' });
+    expect(rows.get('/press/')).toMatchObject({ kind: 'page', excluded: 'canonical', url: 'https://news.example.org/riverside-studio/' });
+    expect(rows.get('/plans/')).toMatchObject({ kind: 'page', excluded: 'draft' });
+    expect(rows.get('/blog/quiet-notes/')).toMatchObject({ kind: 'entry', label: 'Quiet notes', excluded: 'hidden' });
+    expect(rows.get('/blog/spring-pottery-classes/')).toMatchObject({ kind: 'entry', excluded: null, lastmod: '2027-03-02' });
+    expect(rows.get('/blog/')).toMatchObject({ kind: 'archive', excluded: null, lastmod: null, url: `${SITE}/blog/` });
+    expect(rows.get('/opening-day/')).toMatchObject({ kind: 'page', excluded: null, url: `${SITE}/opening-day/` });
+    // Pages in site order first, then posts, then archives.
+    const kinds = coverage.rows.map((r) => r.kind);
+    expect(kinds).toEqual([...kinds].sort((a, b) => ['page', 'entry', 'archive'].indexOf(a) - ['page', 'entry', 'archive'].indexOf(b)));
+    // Each row once.
+    expect(new Set(coverage.rows.map((r) => r.key)).size).toBe(coverage.rows.length);
+  });
+
+  it('names robots.txt where it closes an address, for a page and for an archive', () => {
+    const { s } = singleLanguage();
+    const closed = run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', disallowPaths: ['/opening-day/', '/blog/'] } });
+    const coverage = sitemapCoverage(closed);
+    const rows = byPath(coverage.rows);
+    expect(rows.get('/opening-day/')?.excluded).toBe('closed');
+    expect(rows.get('/blog/')?.excluded).toBe('closed');
+    expect(coverage.xml).toBe(generateSitemap(closed));
+    expect(coverage.xml).not.toContain('/opening-day/');
+    // Hidden as well, it says so first, and showing it to search engines would still leave robots.txt in the way.
+    const both = sitemapCoverage(run(closed, { type: 'page.update', pageId: 'pg_opening', noindex: true }));
+    expect(byPath(both.rows).get('/opening-day/')).toMatchObject({ excluded: 'hidden', whenShown: 'closed' });
+    // Hidden alone, nothing would.
+    expect(byPath(both.rows).get('/thank-you/')).toMatchObject({ excluded: 'hidden', whenShown: null });
+    // A post under the closed /blog/ is closed too, behind its own setting.
+    expect(byPath(both.rows).get('/blog/quiet-notes/')).toMatchObject({ excluded: 'hidden', whenShown: 'closed' });
+    expect(byPath(both.rows).get('/blog/spring-pottery-classes/')?.excluded).toBe('closed');
+  });
+
+  it('has no XML without a public URL or while the site is hidden, and says so on every row', () => {
+    const { s } = singleLanguage();
+    const noUrl = sitemapCoverage(run(s, { type: 'site.update', baseUrl: '' }));
+    expect(noUrl).toMatchObject({ xml: null, blocked: 'no-url' });
+    const rows = byPath(noUrl.rows);
+    expect(rows.get('/opening-day/')?.excluded).toBe('no-url');
+    expect(rows.get('/blog/')?.excluded).toBe('no-url');
+    // A reason of its own comes first.
+    expect(rows.get('/thank-you/')?.excluded).toBe('hidden');
+    expect(rows.get('/plans/')?.excluded).toBe('draft');
+    // Its canonical override names an address elsewhere, but without a public URL of its own it has none to list.
+    expect(rows.get('/press/')).toMatchObject({ excluded: 'no-url', url: null });
+    expect(noUrl.rows.every((r) => r.excluded)).toBe(true);
+
+    const hidden = sitemapCoverage(run(s, { type: 'site.update', noindex: true }));
+    expect(hidden).toMatchObject({ xml: null, blocked: 'site-hidden' });
+    expect(byPath(hidden.rows).get('/opening-day/')?.excluded).toBe('hidden');
+    expect(byPath(hidden.rows).get('/plans/')?.excluded).toBe('draft');
+    expect(hidden.rows.every((r) => r.excluded)).toBe(true);
+  });
+
+  it('lists pages in site order, and gives a listed row the address the sitemap gives it', () => {
+    const { s } = singleLanguage();
+    // A canonical override naming the page's own address in another spelling keeps it listed, at the generated address.
+    const same = run(s, { type: 'page.update', pageId: 'pg_opening', canonical: `${SITE}/opening-day` });
+    const coverage = sitemapCoverage(same);
+    expect(byPath(coverage.rows).get('/opening-day/')).toMatchObject({ excluded: null, url: `${SITE}/opening-day/` });
+    expect(coverage.rows.filter((r) => r.kind === 'page').map((r) => (r.subject as { pageId: string }).pageId)).toEqual(
+      same.site.pageOrder
+    );
+    // Rows in XML order where both list them.
+    const locs = sitemapOf(same).urls.map((u) => u.loc);
+    expect(coverage.rows.filter((r) => !r.excluded && r.kind === 'page').map((r) => r.url)).toEqual(
+      locs.filter((l) => coverage.rows.some((r) => r.kind === 'page' && r.url === l))
+    );
+  });
+
+  it('keeps a row for a page the site order leaves out, and for a post whose address a page holds, with nothing to copy', () => {
+    const { s } = singleLanguage();
+    const dropped = copy(s);
+    dropped.site.pageOrder = dropped.site.pageOrder.filter((id) => id !== 'pg_opening');
+    expect(byPath(sitemapCoverage(dropped).rows).get('/opening-day/')).toMatchObject({ excluded: 'no-url', url: null });
+    expect(generateSitemap(dropped)).not.toContain('/opening-day/');
+
+    // Edited by hand: a page given the post's address, which the page keeps.
+    const held = copy(s);
+    held.pages.pg_opening.route = '/blog/spring-pottery-classes/';
+    const rows = sitemapCoverage(held).rows;
+    expect(rows.find((r) => r.kind === 'entry' && r.label === 'Spring pottery classes')).toMatchObject({ excluded: 'no-url', url: null });
+    expect(rows.find((r) => r.kind === 'page' && r.label === 'Opening day')).toMatchObject({ excluded: null });
+  });
+
+  it('leaves out a term’s archive hidden from search engines, every page of it', () => {
+    const { s } = singleLanguage();
+    const tagged = run(
+      s,
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        route: '/journal/',
+        taxonomies: { tags: { label: 'Tags', terms: { news: { label: 'News' } } } }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'journal',
+        entryId: 'en_kiln',
+        title: 'New kiln',
+        publishedAt: '2026-04-01',
+        draft: false,
+        terms: { tags: ['news'] }
+      } as EditOperation
+    );
+    const tag = (c: ReturnType<typeof sitemapCoverage>) =>
+      c.rows.filter((r) => r.kind === 'archive' && r.subject.kind === 'archive' && r.subject.term?.id === 'news');
+    const open = sitemapCoverage(tagged);
+    expect(tag(open).length).toBeGreaterThan(0);
+    for (const r of tag(open)) expect(r.excluded).toBeNull();
+    const hidden = run(tagged, {
+      type: 'collection.update',
+      collectionId: 'journal',
+      termSearch: { taxonomyId: 'tags', termId: 'news', noindex: true }
+    } as EditOperation);
+    const coverage = sitemapCoverage(hidden);
+    for (const r of tag(coverage)) {
+      expect(r.excluded).toBe('hidden');
+      expect(coverage.xml).not.toContain(`<loc>${r.url}</loc>`);
+    }
+    expect(coverage.xml).toBe(generateSitemap(hidden));
+    for (const r of tag(coverage)) expect(r.whenShown).toBeNull();
+    // Closed by robots.txt as well, showing it to search engines would still leave it out.
+    const route = tag(coverage)[0].path!;
+    const closed = sitemapCoverage(run(hidden, { type: 'site.update', crawlerPolicy: { preset: 'custom', disallowPaths: [route] } }));
+    expect(tag(closed)[0]).toMatchObject({ excluded: 'hidden', whenShown: 'closed' });
+  });
+
+  it('keeps the multi-language sitemap as it was, alternates and all', () => {
+    const { s } = multiLanguage();
+    const coverage = sitemapCoverage(s);
+    expect(coverage.xml).toBe(generateSitemap(s));
+    expect(coverage.rows.filter((r) => !r.excluded).map((r) => r.path)).toEqual(
+      expect.arrayContaining(['/fr/services/', '/de/leistungen/', '/services/'])
+    );
   });
 });

@@ -86,7 +86,8 @@ import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields, type SeoFieldPart } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
 import { Tooltip, quietFocus, untruncated } from '../components/Tooltip';
-import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
+import { DraftInput, Field, LockedFields, SwitchRow, Tabs, useLockedFields } from '../components/ui';
+import { SeoSitemap } from './SeoSitemap';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { archiveSortOf } from '@shared/archive-sort';
@@ -1777,6 +1778,15 @@ export function SeoView({ shown }: { shown: boolean }) {
   const [problemsOnlyFor, setProblemsOnlyFor] = useState<{ workspaceKey: string; on: boolean }>({ workspaceKey: '', on: false });
   const problemsOnly = problemsOnlyFor.workspaceKey === workspaceKey && problemsOnlyFor.on;
   const setProblemsOnly = (on: boolean) => setProblemsOnlyFor({ workspaceKey, on });
+  // Which of the site-wide lists shows while no document is chosen: the overview, or the sitemap's coverage (#4550). Each
+  // project starts on the overview, and so does the way back from a document, where focus returns to its row.
+  const [siteTabFor, setSiteTabFor] = useState<{ workspaceKey: string; tab: 'overview' | 'sitemap' }>({
+    workspaceKey: '',
+    tab: 'overview'
+  });
+  const siteTab = siteTabFor.workspaceKey === workspaceKey ? siteTabFor.tab : 'overview';
+  const setSiteTab = (tab: 'overview' | 'sitemap') => setSiteTabFor({ workspaceKey, tab });
+  if (doc && siteTab !== 'overview') setSiteTabFor({ workspaceKey, tab: 'overview' });
   const returnTo = useRef<string | null>(null);
   const reenterTo = useRef<string | null>(null);
   const lastOverviewRow = useRef<{ workspaceKey: string; key: string } | null>(null);
@@ -1955,22 +1965,38 @@ export function SeoView({ shown }: { shown: boolean }) {
             />
           )
         ) : state && !hidden ? (
-          <SeoOverview
-            state={state}
-            scroller={scrollRef}
-            siteLocked={archiveLocked}
-            problemsOnly={problemsOnly}
-            onProblemsOnly={setProblemsOnly}
-            returnTo={returnTo}
-            reenterTo={reenterTo}
-            onFocusRow={(key) => {
-              lastOverviewRow.current = { workspaceKey, key };
-            }}
-            onOpen={(r) => {
-              lastOverviewRow.current = { workspaceKey, key: r.key };
-              opened.current = true;
-              setState({ seoSubject: r.subject });
-            }}
+          <Tabs
+            value={siteTab}
+            onChange={setSiteTab}
+            label="SEO overview"
+            idBase="seo-site"
+            bar="seo-site-tabs"
+            options={[
+              {
+                value: 'overview',
+                label: 'Overview',
+                panel: () => (
+                  <SeoOverview
+                    state={state}
+                    scroller={scrollRef}
+                    siteLocked={archiveLocked}
+                    problemsOnly={problemsOnly}
+                    onProblemsOnly={setProblemsOnly}
+                    returnTo={returnTo}
+                    reenterTo={reenterTo}
+                    onFocusRow={(key) => {
+                      lastOverviewRow.current = { workspaceKey, key };
+                    }}
+                    onOpen={(r) => {
+                      lastOverviewRow.current = { workspaceKey, key: r.key };
+                      opened.current = true;
+                      setState({ seoSubject: r.subject });
+                    }}
+                  />
+                )
+              },
+              { value: 'sitemap', label: 'Sitemap', panel: () => <SeoSitemap state={state} locked={locked} root={root} /> }
+            ]}
           />
         ) : null}
       </div>
