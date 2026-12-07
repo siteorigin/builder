@@ -590,7 +590,7 @@ function ReferenceValue({
   const shown =
     many && needle
       ? options.filter((o) =>
-          `${o.title} ${named(o.id).more} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${entryByline(state, o)}`
+          `${o.title} ${named(o.id).which} ${named(o.id).draft ? 'draft' : ''} ${o.publishedAt} ${formatCalendarDate(o.publishedAt, state.site.language)} ${o.slug} ${entryByline(state, o)}`
             .toLowerCase()
             .includes(needle)
         )
