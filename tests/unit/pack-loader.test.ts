@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import sharp from 'sharp';
 import type { ComponentDefinition } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
@@ -1661,9 +1661,12 @@ describe('development theme folders (#3781)', () => {
     const cwd = tmp();
     const installed = join(cwd, 'userData', 'packs');
     mkdirSync(installed, { recursive: true });
-    symlinkSync(installed, join(cwd, 'installed-link'));
-    const env = { SITEORIGIN_DEV_PACKS: ` dist/packs :${join(cwd, 'dist', 'packs-dev')}::dist/packs:${installed}:installed-link` };
-    const opts = { automated: false, installedDir: installed, cwd, delimiter: ':' };
+    // A junction on Windows, which needs no privilege; elsewhere the type is ignored.
+    symlinkSync(installed, join(cwd, 'installed-link'), 'junction');
+    const named = [' dist/packs ', join(cwd, 'dist', 'packs-dev'), '', 'dist/packs', installed, 'installed-link'];
+    // Separated as this system's PATH is: a `:` would cut a Windows path at its drive letter.
+    const env = { SITEORIGIN_DEV_PACKS: named.join(delimiter) };
+    const opts = { automated: false, installedDir: installed, cwd };
     // In the order named, relative ones read from where the app started, each once; never the installed themes folder.
     expect(devPackDirs(env, opts)).toEqual([join(cwd, 'dist', 'packs'), join(cwd, 'dist', 'packs-dev')]);
     expect(devPackDirs({}, opts)).toEqual([]);

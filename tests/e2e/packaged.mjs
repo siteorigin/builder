@@ -354,6 +354,25 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     { project: gitProject, path: emptyPath }
   );
   console.log('bundled git', bundledGit.version, bundledGit.commit);
+  if (process.platform === 'win32') {
+    // Electron's synchronous removals follow a junction there and delete what it leads to; the app replaces them
+    // (src/runtime/windows-remove.ts). Without that, the file behind the junction would be gone.
+    const kept = await app.evaluate(async () => {
+      const fs = process.getBuiltinModule('node:fs');
+      const { join } = process.getBuiltinModule('node:path');
+      const base = fs.mkdtempSync(join(process.getBuiltinModule('node:os').tmpdir(), 'so-junction-'));
+      fs.mkdirSync(join(base, 'shared'));
+      fs.writeFileSync(join(base, 'shared', 'file.txt'), 'kept');
+      fs.mkdirSync(join(base, 'project'));
+      fs.symlinkSync(join(base, 'shared'), join(base, 'project', 'linked'), 'junction');
+      fs.rmSync(join(base, 'project'), { recursive: true, force: true });
+      const result = { project: fs.existsSync(join(base, 'project')), file: fs.existsSync(join(base, 'shared', 'file.txt')) };
+      await fs.promises.rm(base, { recursive: true, force: true });
+      return result;
+    });
+    assert.deepEqual(kept, { project: false, file: true }, 'removing a folder leaves what a junction in it leads to');
+    console.log('a removal leaves a junction’s target');
+  }
   assert.equal(
     bundledGit.version,
     JSON.parse(readFileSync('package.json', 'utf8')).dependencies['isomorphic-git'],

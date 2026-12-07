@@ -40,6 +40,7 @@ import {
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 import { allowLinksWithoutPrivilege } from './windows-links';
+import { keepLinkTargetsOnRemove } from './windows-remove';
 import type { ToolsRun } from '../main/runtime/project-tools';
 
 type Msg =
@@ -56,6 +57,9 @@ type Msg =
   /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
+
+// Before Vite or anything of the project's runs: a folder either removes must not take what a junction in it leads to.
+keepLinkTargetsOnRemove();
 
 const port = (
   process as unknown as { parentPort: { on: (e: string, cb: (ev: { data: Msg }) => void) => void; postMessage: (m: unknown) => void } }

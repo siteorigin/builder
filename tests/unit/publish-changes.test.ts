@@ -1237,7 +1237,9 @@ describe('the toolbar’s main button (#2898)', () => {
     const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     expect(ago(at(2026, 11, 1, 15, 29, 0), now)).toBe(`today at ${time(new Date(2026, 11, 1, 15, 29))}`);
     expect(ago(at(2026, 11, 1, 9, 5), now)).toBe(`today at ${time(new Date(2026, 11, 1, 9, 5))}`);
-    expect(ago(at(2026, 10, 28, 9, 5), now)).toBe(`on Nov 28 at ${time(new Date(2026, 10, 28, 9, 5))}`);
+    // The day in the computer's own order: "Nov 28" in one locale, "28 Nov" in another.
+    const day = new Date(2026, 10, 28).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    expect(ago(at(2026, 10, 28, 9, 5), now)).toBe(`on ${day} at ${time(new Date(2026, 10, 28, 9, 5))}`);
     expect(ago('not a time', now)).toBeNull();
   });
 

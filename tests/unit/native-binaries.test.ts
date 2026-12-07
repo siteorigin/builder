@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, toNamespacedPath } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toolsRun } from '../../src/main/runtime/project-tools';
 import { viteNativeBinaries } from '../../src/runtime/native-binaries';
@@ -188,13 +188,14 @@ describe('the preview worker’s start (#3439)', () => {
     try {
       await import('../../src/runtime/worker');
       // Each named as its load begins and once it has loaded, Rolldown's binding first, as importing Vite loads them.
+      // Node loads each by its namespaced path, which on Windows is the `\\?\` form.
       expect(await startOn('darwin')).toEqual([
         'natives',
         `begin ${binding}`,
-        `dlopen ${join(dir, binding)}`,
+        `dlopen ${toNamespacedPath(join(dir, binding))}`,
         `loaded ${binding}`,
         `begin ${watcher}`,
-        `dlopen ${join(dir, watcher)}`,
+        `dlopen ${toNamespacedPath(join(dir, watcher))}`,
         `loaded ${watcher}`,
         'loading',
         'start-failed'
@@ -206,7 +207,7 @@ describe('the preview worker’s start (#3439)', () => {
       expect(await startOn('darwin', failing)).toEqual([
         'natives',
         `begin ${broken}`,
-        `dlopen ${join(failing, broken)}`,
+        `dlopen ${toNamespacedPath(join(failing, broken))}`,
         `failed ${broken}`,
         'loading',
         'start-failed'
