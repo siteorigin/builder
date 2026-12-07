@@ -778,7 +778,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
       expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Brand\s*\(current\)/);
       await search.pressSequentially('accent');
-      expect((await pop.getByRole('option').allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Accent']);
+      expect(await pop.getByRole('option').allInnerTexts()).toEqual([expect.stringMatching(/^Accent/)]);
       await search.press('Enter');
       await expect.poll(draft).toBe(`Use ${brand} and ${accent} here`);
       expect(await pop.count()).toBe(0);
