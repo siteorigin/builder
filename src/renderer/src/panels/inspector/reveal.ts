@@ -8,8 +8,7 @@ import { isRequiredRefusal } from '@shared/required';
 import { quietFocus } from '../../components/Tooltip';
 import { openSection } from '../../components/ui';
 import { cardToReturnTo } from '../../lib/component-open';
-import { leaveStudioToEdit } from '../../lib/actions';
-import { resolveRef } from '@shared/model';
+import { leaveStudioToEdit, placementToReturnTo } from '../../lib/actions';
 
 /**
  * Select a list's component, open its Content and land in that list: on one row (expanded when `expand`), or
@@ -85,14 +84,6 @@ export const focusName = () =>
 export function selectAndFocus(ref: ElementRef) {
   setState({ selection: ref });
   focusName();
-}
-
-/** The placement Edit everywhere was entered from, while it is still on the page that editing returns to; else null. */
-export function placementToReturnTo(dm: NonNullable<ReturnType<typeof getState>['definitionMode']>): ElementRef | null {
-  const ref = dm.returnSelection;
-  const st = getState().snapshot?.state;
-  if (!ref || !st || ref.owner.kind !== 'page' || ref.owner.id !== dm.returnPageId) return null;
-  return resolveRef(st, ref).node?.kind === 'instance' ? { ...ref } : null;
 }
 
 /** Leave Edit everywhere for the page it was entered from, selecting the placement it started from; focus lands on that name. */

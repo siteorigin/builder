@@ -30,7 +30,12 @@ const setup = async () => {
       selection: { ...ref, instancePath: [node.id], nodeId: 'root' }
     });
   };
-  return { doneEditing, getState, ref, enter };
+  const { leaveStudioToEdit } = (await load('../../src/renderer/src/lib/actions')) as { leaveStudioToEdit: () => void };
+  const enterStudio = (returnSelection: ElementRef) => {
+    enter(returnSelection);
+    setState({ definitionMode: { ...(getState().definitionMode as object), studio: { variants: {}, sample: 'defaults' } } });
+  };
+  return { doneEditing, getState, ref, enter, enterStudio, leaveStudioToEdit };
 };
 
 describe('Done editing returns to the placement', () => {
@@ -50,5 +55,13 @@ describe('Done editing returns to the placement', () => {
     enter(undefined);
     doneEditing();
     expect(getState().selection).toBeNull();
+  });
+
+  it('selects the placement again after Done in Component Studio', async () => {
+    const { leaveStudioToEdit, getState, ref, enterStudio } = await setup();
+    enterStudio(ref);
+    leaveStudioToEdit();
+    expect(getState().definitionMode).toBeNull();
+    expect(getState().selection).toEqual(ref);
   });
 });

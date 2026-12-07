@@ -76,6 +76,7 @@ import { AssetsPanel } from './panels/AssetsPanel';
 import { ComponentsPanel } from './panels/ComponentsPanel';
 import { cardToReturnTo, closeComponentPreview, componentPreviewShown } from './lib/component-open';
 import { Inspector } from './panels/Inspector';
+import { focusName } from './panels/inspector/reveal';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
 import { dismissTooltip, Tooltip } from './components/Tooltip';
@@ -213,7 +214,9 @@ function leaveDefinitionMode() {
   // Entered from a card in the Components tab (#3470), focus goes back to that card while the tab still lists it.
   const card = d.studio ? cardToReturnTo(d.definitionId) : null;
   if (d.studio) leaveStudioToEdit();
-  else setState({ definitionMode: null, pageId: d.returnPageId, selection: null });
+  else setState({ definitionMode: null, pageId: d.returnPageId, selection: placementToReturnTo(d) });
+  // A placement selected again is named in the Inspector, where focus goes.
+  if (!card && getState().selection) return void focusName();
   requestAnimationFrame(() =>
     ((card?.isConnected ? card : null) ?? document.querySelector<HTMLElement>('.toolbar button.toolbar-page'))?.focus()
   );
