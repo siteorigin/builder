@@ -96,15 +96,20 @@ describe('deep links: asking', () => {
     expect(sent.map((p) => [p.id, p.kind])).toEqual([[1, 'repo']]);
   });
 
-  it('drops a repository link whose folder takes too long to decide, and takes the next', async () => {
-    const { router, sent, state } = setup({ destination: () => new Promise<string>(() => undefined), destinationTimeoutMs: 5 });
+  it('says why a repository link came to nothing when its folder takes too long to decide, and takes the next', async () => {
+    const { router, sent, state, clones } = setup({ destination: () => new Promise<string>(() => undefined), destinationTimeoutMs: 5 });
     router.ready(state.window!);
     router.receive(REPO);
     await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toEqual([
+      { id: 1, kind: 'refused', reason: 'Your projects folder didn’t answer, so the repository can’t be cloned now.' }
+    ]);
+    // Confirming it starts nothing; it is set aside like any refused link.
+    expect(await router.answer(1, 'confirm')).toEqual({ ok: false });
+    expect(clones).toEqual([]);
     expect(router.pending).toBeNull();
-    expect(sent).toEqual([]);
     expect(router.receive(FOLDER)).toBe(true);
-    expect(sent.map((p) => p.kind)).toEqual(['folder']);
+    expect(sent.map((p) => p.kind)).toEqual(['refused', 'folder']);
   });
 
   it('says why a link was refused, and starts nothing for it', async () => {
@@ -237,6 +242,18 @@ describe('deep links: answering', () => {
     expect(router.receive(FOLDER)).toBe(false);
   });
 
+  it('says where a clone that finished as Cancel reached it is, and opens nothing for it', async () => {
+    const { router, clones, state } = setup({ settleOnAbort: false });
+    router.ready(state.window!);
+    router.receive(REPO);
+    await tick();
+    const answer = router.answer(1, 'confirm');
+    await tick();
+    void router.answer(1, 'cancel');
+    clones[0].settle({ ok: true, dir: '/Users/sam/SiteOrigin/bakery/site', page: '/about/' });
+    expect(await answer).toEqual({ ok: false, canceled: true, kept: '/Users/sam/SiteOrigin/bakery/site' });
+  });
+
   it('opens nothing for a clone that finished after it was called off', async () => {
     const { state } = setup();
     let finish!: (o: DeepLinkOutcome) => void;
@@ -258,7 +275,7 @@ describe('deep links: answering', () => {
     await tick();
     void slow.answer(1, 'cancel');
     finish({ ok: true, dir: '/tmp/bakery' });
-    expect(await answer).toEqual({ ok: false, canceled: true });
+    expect(await answer).toEqual({ ok: false, canceled: true, kept: '/tmp/bakery' });
   });
 });
 

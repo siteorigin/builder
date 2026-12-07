@@ -31,7 +31,7 @@ vi.mock('electron', () => ({
 import { dialog } from 'electron';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, readManifestSummary } from '../../src/main/controller';
 import { NOT_A_PROJECT, WEBSITE_FOLDER } from '../../src/main/near-project';
-import { loadSettings, trust, untrust } from '../../src/main/settings';
+import { isTrusted, loadSettings, trust, untrust, untrustWithin } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
@@ -537,6 +537,21 @@ describe('opening a project ZIP file (#263)', () => {
     writeFileSync(file, saved);
     await untrust(dir);
     expect(JSON.parse(readFileSync(file, 'utf8')).trusted[dir]).toBeUndefined();
+  });
+
+  it('forgets every trust given in a folder a repository is cloned into from a link, and nothing beside it (#4578)', async () => {
+    const parent = tmp('so-clone-into-');
+    const dir = join(parent, 'bakery');
+    await trust(dir, 'h1');
+    await trust(join(dir, 'sites', 'main'), 'h2');
+    await trust(join(parent, 'bakery-2'), 'h3');
+    await trust(join(parent, 'bakery2'), 'h4');
+    await untrustWithin(dir);
+    expect(await isTrusted(dir, 'h1')).toBe(false);
+    expect(await isTrusted(join(dir, 'sites', 'main'), 'h2')).toBe(false);
+    expect(await isTrusted(join(parent, 'bakery-2'), 'h3')).toBe(true);
+    expect(await isTrusted(join(parent, 'bakery2'), 'h4')).toBe(true);
+    expect(JSON.parse(readFileSync(join(state.userData, 'settings.json'), 'utf8')).trusted[dir]).toBeUndefined();
   });
 
   it('asks nothing when its window goes while the ZIP file is being read', async () => {

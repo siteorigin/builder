@@ -9,11 +9,12 @@
  * cloned, before the project is ever trusted, is turned off on the command line, which takes precedence over every
  * setting: hooks (looked for in an empty folder of the app's own, since a hooks folder named relative to the work tree
  * would be the clone's), the file system monitor, submodules, Git LFS's download filter, and every transport but HTTPS
- * and SSH. What is fetched is checked as it arrives (fetch.fsckObjects), so a malformed object never reaches the rest of
- * Git. Nothing is asked for (no password prompt, no SSH passphrase window), and a clone that takes longer than
+ * and SSH. What is fetched over Git's own protocol is checked as it arrives (fetch.fsckObjects), so a malformed object
+ * never reaches the rest of Git. Only a Git with the fixes for repositories that attack the clone itself is used
+ * (gitIsPatched). Nothing is asked for (no password prompt, no SSH passphrase window), and a clone that takes longer than
  * CLONE_TIMEOUT_MS is stopped.
  *
- * The clone goes into a new folder made for it, and a clone that fails, is cancelled or times out leaves nothing:
+ * The clone goes into a new folder made for it, and a clone that fails, is canceled or times out leaves nothing:
  * the folder is removed once Git has ended. A clone that worked stays, whatever happens to the project's opening.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
@@ -118,6 +119,8 @@ export interface CloneOptions {
   timeoutMs?: number;
   /** KILL_GRACE_MS, shorter in tests. */
   killGraceMs?: number;
+  /** Called once the clone's folder is made, before Git runs: what throws here stops the clone and removes the folder. */
+  beforeClone?: (destination: string) => Promise<void>;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   spawn?: SpawnFn;
@@ -145,7 +148,13 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
           : `The folder for the repository could not be made: ${(e as Error).message}`
     };
   }
-  const result = await runGit(opts, platform, spawn);
+  let result: GitResult;
+  try {
+    await opts.beforeClone?.(destination);
+    result = await runGit(opts, platform, spawn);
+  } catch (e) {
+    result = { ok: false, message: `The repository could not be cloned: ${(e as Error).message}` };
+  }
   if (!result.ok) {
     const removed = await fs.rm(destination, { recursive: true, force: true, maxRetries: 3 }).then(
       () => true,
@@ -153,7 +162,7 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
     );
     if (removed) return result;
     const left = `What it had cloned, in ${destination}, could not be removed.`;
-    return { ...result, message: result.message ? `${result.message} ${left}` : left };
+    return { ...result, kept: destination, message: result.message ? `${result.message} ${left}` : left };
   }
   const dir = await projectFolder(destination, link.path);
   if (!dir)
@@ -166,6 +175,20 @@ export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutco
 
 type GitResult = { ok: true } | { ok: false; message: string; canceled?: boolean };
 
+/** The Git releases with the fixes for a repository that attacks the clone itself (CVE-2026-111760): the first fixed patch of each line. */
+const FIRST_FIXED: Record<number, number> = { 50: 2, 51: 3, 52: 1, 53: 1, 54: 1, 55: 1, 56: 1 };
+/** The oldest fixed release, as the author is told it. */
+export const OLDEST_FIXED_GIT = '2.50.2';
+
+/** Whether Git `version` (`2.47.1`) has the fixes a clone of a repository from a link needs. */
+export function gitIsPatched(version: string): boolean {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  if (major !== 2) return major > 2;
+  if (minor > 56) return true;
+  const fixed = FIRST_FIXED[minor];
+  return fixed !== undefined && patch >= fixed;
+}
+
 async function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): Promise<GitResult> {
   // Made here, empty and the app's own (mkdtemp makes it for this user alone), so no hook can be found in it.
   let hooksPath: string;
@@ -175,6 +198,8 @@ async function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: Spaw
     return { ok: false, message: `The repository could not be cloned: ${(e as Error).message}` };
   }
   try {
+    // Canceled while the folder was made: nothing is started.
+    if (opts.signal.aborted) return { ok: false, canceled: true, message: 'The clone was canceled.' };
     return await runGitWith(opts, platform, spawn, hooksPath);
   } finally {
     await fs.rm(hooksPath, { recursive: true, force: true }).catch(() => undefined);
@@ -230,7 +255,7 @@ function runGitWith(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnF
     });
     /** Once Git and everything it started have let go of the folder (`code`), or a stopped one is given up on. */
     const settle = (code?: number | null) => {
-      if (ended === 'canceled') return finish({ ok: false, canceled: true, message: 'The clone was cancelled.' });
+      if (ended === 'canceled') return finish({ ok: false, canceled: true, message: 'The clone was canceled.' });
       if (ended === 'timeout')
         return finish({ ok: false, message: 'Cloning the repository took longer than 10 minutes, so it was stopped.' });
       if (code === 0) return finish({ ok: true });

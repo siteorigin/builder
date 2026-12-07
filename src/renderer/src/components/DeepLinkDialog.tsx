@@ -42,13 +42,15 @@ function LinkQuestion({ prompt }: { prompt: AskedPrompt }) {
       r = { ok: false, message: `The link could not be opened: ${errorText(e)}` };
     }
     endLinkPrompt(prompt.id);
-    if (canceled.current) {
-      // Finished just before Cancel reached it: kept, and said where, but not opened.
-      if (r.ok && repo) toast(`The repository had already been cloned when you cancelled. It’s in ${r.dir}.`, 'info');
+    if (canceled.current || (!r.ok && r.canceled)) {
+      // Nothing is opened. A clone that finished just before Cancel reached it, or one whose files could not be
+      // removed, is still on disk: said where.
+      const kept = r.ok ? (repo ? r.dir : undefined) : r.kept;
+      if (kept) toast(`The clone was canceled, but its files are still in ${kept}.`, 'info');
       return;
     }
     if (r.ok) openLinked(r.dir, r.page);
-    else if (r.message && !r.canceled) toast(r.message, 'error');
+    else if (r.message) toast(r.message, 'error');
   };
   return (
     <Modal

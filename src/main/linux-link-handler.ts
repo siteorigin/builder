@@ -4,7 +4,8 @@
  * must already be installed. So an AppImage registers itself: a desktop entry of its own in the person's applications
  * folder, hidden from menus (the image's own entry, or the person's launcher, is the one they see), which starts this
  * AppImage with the link, made the scheme's handler with xdg-mime. It is written again whenever it would change, so a
- * moved AppImage still gets its links. Nothing here imports electron.
+ * moved AppImage still gets its links; the handler is set when the entry is new or changed, or when none is set, so a
+ * handler the person chose since is left alone. Nothing here imports electron.
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
@@ -27,6 +28,8 @@ export function desktopExecArg(arg: string): string | null {
 
 /** The desktop entry that opens siteorigin:// links with the AppImage at `appImage`, or null when its path can't be written in one. */
 export function linkHandlerEntry(appImage: string): string | null {
+  // The specification allows no "=" in the program's path.
+  if (appImage.includes('=')) return null;
   const exec = desktopExecArg(appImage);
   if (!exec) return null;
   return [
@@ -56,24 +59,32 @@ export async function registerLinuxLinkHandler(opts: LinuxLinkHandlerOptions): P
   const dir = join(opts.dataHome, 'applications');
   const file = join(dir, LINK_HANDLER_DESKTOP);
   const now = await fs.readFile(file, 'utf8').catch(() => null);
+  const spawn = opts.spawn ?? (nodeSpawn as SpawnFn);
+  const kind = `x-scheme-handler/${DEEP_LINK_SCHEME}`;
   if (now !== entry) {
     await fs.mkdir(dir, { recursive: true });
     const temp = `${file}.${process.pid}.tmp`;
     await fs.writeFile(temp, entry, { mode: 0o644 });
     await fs.rename(temp, file);
-  }
-  await run(opts.spawn ?? (nodeSpawn as SpawnFn), 'xdg-mime', ['default', LINK_HANDLER_DESKTOP, `x-scheme-handler/${DEEP_LINK_SCHEME}`]);
+  } else if ((await run(spawn, 'xdg-mime', ['query', 'default', kind])).trim()) return;
+  await run(spawn, 'xdg-mime', ['default', LINK_HANDLER_DESKTOP, kind]);
 }
 
-function run(spawn: SpawnFn, command: string, args: string[]): Promise<void> {
+/** Run `command`, without a shell, and give what it printed; throws when it fails or takes too long. */
+function run(spawn: SpawnFn, command: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     let child: ReturnType<SpawnFn>;
     try {
-      child = spawn(command, args, { stdio: 'ignore', shell: false });
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], shell: false });
     } catch (e) {
       reject(e instanceof Error ? e : new Error(String(e)));
       return;
     }
+    let out = '';
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: string) => {
+      if (out.length < 4096) out += chunk;
+    });
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`${command} took too long`));
@@ -82,9 +93,9 @@ function run(spawn: SpawnFn, command: string, args: string[]): Promise<void> {
       clearTimeout(timer);
       reject(e);
     });
-    child.on('exit', (code) => {
+    child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve();
+      if (code === 0) resolve(out);
       else reject(new Error(`${command} ended with ${String(code)}`));
     });
   });

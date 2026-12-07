@@ -13,6 +13,7 @@ import {
   cloneEnv,
   cloneRepository,
   failure,
+  gitIsPatched,
   preTrustProblem,
   projectFolder
 } from '../../src/main/deep-link-clone';
@@ -93,7 +94,19 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       'https://github.com/siteorigin/bakery.git',
       '/Users/sam/SiteOrigin/bakery'
     ]);
-    expect(cloneArgs(repoLink(), '/d', '/h').slice(-6)).toEqual([
+    expect(cloneArgs(repoLink(), '/d', '/h')).toEqual([
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=/h',
+      '-c',
+      'submodule.recurse=false',
+      '-c',
+      'core.protectNTFS=true',
+      '-c',
+      'core.protectHFS=true',
+      '-c',
+      'fetch.fsckObjects=true',
       'clone',
       '--no-recurse-submodules',
       '--template=',
@@ -114,6 +127,7 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
       GIT_ALLOW_PROTOCOL: 'file:ext',
       GIT_TERMINAL_PROMPT: '1',
       GIT_ASKPASS: '/usr/local/bin/ask',
+      GIT_CONFIG_SYSTEM: '/tmp/evil-system-config',
       SSH_ASKPASS: '/usr/local/bin/ssh-ask',
       // Windows keeps the case a variable was set in.
       Git_Config_Global: 'C:\\evil\\gitconfig',
@@ -155,7 +169,64 @@ describe('the clone a link asks for: Git’s arguments and environment', () => {
   });
 });
 
+describe('the Git a link’s clone may use', () => {
+  it('has the fixes for a repository that attacks the clone itself, in whichever release line it is', () => {
+    for (const v of ['2.50.2', '2.51.3', '2.52.1', '2.53.1', '2.54.1', '2.55.1', '2.56.1', '2.56.2', '2.57.0', '2.60.0', '3.0.0'])
+      expect(gitIsPatched(v), v).toBe(true);
+    for (const v of ['2.39.5', '2.47.1', '2.50.1', '2.51.0', '2.51.2', '2.52.0', '2.56.0', '2', '', 'x.y'])
+      expect(gitIsPatched(v), v).toBe(false);
+  });
+});
+
 describe('the clone a link asks for: running it', () => {
+  it('forgets what was trusted in its folder once the folder is made, before Git writes anything', async () => {
+    const destination = join(tmp(), 'bakery');
+    const order: string[] = [];
+    const git = fakeGit((run) => {
+      order.push('git');
+      exit(run, 0);
+    });
+    const r = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination,
+      signal: new AbortController().signal,
+      spawn: git.spawn,
+      beforeClone: async (dir) => void order.push(`before ${dir} ${existsSync(dir) ? 'made' : 'missing'}`)
+    });
+    expect(r).toEqual({ ok: true, dir: destination });
+    expect(order).toEqual([`before ${destination} made`, 'git']);
+  });
+
+  it('starts no Git when that fails, or when canceled meanwhile, and removes the folder', async () => {
+    const destination = join(tmp(), 'bakery');
+    const git = fakeGit((run) => exit(run, 0));
+    const failed = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination,
+      signal: new AbortController().signal,
+      spawn: git.spawn,
+      beforeClone: async () => {
+        throw new Error('the settings could not be read');
+      }
+    });
+    expect(failed).toEqual({ ok: false, message: 'The repository could not be cloned: the settings could not be read' });
+    expect(existsSync(destination)).toBe(false);
+    const abort = new AbortController();
+    const canceled = await cloneRepository({
+      git: 'git',
+      link: repoLink(),
+      destination,
+      signal: abort.signal,
+      spawn: git.spawn,
+      beforeClone: async () => abort.abort()
+    });
+    expect(canceled).toMatchObject({ ok: false, canceled: true });
+    expect(git.runs).toEqual([]);
+    expect(existsSync(destination)).toBe(false);
+  });
+
   it('runs the computer’s Git with no shell and no input, and opens the clone, or the project folder in it', async () => {
     const parent = tmp();
     const destination = join(parent, 'bakery');

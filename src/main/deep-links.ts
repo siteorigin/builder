@@ -88,7 +88,7 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
     receive(raw: unknown): boolean {
       if (stopped) return false;
       if (opts.now() < cooldownUntil) {
-        log('A siteorigin:// link was dropped: another was cancelled moments ago.');
+        log('A siteorigin:// link was dropped: another was canceled moments ago.');
         return false;
       }
       if (current) {
@@ -146,8 +146,11 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
           },
           (e: unknown) => {
             if (current !== c) return;
-            log(`A siteorigin:// link was dropped: no folder for its clone (${e instanceof Error ? e.message : String(e)}).`);
-            current = null;
+            log(`A siteorigin:// link was refused: no folder for its clone (${e instanceof Error ? e.message : String(e)}).`);
+            // Said, so the author knows why the link they chose came to nothing.
+            c.link = null;
+            c.prompt = { id, kind: 'refused', reason: 'Your projects folder didn’t answer, so the repository can’t be cloned now.' };
+            flush();
           }
         );
       return true;
@@ -186,8 +189,12 @@ export function createDeepLinks<W>(opts: DeepLinkRouterOptions<W>) {
       );
       try {
         const outcome = await doing;
-        // Called off meanwhile (Cancel, the editor gone, the app quitting): nothing is opened for it.
-        if (work.signal.aborted) return { ok: false, canceled: true };
+        // Called off meanwhile (Cancel, the editor gone, the app quitting): nothing is opened for it, but a folder the
+        // clone left all the same is said.
+        if (work.signal.aborted) {
+          const kept = outcome.ok ? outcome.dir : outcome.kept;
+          return { ok: false, canceled: true, ...(kept ? { kept } : {}) };
+        }
         return outcome;
       } catch (e) {
         return { ok: false, message: e instanceof Error ? e.message : String(e) };

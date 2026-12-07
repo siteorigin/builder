@@ -87,7 +87,7 @@ import {
 } from './app-menu';
 import { recentMenuEntries, type RecentMenuEntry } from '@shared/recent-places';
 import { createDeepLinks, linkInArgs, type RepoLink } from './deep-links';
-import { cloneDestination, cloneRepository, preTrustProblem } from './deep-link-clone';
+import { cloneDestination, cloneRepository, gitIsPatched, preTrustProblem } from './deep-link-clone';
 import { CONFIG_FILES } from './controller/shared';
 import { MANIFEST_FILE } from './project/documents';
 import { canonicalDir } from '../runtime/policy';
@@ -147,7 +147,7 @@ import {
   siteOriginOrigin,
   siteOriginSession,
   updateSettings,
-  untrust,
+  untrustWithin,
   getKey
 } from './settings';
 import { SiteOriginAdapter, testSiteOrigin } from '@agent/siteorigin';
@@ -3704,22 +3704,31 @@ async function cloneLink(link: RepoLink, destination: string, signal: AbortSigna
           ? 'Cloning a repository needs Git, and this Mac doesn’t have it. Install Apple’s command line tools (xcode-select --install in Terminal), then open the link again.'
           : 'Cloning a repository needs Git, and this computer doesn’t have it. Install Git, then open the link again.'
     };
+  // An older Git can be made to run a repository's code by the clone itself (CVE-2026-111760).
+  if (!gitIsPatched(git.version))
+    return {
+      ok: false,
+      message: `This computer’s Git (${git.version}) is missing security fixes that cloning from a link needs. Update Git to its latest release, then open the link again.`
+    };
   trace('link', `cloning ${link.repo.url} into ${destination}`);
-  const r = await cloneRepository({ git: git.path, link, destination, signal });
+  const r = await cloneRepository({
+    git: git.path,
+    link,
+    destination,
+    signal,
+    // A new folder where a trusted project once was (moved away since) is asked about again, as an unpacked ZIP file is,
+    // wherever in it the project is: forgotten before Git writes anything there.
+    beforeClone: (dir) => untrustWithin(canonicalDir(dir))
+  });
   if (!r.ok) return r;
   // What the open reads before the project is trusted follows links: a repository can't point one elsewhere.
   const problem = await preTrustProblem(r.dir, [...CONFIG_FILES, MANIFEST_FILE]);
   if (problem)
     return {
       ok: false,
-      message: `The repository was cloned into ${destination}, but ${problem}, so it isn’t opened from the link. Look at it before you open it with Open Project.`
+      message: `The repository was cloned into ${destination}, but ${problem}, so it isn’t opened from the link. Look at it before you open it with Open Project.`,
+      kept: destination
     };
-  // A new folder where a trusted project once was (moved away since) is asked about again, as an unpacked ZIP file is.
-  try {
-    for (const dir of new Set([canonicalDir(destination), canonicalDir(r.dir)])) await untrust(dir);
-  } catch (e) {
-    return { ok: false, message: `The repository was cloned into ${destination}, but it can’t be opened yet: ${errorText(e)}` };
-  }
   return r;
 }
 
@@ -3733,7 +3742,9 @@ function registerLinkScheme() {
   // An AppImage registers a desktop entry of its own, since the image's is not installed (linux-link-handler.ts).
   const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined;
   if (appImage) {
-    const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+    // A relative XDG_DATA_HOME is ignored, as the base directory specification asks.
+    const xdg = process.env.XDG_DATA_HOME;
+    const dataHome = xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.local', 'share');
     void registerLinuxLinkHandler({ appImage, dataHome }).catch((e: unknown) => {
       if (logging) mainLog.write('warn', `siteorigin:// links could not be registered with the system: ${errorText(e)}`);
     });
@@ -4489,6 +4500,8 @@ let handingOver = false;
 let quitHeld = false;
 /** A quit is waiting for a link's clone to stop and remove what it made (#4578). */
 let linkWorkEnding = false;
+/** That wait ran out: the quit goes ahead without it. */
+let linkWorkGivenUp = false;
 app.on('before-quit', (e) => {
   if (handingOver || updates?.holdsQuit()) {
     e.preventDefault();
@@ -4497,12 +4510,14 @@ app.on('before-quit', (e) => {
   }
   // A clone a link started stops, and what it made is removed, before the app goes (#4578). A quit asked again
   // meanwhile, or one that follows the last window closing on a clone already called off, waits for the same.
-  if (deepLinks.working) {
+  if (deepLinks.working && !linkWorkGivenUp) {
     e.preventDefault();
     if (!linkWorkEnding) {
       linkWorkEnding = true;
-      void deepLinks.cancelWork().finally(() => {
+      // Bounded: a projects folder on a share that stopped answering never keeps the app from quitting.
+      void Promise.race([deepLinks.cancelWork(), new Promise((r) => setTimeout(r, 15_000))]).finally(() => {
         linkWorkEnding = false;
+        linkWorkGivenUp = deepLinks.working;
         app.quit();
       });
     }

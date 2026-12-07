@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type {
   AppSettings,
   KeyCheck,
@@ -846,6 +846,17 @@ export async function untrust(dir: string) {
   unsavedUntrust.add(dir);
   await saveSettings();
   unsavedUntrust.delete(dir);
+}
+
+/**
+ * Forget any trust given to `dir` or to a folder inside it: a folder just made there (a repository cloned from a link,
+ * #4578) holds nothing any record was given for, wherever in it a project turns out to be.
+ */
+export async function untrustWithin(dir: string) {
+  const s = await loadSettings();
+  if (unread) throw new Error('SiteOrigin Builder could not read its settings when it started. Restart it, then try again.');
+  const inside = (k: string) => k === dir || k.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+  for (const k of [...Object.keys(s.trusted).filter(inside), ...[...unsavedUntrust].filter(inside)]) await untrust(k);
 }
 
 // ---------------------------------------------------------------------------

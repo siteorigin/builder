@@ -629,11 +629,14 @@ describe('the page a siteorigin:// link opens a project on (#4578)', () => {
   it('leaves the project where it was, and says why, when it has no page at that address', async () => {
     const { c, parent } = setup();
     const dir = await create(c, parent, 'Linked Mill');
-    const home = Object.values(c.session!.state.pages).find((p) => p.route === '/')!;
-    c.saveLocalState({ pageId: home.id, rightTab: 'styles' }, opening(c));
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_millabout', title: 'About', route: '/about/' }] })).ok).toBe(
+      true
+    );
+    // Left on About, not the home page, so where it opens shows it was left as it was.
+    c.saveLocalState({ pageId: 'pg_millabout', rightTab: 'styles' }, opening(c));
     await c.close();
     expect(await c.open(dir, { page: '/menu/' })).toEqual({ ok: true });
-    expect(c.snapshot()!.localState).toMatchObject({ pageId: home.id, rightTab: 'styles' });
+    expect(c.snapshot()!.localState).toMatchObject({ pageId: 'pg_millabout', rightTab: 'styles' });
     expect(c.snapshot()!.recoveryNotes).toEqual([
       'The link asked for the page at /menu/, which this project doesn’t have, so the project opens where it was left.'
     ]);

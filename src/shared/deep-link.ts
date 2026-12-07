@@ -327,5 +327,8 @@ export type DeepLinkPrompt =
 /** How the editor answers a prompt: go ahead, cancel it, or set it aside unasked (a dialog was open, say). */
 export type DeepLinkAnswer = 'confirm' | 'cancel' | 'dismiss';
 
-/** What confirming a link came to: the folder to open (and the page to show), or why there is none. */
-export type DeepLinkOutcome = { ok: true; dir: string; page?: string } | { ok: false; message?: string; canceled?: boolean };
+/**
+ * What confirming a link came to: the folder to open (and the page to show), or why there is none. `kept`: a folder the
+ * clone left on disk all the same (it finished just before Cancel, or what it made could not be removed).
+ */
+export type DeepLinkOutcome = { ok: true; dir: string; page?: string } | { ok: false; message?: string; canceled?: boolean; kept?: string };
