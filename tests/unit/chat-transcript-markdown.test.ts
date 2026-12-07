@@ -90,7 +90,10 @@ describe('transcriptMarkdown', () => {
   });
 
   it('stops within the cap with a notice, keeping whole sections and never half a character', () => {
-    const many = Array.from({ length: 40 }, (_, i) => [user(`u${i}`, `Request ${i} ` + 'é'.repeat(200)), reply(`a${i}`, `Reply ${i} ` + '😀'.repeat(200))]).flat();
+    const many = Array.from({ length: 40 }, (_, i) => [
+      user(`u${i}`, `Request ${i} ` + 'é'.repeat(200)),
+      reply(`a${i}`, `Reply ${i} ` + '😀'.repeat(200))
+    ]).flat();
     const max = 8 * 1024;
     const { markdown, truncated } = transcriptMarkdown(chat(many), null, max);
     expect(truncated).toBe(true);

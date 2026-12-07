@@ -273,7 +273,9 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     await page.getByRole('menuitem', { name: 'Copy chat as Markdown' }).click();
     await expect.poll(() => page.evaluate<number>('window.copied.length')).toBe(1);
     const md = await page.evaluate<string>('window.copied[0]');
-    expect(md.startsWith('# Renames\n\n## You\n\nRename the site 0\n\nAttached:\n- logo.png\n\n## Assistant\n\nRenamed the site to Studio 0.')).toBe(true);
+    expect(
+      md.startsWith('# Renames\n\n## You\n\nRename the site 0\n\nAttached:\n- logo.png\n\n## Assistant\n\nRenamed the site to Studio 0.')
+    ).toBe(true);
     expect(md.match(/^## (You|Assistant)$/gm)).toHaveLength(8);
     // The steps are not part of the dialogue.
     expect(md).not.toContain('Read billing settings');
