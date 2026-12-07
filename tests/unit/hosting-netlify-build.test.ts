@@ -467,6 +467,11 @@ describe('Netlify full site: packaging', () => {
       { spec: 'left', dynamic: true },
       { spec: 'first', dynamic: false }
     ]);
+    // An array's holes are passed over, never taken for what it loads.
+    expect(moduleLoads('holes.js', "export default [, , import('./a.js'), , ...[, import('./b.js')]];")).toEqual([
+      { spec: './b.js', dynamic: true },
+      { spec: './a.js', dynamic: true }
+    ]);
     // Read a statement at a time, a module is still read to its end: an export of nothing is found there.
     expect(() => moduleLoads('late.js', "import './a.js';\nexport { nowhere };\n")).toThrow(
       /has server code, late\.js, that could not be read/

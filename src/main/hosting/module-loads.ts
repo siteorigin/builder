@@ -33,8 +33,9 @@ function walk(root: unknown, out: ModuleLoad[]): void {
   while (stack.length) {
     const node = stack.pop();
     if (Array.isArray(node)) {
-      // One at a time: a chunk can have more statements than a call takes arguments.
-      for (const item of node as unknown[]) stack.push(item);
+      // One at a time: a chunk can have more statements than a call takes arguments. Only nodes: an array's holes
+      // (`[, , ,]`, which make no node) are never copied onto the stack.
+      for (const item of node as unknown[]) if (item && typeof item === 'object') stack.push(item);
       continue;
     }
     if (!isRecord(node)) continue;
