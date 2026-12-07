@@ -55,11 +55,11 @@ function adapterError(f: SafeFetchFailure): AdapterError {
  * whose first bytes are none of those is refused before any of it reaches the sink.
  */
 export const createFetchImage =
-  (fetch: SafeFetch = systemFetch, opts: { expect?: readonly Sniffed[] } = {}): ImageFetcher =>
+  (fetcher: SafeFetch = systemFetch, opts: { expect?: readonly Sniffed[] } = {}): ImageFetcher =>
   async (url, maxBytes, signal, check, sink, own) => {
     // The sink's own error is the fetch's: a write that failed is said as the writer says it.
     let sinkError: { e: unknown } | undefined;
-    const got = await fetch(url, {
+    const got = await fetcher(url, {
       maxBytes,
       timeoutMs: PICTURE_TIMEOUT_MS,
       signal,

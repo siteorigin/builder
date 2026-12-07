@@ -268,7 +268,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
           const status = res.statusCode ?? 0;
           const location = REDIRECTS.has(status) ? res.headers.location : undefined;
           if (location !== undefined) {
-            if (opts.redirects === 'refuse') throw new Refused({ code: 'refused' });
+            if (opts.redirects === 'refuse')
+              throw new Refused({ code: 'refused', message: 'The site sends the file from another address, which this download does not follow.' });
             if (hops >= MAX_REDIRECTS) throw new Refused({ code: 'too-many-redirects' });
             from = u;
             raw = location;

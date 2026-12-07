@@ -2,8 +2,8 @@
  * The font library's files (#1916): the families the app ships under `resources/font-library/`, read and checked
  * against `library.json`, and any other variable family on Fontsource, downloaded from its pinned npm package on
  * jsDelivr. Either way a family arrives as files with the licence they come with, ready to import into a project;
- * nothing is written here. Downloads go only to Fontsource and jsDelivr, over HTTPS, without credentials or
- * redirects, and are read no further than their caps.
+ * nothing is written here. Downloads go only to Fontsource and jsDelivr, through safeFetch over HTTPS, without
+ * credentials or redirects, and are read no further than their caps.
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ import { FONT_FAMILY_RE, isUnicodeRange, unicodeRangeHas } from '@shared/fonts';
 import type { FontCategory, FontSource } from '@shared/types';
 import { parseFontFaces } from './packs/build';
 import { sha } from './project/fsutil';
+import { safeFetch, type SafeFetch, type Sniffed } from './safe-fetch';
 
 export const JSDELIVR_NPM = 'https://cdn.jsdelivr.net/npm/';
 const RESOLVE = 'https://data.jsdelivr.com/v1/packages/npm/';
@@ -42,8 +43,6 @@ const TIMEOUT_MS = 30_000;
 /** Something the library can say to the author as it is. */
 export class FontLibraryError extends Error {}
 
-export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
-const platformFetch: Fetcher = (url, init) => fetch(url, init);
 
 /** A file of a family, as its package's stylesheet declares it. */
 export interface LibraryFace {
@@ -72,60 +71,61 @@ export interface AcquiredFile {
 /** The folder of the families the app ships, under the app's resources. */
 export const libraryDir = (resources: string) => join(resources, 'resources', 'font-library');
 
+/** Why an address is not one the library asks: anything but Fontsource and jsDelivr over HTTPS. */
+const notOurs = (u: URL): string | null =>
+  u.protocol === 'https:' && HOSTS.has(u.hostname) ? null : `The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`;
+
 /**
- * A file from one of the library's hosts, read no further than `maxBytes`. Fails with what the author can do about it.
+ * A file from one of the library's hosts, read no further than `maxBytes` (and, with `expect`, only when its first
+ * bytes are one of those kinds), through safeFetch: over HTTPS, following no redirect. Fails with what the author can
+ * do about it.
  */
-export async function fetchLimited(url: string, maxBytes: number, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<Buffer> {
+export async function fetchLimited(
+  url: string,
+  maxBytes: number,
+  fetcher: SafeFetch = safeFetch,
+  signal?: AbortSignal,
+  expect?: readonly Sniffed[]
+): Promise<Buffer> {
   const u = new URL(url);
-  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname))
-    throw new FontLibraryError(`The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`);
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  let res: Response;
-  try {
-    res = await fetcher(url, { signal: both, redirect: 'error', credentials: 'omit' });
-  } catch {
-    if (signal?.aborted) throw new FontLibraryError('The download was stopped.');
-    throw new FontLibraryError(
-      timeout.aborted
-        ? 'Fontsource took too long to answer. Check your internet connection and try again.'
-        : 'Fontsource could not be reached. Check your internet connection and try again.'
-    );
+  const refused = notOurs(u);
+  if (refused) throw new FontLibraryError(refused);
+  const name = u.pathname.split('/').pop();
+  const got = await fetcher(url, {
+    maxBytes,
+    timeoutMs: TIMEOUT_MS,
+    signal,
+    httpsOnly: true,
+    redirects: 'refuse',
+    expect
+  });
+  if (got.ok) return got.bytes ?? Buffer.alloc(0);
+  switch (got.code) {
+    case 'cancelled':
+      throw new FontLibraryError('The download was stopped.');
+    case 'refused':
+      // The one address asked is the library's own (checked above), so this is a redirect.
+      throw new FontLibraryError(`Fontsource sent ${name} from another address, which the font library does not follow. Try again later.`);
+    case 'http-status':
+      throw new FontLibraryError(
+        got.status === 404 ? `Fontsource has no ${name}.` : `Fontsource could not send ${name} (error ${got.status}). Try again later.`
+      );
+    case 'too-large':
+    case 'compression-ratio':
+      throw new FontLibraryError(`${name} is larger than the font library takes.`);
+    case 'unsupported-content':
+      throw new FontLibraryError(`${name} is not a font file the library can add.`);
+    case 'timeout':
+      throw new FontLibraryError('Fontsource took too long to answer. Check your internet connection and try again.');
+    case 'busy':
+      throw new FontLibraryError(got.message);
+    default:
+      throw new FontLibraryError('Fontsource could not be reached. Check your internet connection and try again.');
   }
-  const refuse = async (message: string): Promise<never> => {
-    await res.body?.cancel().catch(() => undefined);
-    throw new FontLibraryError(message);
-  };
-  if (res.status === 404) return refuse(`Fontsource has no ${u.pathname.split('/').pop()}.`);
-  if (!res.ok || !res.body)
-    return refuse(`Fontsource could not send ${u.pathname.split('/').pop()} (error ${res.status}). Try again later.`);
-  const length = Number(res.headers.get('content-length'));
-  if (Number.isFinite(length) && length > maxBytes) return refuse(`${u.pathname.split('/').pop()} is larger than the font library takes.`);
-  const chunks: Uint8Array[] = [];
-  let read = 0;
-  const reader = res.body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      read += value.byteLength;
-      if (read > maxBytes) {
-        await reader.cancel().catch(() => undefined);
-        throw new FontLibraryError(`${u.pathname.split('/').pop()} is larger than the font library takes.`);
-      }
-      chunks.push(value);
-    }
-  } catch (e) {
-    if (e instanceof FontLibraryError) throw e;
-    if (signal?.aborted) throw new FontLibraryError('The download was stopped.');
-    throw new FontLibraryError(
-      timeout.aborted
-        ? 'Fontsource took too long to send the font. Try again.'
-        : 'The download was cut off. Check your internet connection and try again.'
-    );
-  }
-  return Buffer.concat(chunks);
 }
+
+/** A font file is a WOFF2 one by its first bytes, whatever its server says. */
+const FONT_FILE: readonly Sniffed[] = ['woff2'];
 
 const WOFF2_NAME = /^[a-z0-9][a-z0-9-]*\.woff2$/;
 
@@ -180,7 +180,7 @@ export interface FamilyPlan {
  */
 export async function planFamily(
   pick: { id: string; package?: string; css?: readonly string[]; subsets?: readonly string[] },
-  fetcher: Fetcher = platformFetch,
+  fetcher: SafeFetch = safeFetch,
   signal?: AbortSignal
 ): Promise<FamilyPlan> {
   const { id } = pick;
@@ -237,7 +237,7 @@ const sourceOf = (plan: { package: string; license: string }, notice: string, fa
  * Download every file of a planned family, a few at a time, and its licence. The files come back in the plan's order;
  * the first that fails stops the rest.
  */
-export async function downloadFamily(plan: FamilyPlan, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<AcquiredFile[]> {
+export async function downloadFamily(plan: FamilyPlan, fetcher: SafeFetch = safeFetch, signal?: AbortSignal): Promise<AcquiredFile[]> {
   const base = `${JSDELIVR_NPM}${plan.package}/`;
   const notice = (await fetchLimited(`${base}LICENSE`, TEXT_MAX, fetcher, signal)).toString('utf8');
   if (!notice.trim()) throw new FontLibraryError(`${plan.family} comes with no license text.`);
@@ -252,7 +252,7 @@ export async function downloadFamily(plan: FamilyPlan, fetcher: Fetcher = platfo
       const i = next++;
       const face = plan.faces[i];
       try {
-        const bytes = await fetchLimited(`${base}files/${face.file}`, FILE_MAX, fetcher, both);
+        const bytes = await fetchLimited(`${base}files/${face.file}`, FILE_MAX, fetcher, both, FONT_FILE);
         total += bytes.length;
         if (total > FAMILY_MAX) throw new FontLibraryError(`${plan.family} is larger than the font library adds at once.`);
         out[i] = { name: face.file, bytes, fontSource: sourceOf(plan, notice, face) };
@@ -301,7 +301,7 @@ export async function bundledFamily(dir: string, id: string): Promise<{ family: 
 
 /** Plans of Fontsource families looked at this session, by ID, so a preview and an Add ask once. */
 const plans = new Map<string, Promise<FamilyPlan>>();
-function cachedPlan(id: string, fetcher: Fetcher): Promise<FamilyPlan> {
+function cachedPlan(id: string, fetcher: SafeFetch): Promise<FamilyPlan> {
   let p = plans.get(id);
   if (!p) {
     p = planFamily({ id }, fetcher);
@@ -319,10 +319,10 @@ function cachedPlan(id: string, fetcher: Fetcher): Promise<FamilyPlan> {
  */
 export async function acquireFamily(
   ref: LibraryFontRef,
-  opts: { resources: string; fetch?: Fetcher; signal?: AbortSignal }
+  opts: { resources: string; fetch?: SafeFetch; signal?: AbortSignal }
 ): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
-  const fetcher = opts.fetch ?? platformFetch;
+  const fetcher = opts.fetch ?? safeFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const files = await downloadFamily(plan, fetcher, opts.signal);
   return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files };
@@ -425,7 +425,7 @@ const previews = new Map<string, Promise<Buffer>>();
  */
 export async function previewFamily(
   ref: LibraryFontRef,
-  opts: { resources: string; fetch?: Fetcher; text?: string }
+  opts: { resources: string; fetch?: SafeFetch; text?: string }
 ): Promise<{
   files: PreviewFile[];
   sample: string;
@@ -460,7 +460,7 @@ export async function previewFamily(
       partial: false
     };
   }
-  const fetcher = opts.fetch ?? platformFetch;
+  const fetcher = opts.fetch ?? safeFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const sample = previewSample(plan.subsets, plan.family);
   const faces = previewFaces(plan.faces, ref.id, own || sample);
@@ -471,7 +471,7 @@ export async function previewFamily(
       const key = `${plan.package}/${face.file}`;
       let p = previews.get(key);
       if (!p) {
-        p = fetchLimited(`${JSDELIVR_NPM}${plan.package}/files/${face.file}`, FILE_MAX, fetcher);
+        p = fetchLimited(`${JSDELIVR_NPM}${plan.package}/files/${face.file}`, FILE_MAX, fetcher, undefined, FONT_FILE);
         previews.set(key, p);
         p.catch(() => previews.delete(key));
         if (previews.size > 32) previews.delete(previews.keys().next().value!);
@@ -492,7 +492,7 @@ export async function previewFamily(
 
 /** Fontsource's variable families, fetched once a session (again after a failure). */
 let listing: Promise<FontsourceListing[]> | null = null;
-export function fontsourceListing(fetcher: Fetcher = platformFetch): Promise<FontsourceListing[]> {
+export function fontsourceListing(fetcher: SafeFetch = safeFetch): Promise<FontsourceListing[]> {
   if (!listing) {
     listing = fetchLimited(CATALOGUE, TEXT_MAX, fetcher).then((buf) => parseListing(buf.toString('utf8')));
     listing.catch(() => (listing = null));

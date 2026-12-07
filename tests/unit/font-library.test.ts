@@ -1,6 +1,7 @@
 /**
  * The font library (#1916): the families the app ships, checked file by file against library.json and their own font
- * tables; the download path from Fontsource, faked (never the network); and adding a family to an open project,
+ * tables; the download path from Fontsource, faked behind the app's own safeFetch (never the network); and adding a
+ * family to an open project,
  * where it lands whole as the project's own fonts, with its licence and character ranges, or not at all.
  */
 import { EventEmitter } from 'node:events';
@@ -8,9 +9,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SafeFetch, SafeFetchFailure } from '../../src/main/safe-fetch';
 import { partOf } from './controller-parts';
+import { cannedWeb, closeCannedWebs } from './safe-fetch-harness';
 
 const env = vi.hoisted(() => ({ userData: '' }));
+/** The fetch the app's own code reaches in this file, where a test passes none: a test's fake Fontsource, or nothing. */
+const network = vi.hoisted(() => ({ fetch: null as SafeFetch | null }));
+vi.mock('../../src/main/safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/safe-fetch')>()),
+  safeFetch: ((url, o) => (network.fetch ? network.fetch(url, o) : Promise.reject(new Error(`No network in this test: ${url}`)))) as SafeFetch
+}));
 
 class FakeRuntime extends EventEmitter {
   stdout = new EventEmitter();
@@ -66,7 +75,8 @@ beforeEach(() => {
   lib.resetFontLibraryCaches();
 });
 afterEach(async () => {
-  vi.unstubAllGlobals();
+  network.fetch = null;
+  await closeCannedWebs();
   for (const c of controllers.splice(0)) await c.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -166,18 +176,36 @@ describe('Fontsource stylesheets', () => {
   });
 });
 
-/** A fake Fontsource and jsDelivr: each URL's answer, and every URL asked. */
+/**
+ * A fake Fontsource and jsDelivr: each URL's answer (a status alone for a failure), any other a 404, served from
+ * loopback through the app's own fetch (safe-fetch-harness.ts); and every URL asked, with what it was asked with.
+ */
 function fakeFontsource(files: Record<string, Buffer | string | number>) {
-  const asked: Array<{ url: string; init: RequestInit }> = [];
-  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+  const asked: Array<{ url: string; init: Parameters<SafeFetch>[1] }> = [];
+  const replies: Record<string, () => Response> = { '*': () => new Response('missing', { status: 404 }) };
+  for (const [url, body] of Object.entries(files))
+    replies[new URL(url).href] = () =>
+      typeof body === 'number'
+        ? new Response('nope', { status: body })
+        : new Response(typeof body === 'string' ? body : new Uint8Array(body), { status: 200 });
+  let web: ReturnType<typeof cannedWeb> | undefined;
+  const fetcher = vi.fn<SafeFetch>(async (url, init) => {
     asked.push({ url, init });
-    const body = files[url];
-    if (body === undefined) return new Response('missing', { status: 404 });
-    if (typeof body === 'number') return new Response('nope', { status: body });
-    return new Response(typeof body === 'string' ? body : new Uint8Array(body), { status: 200 });
+    web ??= cannedWeb(replies);
+    return (await web).fetch(url, init);
   });
   return { fetcher, asked };
 }
+
+/** What the fetch says of a server that answered `status`. */
+const answered = (url: string, status: number): SafeFetchFailure => ({
+  ok: false,
+  code: 'http-status',
+  message: 'The site did not send the file.',
+  host: new URL(url).hostname,
+  status,
+  redirected: false
+});
 
 /** Fontsource as it serves "test-mono", made of JetBrains Mono's real files. */
 function testMono(extra: Record<string, Buffer | string | number> = {}) {
@@ -222,7 +250,10 @@ describe('downloading a family from Fontsource', () => {
       notice: 'Copyright Test Mono Authors\n\nSIL Open Font License, Version 1.1',
       unicodeRange: faces[0].unicodeRange
     });
-    for (const a of asked) expect(a.init).toMatchObject({ redirect: 'error', credentials: 'omit' });
+    for (const a of asked) {
+      expect(a.init).toMatchObject({ httpsOnly: true, redirects: 'refuse' });
+      expect(a.init.headers).toBeUndefined();
+    }
     expect(new Set(asked.map((a) => new URL(a.url).hostname))).toEqual(new Set(['data.jsdelivr.com', 'cdn.jsdelivr.net']));
   });
 
@@ -255,27 +286,40 @@ describe('downloading a family from Fontsource', () => {
         controller.close();
       }
     });
-    const fetcher = async () => new Response(huge, { status: 200 });
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, fetcher)).rejects.toThrow(
+    const web = await cannedWeb({
+      'https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2': () => new Response(huge, { status: 200 }),
+      'https://cdn.jsdelivr.net/npm/x@1.0.0/files/b.woff2': () => new Response('x', { status: 200, headers: { 'content-length': '9000000' } })
+    });
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, web.fetch)).rejects.toThrow(
       'a.woff2 is larger than the font library takes.'
     );
-    const said = async () => new Response('x', { status: 200, headers: { 'content-length': '9000000' } });
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, said)).rejects.toThrow(
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/b.woff2', 1_000_000, web.fetch)).rejects.toThrow(
       'larger than the font library takes'
     );
   });
 
   it('asks no host but Fontsource and jsDelivr, and says when it cannot reach them', async () => {
-    const fetcher = vi.fn(async () => new Response('x'));
+    const fetcher = vi.fn<SafeFetch>();
     await expect(lib.fetchLimited('https://example.com/font.woff2', 10, fetcher)).rejects.toThrow('not example.com');
     await expect(lib.fetchLimited('http://cdn.jsdelivr.net/npm/x/a.woff2', 10, fetcher)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
-    const offline = async () => {
-      throw new TypeError('fetch failed');
-    };
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, offline)).rejects.toThrow(
+    // A server that hangs up.
+    const offline = await cannedWeb({});
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, offline.fetch)).rejects.toThrow(
       'Fontsource could not be reached. Check your internet connection and try again.'
     );
+    // A redirect is not followed, even to the library's own host.
+    const moved = await cannedWeb({
+      'https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2': () => new Response(null, { status: 302, headers: { location: '/npm/x@1.0.1/a.woff2' } })
+    });
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, moved.fetch)).rejects.toThrow(
+      'Fontsource sent a.woff2 from another address, which the font library does not follow. Try again later.'
+    );
+    expect(moved.asked).toEqual(['https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2']);
+    // A font file is one by its bytes: a page a server sends in its place is refused as it arrives.
+    const page = await cannedWeb({ '*': () => new Response('<!doctype html><title>Not found</title>', { status: 200 }) });
+    const plan = await lib.planFamily({ id: 'test-mono' }, testMono().fetcher);
+    await expect(lib.downloadFamily(plan, page.fetch)).rejects.toThrow(/^test-mono-.*\.woff2 is not a font file the library can add\.$/);
   });
 
   it('lists the variable families under a licence it takes, without icon fonts', () => {
@@ -371,8 +415,8 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
 
   it('stops at the first file that fails, adding none of the family', async () => {
     const { fetcher, asked, base } = testJp();
-    const failing = vi.fn(async (url: string, init: RequestInit) =>
-      url === `${base}files/test-jp-5-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)
+    const failing = vi.fn<SafeFetch>(async (url, init) =>
+      url === `${base}files/test-jp-5-wght-normal.woff2` ? answered(url, 500) : fetcher(url, init)
     );
     await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing })).rejects.toThrow(
       'Fontsource could not send test-jp-5-wght-normal.woff2 (error 500).'
@@ -410,7 +454,7 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
       join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2')
     ];
     const { fetcher, ranges } = testJp(3, (i) => readFileSync(real[i]));
-    vi.stubGlobal('fetch', fetcher);
+    network.fetch = fetcher;
     const r = await c.addLibraryFont({ source: 'fontsource', id: 'test-jp' }, key);
     expect(r).toMatchObject({ ok: true, family: 'Test JP' });
     expect(r).not.toHaveProperty('note');
@@ -480,8 +524,8 @@ describe('font library previews (#2329)', () => {
 
   it('draw with the files that arrive when one of them fails', async () => {
     const { fetcher, base } = testJp();
-    const failing = vi.fn(async (url: string, init: RequestInit) =>
-      url === `${base}files/test-jp-0-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)
+    const failing = vi.fn<SafeFetch>(async (url, init) =>
+      url === `${base}files/test-jp-0-wght-normal.woff2` ? answered(url, 500) : fetcher(url, init)
     );
     // U+4E00 is in piece 0, U+4EB0 in piece 1.
     const r = await lib.previewFamily(
@@ -491,9 +535,7 @@ describe('font library previews (#2329)', () => {
     expect(r.files.map((f) => f.file)).toEqual(['test-jp-1-wght-normal.woff2', 'test-jp-latin-wght-normal.woff2']);
     // Nothing arriving is a failure the author can retry.
     lib.resetFontLibraryCaches();
-    const offline = vi.fn(async (url: string, init: RequestInit) =>
-      url.endsWith('.woff2') ? new Response('gone', { status: 500 }) : fetcher(url, init)
-    );
+    const offline = vi.fn<SafeFetch>(async (url, init) => (url.endsWith('.woff2') ? answered(url, 500) : fetcher(url, init)));
     await expect(lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: offline })).rejects.toThrow(
       'Fontsource could not send'
     );
@@ -584,7 +626,7 @@ describe('adding a family from the font library to a project', () => {
     const { c, key } = await openProject();
     const s = c.session!;
     const good = testMono();
-    vi.stubGlobal('fetch', good.fetcher);
+    network.fetch = good.fetcher;
     const r = await c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key);
     // Named as Fontsource names the family, whatever its files' tables say (here, JetBrains Mono's).
     expect(r).toMatchObject({ ok: true, family: 'Test Mono', stack: "'Test Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
@@ -596,7 +638,7 @@ describe('adding a family from the font library to a project', () => {
     lib.resetFontLibraryCaches();
     const { c: c2, key: key2 } = await openProject();
     const broken = testMono({ [`${good.base}files/test-mono-latin-wght-normal.woff2`]: Buffer.from('wOF2 but not really a font') });
-    vi.stubGlobal('fetch', broken.fetcher);
+    network.fetch = broken.fetcher;
     const revision = c2.session!.revision;
     const files = () =>
       existsSync(join(c2.session!.dir, 'static', 'assets')) ? readdirSync(join(c2.session!.dir, 'static', 'assets')).sort() : [];
@@ -619,13 +661,13 @@ describe('adding a family from the font library to a project', () => {
     let reached!: () => void;
     const held = new Promise<void>((r) => (release = r));
     const atLicence = new Promise<void>((r) => (reached = r));
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    network.fetch = async (url, init) => {
       if (url.endsWith('LICENSE')) {
         reached();
         await held;
       }
       return fetcher(url, init);
-    });
+    };
     const importing = vi.spyOn(partOf<Pick<typeof c, 'importAssets'>>(c, 'assets'), 'importAssets');
     const adding = c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key);
     await atLicence;
@@ -692,7 +734,7 @@ describe('adding a family from the font library to a project', () => {
         license: { type: 'OFL-1.1' }
       })
     });
-    vi.stubGlobal('fetch', newer.fetcher);
+    network.fetch = newer.fetcher;
     expect(await c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key)).toEqual({
       ok: false,
       message:
