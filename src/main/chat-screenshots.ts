@@ -180,7 +180,8 @@ export async function captureChatScreenshot(
  */
 export async function captureRecordingFrame(
   win: CaptureWindow,
-  rect: ScreenshotRect
+  rect: ScreenshotRect,
+  still: () => boolean = () => true
 ): Promise<{ ok: true; data: Buffer; thumb: Buffer; width: number; height: number } | { ok: false; message: string }> {
   const nothing = { ok: false as const, message: 'The frame couldn’t be taken.' };
   const want = captureRect(rect, win.zoomFactor);
@@ -190,6 +191,8 @@ export async function captureRecordingFrame(
   const bottom = Math.min(win.size.height, want.y + want.height);
   if (right - x < 1 || bottom - y < 1) return nothing;
   const image = await win.capture({ x, y, width: right - x, height: bottom - y });
+  // Taken for an opening that has ended meanwhile: its pixels go nowhere.
+  if (!still()) return { ok: false, message: 'The project changed, so the recording stopped.' };
   if (image.isEmpty()) return nothing;
   const own = image.getSize();
   let size = fittedSize(own.width, own.height, RECORDING_MAX_EDGE);
@@ -198,7 +201,7 @@ export async function captureRecordingFrame(
     const img = size.width === own.width && size.height === own.height ? image : image.resize({ ...size, quality: 'good' });
     for (const quality of [80, 65]) {
       const jpeg = img.toJPEG(quality);
-      if (jpeg.length <= RECORDING_FRAME_MAX_BYTES) {
+      if (jpeg.length > 0 && jpeg.length <= RECORDING_FRAME_MAX_BYTES) {
         data = jpeg;
         break;
       }
@@ -207,6 +210,7 @@ export async function captureRecordingFrame(
   }
   if (!data) return nothing;
   const thumb = image.resize({ ...fittedSize(own.width, own.height, RECORDING_THUMB_EDGE), quality: 'good' }).toJPEG(70);
+  if (!thumb.length) return nothing;
   return { ok: true, data, thumb, ...size };
 }
 
@@ -230,11 +234,16 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
       i += 2;
       continue;
     }
+    // The image data, or its end, before any frame header: not a picture that says its size.
+    if (marker === 0xda || marker === 0xd9) return null;
     const length = (bytes[i + 2] << 8) | bytes[i + 3];
-    if (length < 2) return null;
-    // A start of frame (any but the DHT, JPG and DAC markers among C0 to CF) holds the size.
+    if (length < 2 || i + 2 + length > bytes.length) return null;
+    // A start of frame (any but the DHT, JPG and DAC markers among C0 to CF) holds the size, and a header of its
+    // length: eight bytes and three for each of its components.
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      if (i + 8 >= bytes.length) return null;
+      if (length < 8) return null;
+      const components = bytes[i + 9];
+      if (!components || length !== 8 + 3 * components) return null;
       const height = (bytes[i + 5] << 8) | bytes[i + 6];
       const width = (bytes[i + 7] << 8) | bytes[i + 8];
       return width > 0 && height > 0 ? { width, height } : null;
@@ -264,8 +273,9 @@ export function readFrameKeepRequest(raw: unknown): FrameKeepRequest | null {
     const region = readRect(f.region);
     const data = f.data;
     if (!facts || !region || !(data instanceof Uint8Array) || data.length > RECORDING_FRAME_MAX_BYTES) return null;
-    // In the recording's order, each frame once.
-    if (frames.length && frames[frames.length - 1].index >= facts.index) return null;
+    // In the recording's order, each frame once, each taken after the one before.
+    const prev = frames[frames.length - 1];
+    if (prev && (prev.index >= facts.index || prev.at > facts.at)) return null;
     // Never decoded unless its header says it is no larger than a frame is taken at.
     const size = jpegSize(data);
     if (!size || size.width > RECORDING_MAX_EDGE || size.height > RECORDING_MAX_EDGE) return null;
@@ -324,13 +334,21 @@ export async function keepRecordingFrames(
     if (!still() || !(await ensurePrivateDir(local))) return;
     const dir = local(...SCREENSHOTS_DIR);
     const done: string[] = [];
+    const current = async () => still();
     try {
       for (const k of kept) {
         if (!still()) throw new Error('ended');
         const path = join(dir, screenshotFileName(k.screenshot));
-        await atomicWrite(path, Buffer.from(k.data.buffer, k.data.byteOffset, k.data.byteLength), { durable: false });
+        const ok = await atomicWrite(path, Buffer.from(k.data.buffer, k.data.byteOffset, k.data.byteLength), {
+          durable: false,
+          beforeReplace: current,
+          retryCheck: current
+        });
+        if (!ok) throw new Error('refused');
         done.push(path);
       }
+      // The opening ended as the last was written: the editor that asked has let the recording go.
+      if (!still()) throw new Error('ended');
       written = true;
     } catch {
       // All or none: a batch cut short leaves none of its files behind.

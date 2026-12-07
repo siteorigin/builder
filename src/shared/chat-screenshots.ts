@@ -128,8 +128,7 @@ export function readFrameFacts(raw: unknown): RecordingFrameFacts | null {
   const { recording, index, count, at, duration } = f;
   if (typeof recording !== 'string' || !RECORDING_ID.test(recording)) return null;
   if (!Number.isInteger(index) || !Number.isInteger(count) || !finite(at) || !finite(duration)) return null;
-  if (index! < 1 || index! > count! || count! > MAX_RECORDING_FRAMES || at < 0 || duration < at || duration > 2 * MAX_RECORDING_MS)
-    return null;
+  if (index! < 1 || index! > count! || count! > MAX_RECORDING_FRAMES || at < 0 || duration < at || duration > MAX_RECORDING_MS) return null;
   return { recording, index: index!, count: count!, at: Math.round(at), duration: Math.round(duration) };
 }
 

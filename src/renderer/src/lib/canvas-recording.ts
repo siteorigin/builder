@@ -65,6 +65,8 @@ interface Recording {
   viewport: { width: number; height: number };
   zoom: number;
   page: ChatScreenshot['page'];
+  /** The address the page in Preview was at (a link followed to an archive leaves the page's ID as it was). */
+  previewAt: string | null;
   /** When the first frame was asked for (performance.now()), and how long the recording ran once it stopped. */
   started: number | null;
   duration: number;
@@ -74,14 +76,18 @@ interface Recording {
   /** A frame being taken: the next waits for it. */
   inFlight: boolean;
   lastAsked: number;
-  /** The page's scroll as it last said, asked again as each answer comes. */
+  /** The page's scroll as it last said: asked again with each frame. */
   scroll: { x: number; y: number };
   timer: ReturnType<typeof setTimeout> | null;
   limit: ReturnType<typeof setTimeout> | null;
   /** Whether this recording holds the editor's marks hidden. */
   chrome: boolean;
-  /** What stops listening to the store, the window, the dialogs and menus. */
+  /** What stops listening to the store, for as long as the recording lasts. */
   off: Array<() => void>;
+  /** What stops listening to the window, the dialogs and menus, for as long as frames are taken. */
+  watching: Array<() => void>;
+  /** The hold on a message's Send while the picked frames are kept: let go as the recording goes. */
+  held: (() => void) | null;
 }
 
 let current: Recording | null = null;
@@ -105,7 +111,8 @@ function interrupted(rec: Recording): string | null {
   if (s.commentMode) return CHANGED;
   const frame = canvasFrame();
   if (frame !== rec.frame || !frameLive(frame)) return CHANGED;
-  if (shownPage()?.id !== rec.page?.id || (frame.offsetWidth || s.viewport) !== rec.viewport.width) return CHANGED;
+  if (shownPage()?.id !== rec.page?.id || s.sitePreviewAt !== rec.previewAt || (frame.offsetWidth || s.viewport) !== rec.viewport.width)
+    return CHANGED;
   const area = canvasArea();
   if (!sameRect(frame.getBoundingClientRect(), rec.frameBox) || !sameRect(area && clipRect(rec.rect, area), rec.rect)) return MOVED;
   if (!showsPage(frame, rec.rect.x + rec.rect.width / 2, rec.rect.y + rec.rect.height / 2)) return COVERED;
@@ -119,7 +126,9 @@ function release(rec: Recording) {
   if (rec.limit) clearTimeout(rec.limit);
   rec.timer = rec.limit = null;
   if (rec.chrome) ((rec.chrome = false), showChrome());
-  for (const stop of rec.off.splice(0)) stop();
+  for (const stop of [...rec.watching.splice(0), ...rec.off.splice(0)]) stop();
+  rec.held?.();
+  rec.held = null;
   for (const f of rec.frames) {
     URL.revokeObjectURL(f.url);
     URL.revokeObjectURL(f.thumb);
@@ -128,14 +137,19 @@ function release(rec: Recording) {
   if (current === rec) current = null;
 }
 
-/** Ask the page where it is scrolled again, one question at a time, while frames are taken. */
-function followScroll(rec: Recording) {
-  if (!rec.taking || current !== rec) return;
-  void pageScroll().then((at) => {
-    if (at) rec.scroll = at;
-    if (rec.taking && current === rec) setTimeout(() => followScroll(rec), 60);
-  });
+/** How long a frame waits for the page to say where it is scrolled, before it takes the last it said. */
+const SCROLL_WAIT_MS = 150;
+
+/** `p`, or null once `ms` have passed without it. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))]).finally(() =>
+    clearTimeout(timer)
+  );
 }
+
+/** One animation frame, or a tenth of a second in a window that paints seldom or not at all. */
+const settle = () => within(nextFrame(), 100);
 
 /** Ask for the next frame once RECORDING_FRAME_MS have passed since the last was asked for. */
 function schedule(rec: Recording) {
@@ -156,31 +170,36 @@ function takeFrame(rec: Recording) {
     if (s?.id === rec.id) setState({ canvasRecording: { ...s, startedAt: now } });
   }
   const at = Math.round(now - rec.started);
-  const region = pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll);
   rec.inFlight = true;
   rec.lastAsked = now;
-  void api.ai
-    .captureFrame(rec.rect, rec.workspaceKey)
-    .catch(() => ({ ok: false as const, message: 'The frame couldn’t be taken.' }))
-    .then((r) => {
-      rec.inFlight = false;
-      // Stopped meanwhile: the recording is what it had then.
-      if (!rec.taking || current !== rec) return;
-      if (!r.ok) return void stopRecording(r.message);
-      rec.frames.push({
-        at,
-        data: r.data,
-        width: r.width,
-        height: r.height,
-        url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
-        thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
-        region
-      });
-      const s = getState().canvasRecording;
-      if (s?.id === rec.id) setState({ canvasRecording: { ...s, frames: rec.frames.length } });
-      if (rec.frames.length >= MAX_RECORDING_FRAMES) return void stopRecording();
-      schedule(rec);
+  // Where the page is scrolled, asked as the frame is: the region each frame names is the one it shows.
+  void Promise.all([
+    api.ai.captureFrame(rec.rect, rec.workspaceKey).catch(() => ({ ok: false as const, message: 'The frame couldn’t be taken.' })),
+    within(pageScroll(), SCROLL_WAIT_MS)
+  ]).then(([r, scroll]) => {
+    rec.inFlight = false;
+    // Stopped meanwhile: the recording is what it had then.
+    if (!rec.taking || current !== rec) return;
+    if (!r.ok) return void stopRecording(r.message);
+    // The canvas changed while it was taken (a link followed in Preview, say): it may show what came after.
+    const why = interrupted(rec);
+    if (why) return void stopRecording(why);
+    if (scroll) rec.scroll = scroll;
+    const region = pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll);
+    rec.frames.push({
+      at,
+      data: r.data,
+      width: r.width,
+      height: r.height,
+      url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+      thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+      region
     });
+    const s = getState().canvasRecording;
+    if (s?.id === rec.id) setState({ canvasRecording: { ...s, frames: rec.frames.length } });
+    if (rec.frames.length >= MAX_RECORDING_FRAMES) return void stopRecording();
+    schedule(rec);
+  });
 }
 
 /**
@@ -195,6 +214,8 @@ export async function startRecording(drag: ScreenshotRect): Promise<boolean> {
   const scroll = await pageScroll();
   const s = getState();
   if (s.regionCapture !== asked || current) return false;
+  if (s.snapshot?.workspaceKey !== asked.workspaceKey || s.conversation?.id !== asked.conversationId || s.settings?.ai?.enabled === false)
+    return false;
   if (!scroll) return (toast('The page didn’t answer in time, so the recording didn’t start. Try again.', 'info'), false);
   const area = canvasArea();
   const rect = area && clipRect(drag, area);
@@ -212,6 +233,7 @@ export async function startRecording(drag: ScreenshotRect): Promise<boolean> {
     viewport: { width, height: frame.offsetHeight || f.height },
     zoom: width ? f.width / width : 1,
     page: shownPage(),
+    previewAt: s.sitePreviewAt,
     started: null,
     duration: 0,
     frames: [],
@@ -222,7 +244,9 @@ export async function startRecording(drag: ScreenshotRect): Promise<boolean> {
     timer: null,
     limit: null,
     chrome: true,
-    off: []
+    off: [],
+    watching: [],
+    held: null
   };
   current = rec;
   hideChrome();
@@ -242,22 +266,23 @@ export async function startRecording(drag: ScreenshotRect): Promise<boolean> {
   // Leaving the window stops it: clicking into the page's frame moves the keyboard there, which is not leaving.
   const blur = () =>
     setTimeout(() => {
-      if (!document.hasFocus()) stopRecording(LEFT);
+      if (current === rec && !document.hasFocus()) stopRecording(LEFT);
     });
   const hidden = () => document.visibilityState === 'hidden' && stopRecording(LEFT);
   window.addEventListener('blur', blur);
   document.addEventListener('visibilitychange', hidden);
   const covered = () => (openDialogs.length || openMenus.count) && stopRecording(COVERED);
-  rec.off.push(
+  rec.watching.push(
     () => window.removeEventListener('blur', blur),
     () => document.removeEventListener('visibilitychange', hidden),
     watchDialogs(covered),
     watchMenus(covered)
   );
-  followScroll(rec);
   // Two frames, for the window to be drawn without the selector and the editor's marks, before the first is taken.
-  await nextFrame();
-  await nextFrame();
+  await settle();
+  await settle();
+  // The window left while the recording started (before it listened for that): nothing is taken.
+  if (current === rec && rec.taking && (!document.hasFocus() || document.visibilityState === 'hidden')) stopRecording(LEFT);
   if (current === rec && rec.taking) takeFrame(rec);
   return current === rec;
 }
@@ -287,6 +312,7 @@ export function stopRecording(why?: string) {
   if (rec.limit) clearTimeout(rec.limit);
   rec.timer = rec.limit = null;
   if (rec.chrome) ((rec.chrome = false), showChrome());
+  for (const off of rec.watching.splice(0)) off();
   const last = rec.frames.at(-1)?.at ?? 0;
   rec.duration = Math.max(last, Math.min(MAX_RECORDING_MS, rec.started === null ? 0 : Math.round(performance.now() - rec.started)));
   if (!rec.frames.length) {
@@ -334,8 +360,9 @@ export async function attachPicked(picks: readonly number[]): Promise<boolean> {
     frames: frames.map((i) => ({ index: i + 1, at: rec.frames[i].at, region: rec.frames[i].region, data: rec.frames[i].data }))
   };
   setState({ canvasRecording: { ...state, phase: 'keeping' } });
-  // A message sent meanwhile would leave without them.
+  // A message sent meanwhile would leave without them; discarded meanwhile, the recording lets it go.
   const held = holdCapturing();
+  rec.held = held;
   try {
     const r = await api.ai.keepFrames(request, rec.workspaceKey).catch((e: unknown) => ({
       ok: false as const,

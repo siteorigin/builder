@@ -11,11 +11,13 @@ describe('picking frames of a recording', () => {
     expect(stepFrame(5, 10, 20)).toBe(15);
     expect(stepFrame(15, 10, 20)).toBe(19);
     expect(stepFrame(3, -10, 20)).toBe(0);
+    expect(stepFrame(15, -10, 20)).toBe(5);
     expect(stepFrame(3, 1, 0)).toBe(0);
   });
 
   it('picks every nth frame from the first', () => {
     expect(pickEvenly(20, 5, 8)).toEqual([0, 5, 10, 15]);
+    expect(pickEvenly(10, 3, 4)).toEqual([0, 3, 6, 9]);
     expect(pickEvenly(3, 10, 8)).toEqual([0]);
     expect(pickEvenly(20, 3, 0)).toEqual([]);
   });
@@ -25,6 +27,7 @@ describe('picking frames of a recording', () => {
     expect(pickEvenly(60, 2, 4)).toEqual([0, 20, 38, 58]);
     expect(pickEvenly(60, 2, 2)).toEqual([0, 58]);
     expect(pickEvenly(60, 2, 1)).toEqual([0]);
+    expect(pickEvenly(60, 2, 3)).toEqual([0, 30, 58]);
   });
 
   it('toggles a frame, refusing one past the cap', () => {
@@ -33,6 +36,7 @@ describe('picking frames of a recording', () => {
     expect(togglePick([1, 2], 3, 2)).toEqual({ picks: [1, 2], full: true });
     // Unpicking is always possible, even at the cap.
     expect(togglePick([1, 2], 1, 2)).toEqual({ picks: [2], full: false });
+    expect(togglePick([5], 6, 1)).toEqual({ picks: [5], full: true });
   });
 
   it('picks a Shift-click range either way, nearest the anchor first until the cap', () => {
@@ -42,6 +46,7 @@ describe('picking frames of a recording', () => {
     expect(pickRange([0], 9, 2, 3)).toEqual({ picks: [0, 8, 9], full: true });
     // Frames already picked in the range take no more of the cap.
     expect(pickRange([3, 4], 2, 5, 4)).toEqual({ picks: [2, 3, 4, 5], full: false });
+    expect(pickRange([0], 7, 7, 4)).toEqual({ picks: [0, 7], full: false });
   });
 
   it('finds the frame showing at a time of playback', () => {
@@ -53,5 +58,6 @@ describe('picking frames of a recording', () => {
     expect(frameAt(at, 5000)).toBe(3);
     expect(frameAt([], 100)).toBe(0);
     expect(secondsLabel(1234)).toBe('1.2 s');
+    expect(secondsLabel(-50)).toBe('0.0 s');
   });
 });

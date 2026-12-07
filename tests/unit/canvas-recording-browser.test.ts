@@ -46,7 +46,7 @@ const ENTRY = [
   '  return {',
   '    rec: s.canvasRecording, frames: recordedFrames().map((f) => f.at), shots: s.chatScreenshots, toasts: s.toasts.map((t) => t.text),',
   "    frameCalls: window.calls.filter((c) => c[0] === 'ai.captureFrame').length, keepCalls: window.calls.filter((c) => c[0] === 'ai.keepFrames').map((c) => c[1][0]),",
-  "    created: window.created, revoked: window.revoked, chrome: document.documentElement.classList.contains('region-capturing'), sending: isCapturingScreenshot()",
+  "    created: window.created, revoked: window.revoked, live: window.live.size, chrome: document.documentElement.classList.contains('region-capturing'), sending: isCapturingScreenshot()",
   '  };',
   '};'
 ].join('\n');
@@ -57,10 +57,11 @@ const BRIDGE = `
   window.frames = [];
   window.created = 0;
   window.revoked = 0;
+  window.live = new Set();
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
-  URL.createObjectURL = (b) => (window.created++, create(b));
-  URL.revokeObjectURL = (u) => (window.revoked++, revoke(u));
+  URL.createObjectURL = (b) => { window.created++; const u = create(b); window.live.add(u); return u; };
+  URL.revokeObjectURL = (u) => { window.revoked++; window.live.delete(u); revoke(u); };
   const jpeg = () => new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
   window.answerFrame = () => window.frames.shift()?.({ ok: true, data: jpeg(), thumb: jpeg(), width: 200, height: 100 });
   const any = (path) => new Proxy(function () {}, {
@@ -126,6 +127,8 @@ type Read = {
   keepCalls: Array<{ recording: string; count: number; frames: Array<{ index: number; at: number }> }>;
   created: number;
   revoked: number;
+  /** Object URLs made and not yet revoked. */
+  live: number;
   chrome: boolean;
   sending: boolean;
 };
@@ -208,7 +211,7 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     const r = await read();
     expect(r).toMatchObject({ rec: null, frames: [], chrome: false });
     expect(r.created).toBe(4);
-    expect(r.revoked).toBe(4);
+    expect(r.live).toBe(0);
   });
 
   it('is discarded when the conversation changes', async () => {
@@ -217,7 +220,30 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     await call('otherConversation');
     const r = await read();
     expect(r).toMatchObject({ rec: null, frames: [], toasts: [expect.stringMatching(/conversation changed/)] });
-    expect(r.revoked).toBe(r.created);
+    expect(r.live).toBe(0);
+  });
+
+  it('lets a Send go and drops the recording when the conversation changes while the frames are kept', async () => {
+    await record();
+    await takeFrames(2);
+    await call('stop');
+    const sheet = page.getByRole('dialog', { name: 'Pick frames' });
+    await expect.poll(() => sheet.isVisible()).toBe(true);
+    await page.keyboard.press('Enter');
+    await sheet.getByRole('button', { name: 'Attach 1 frame' }).click();
+    await expect.poll(async () => (await read()).keepCalls.length).toBe(1);
+    expect(await read()).toMatchObject({ rec: { phase: 'keeping' }, sending: true });
+    // Picks hold while they are kept.
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    expect(await sheet.getByRole('status').textContent()).toMatch(/^1 of 4 selected/);
+    await call('otherConversation');
+    const r = await read();
+    expect(r).toMatchObject({ rec: null, frames: [], sending: false, live: 0 });
+    // What main kept afterwards is attached to nothing.
+    await page.evaluate(() => (globalThis as unknown as { kept(r: unknown): void }).kept({ ok: true, screenshots: [] }));
+    await page.waitForTimeout(100);
+    expect(await read()).toMatchObject({ rec: null, shots: {}, sending: false });
   });
 
   it('steps, picks and attaches the frames picked in the sheet', async () => {
@@ -229,7 +255,14 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     const timeline = sheet.getByRole('listbox', { name: 'Frames' });
     const position = () => sheet.getByText(/^Frame \d+ of 12/).textContent();
     const count = () => sheet.getByRole('status').textContent();
-    await expect.poll(async () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Frames');
+    const focused = () =>
+      page.evaluate(
+        () =>
+          (
+            globalThis as unknown as { document: { activeElement: { getAttribute(n: string): string | null } | null } }
+          ).document.activeElement?.getAttribute('aria-label') ?? null
+      );
+    await expect.poll(focused).toBe('Frames');
     await page.keyboard.press('ArrowRight');
     expect(await position()).toMatch(/^Frame 2 of 12/);
     await page.keyboard.press('Shift+ArrowRight');
@@ -251,7 +284,11 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     expect(await count()).toMatch(/^3 of 4 selected/);
     await thumb(8).click({ modifiers: ['Shift'] });
     expect(await count()).toMatch(/^4 of 4 selected/);
-    expect(await timeline.getByRole('option', { selected: true }).count()).toBe(4);
+    // Frames 1 and 12 picked by the keyboard, 4 by the click, then 5 from the range 4 to 9 before the cap.
+    const selected = await timeline
+      .getByRole('option', { selected: true })
+      .evaluateAll((els) => els.map((el) => (el as unknown as { getAttribute(n: string): string }).getAttribute('aria-label')));
+    expect(selected.map((l) => Number(/Frame (\d+)/.exec(l)![1]))).toEqual([1, 4, 5, 12]);
 
     // Pick evenly replaces the picks: every 5th of 12 frames is the 1st, 6th and 11th.
     await sheet.getByRole('button', { name: 'Pick evenly' }).click();
@@ -284,7 +321,7 @@ describe.skipIf(!browserInstalled)('a canvas region recorded (#4539)', { timeout
     const r = await read();
     expect(r.shots.c_one.map((s) => s.id)).toEqual(['s_aaaaaaaa', 's_bbbbbbbb', 's_cccccccc']);
     expect(r).toMatchObject({ frames: [], sending: false });
-    expect(r.revoked).toBe(r.created);
+    expect(r.live).toBe(0);
     expect(await sheet.count()).toBe(0);
   });
 });

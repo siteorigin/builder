@@ -2946,7 +2946,8 @@ function registerIpc() {
         size: { width, height },
         capture: (rect) => contents.capturePage(rect, { stayHidden: true })
       },
-      { x: r.x, y: r.y, width: r.width, height: r.height }
+      { x: r.x, y: r.y, width: r.width, height: r.height },
+      () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed()
     );
   });
   // The frames picked from a recording (#4539), kept as screenshots in the project's private chat folder, as a

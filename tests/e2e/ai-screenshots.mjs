@@ -263,16 +263,23 @@ try {
   await sheet.screenshot({ path: join(SHOTS, 'ai-screenshots-pick-frames.png') });
   await sheet.getByRole('button', { name: 'Pick evenly' }).click();
   await win.getByRole('menuitem', { name: 'Every 2nd frame' }).click();
-  assert.match(await sheet.getByRole('status').innerText(), /^4 of 4 selected/);
+  // Every 2nd frame is half of them, the first among them; the message has room for four.
+  const picked = Math.min(4, Math.ceil(taken / 2));
+  assert.match(await sheet.getByRole('status').innerText(), new RegExp(`^${picked} of 4 selected`));
   const jpegsBefore = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.jpg')).length : 0;
-  await sheet.getByRole('button', { name: 'Attach 4 frames' }).click();
+  await sheet.getByRole('button', { name: `Attach ${picked} frames` }).click();
   await sheet.waitFor({ state: 'detached', timeout: 15000 });
-  await eventually(async () => assert.equal(await chips().count(), 4));
+  await eventually(async () => assert.equal(await chips().count(), picked));
   assert.match(await chips().first().innerText(), /frame 1 of \d+ at 0\.0 s/);
   const frameFiles = readdirSync(folder).filter((f) => f.endsWith('.jpg'));
-  assert.equal(frameFiles.length - jpegsBefore, 4, 'only the frames picked are kept');
+  assert.equal(frameFiles.length - jpegsBefore, picked, 'only the frames picked are kept');
   const firstFrame = join(folder, `${await chips().first().getAttribute('data-screenshot-id')}.jpg`);
-  const lastFrame = join(folder, `${await chips().nth(3).getAttribute('data-screenshot-id')}.jpg`);
+  const lastFrame = join(
+    folder,
+    `${await chips()
+      .nth(picked - 1)
+      .getAttribute('data-screenshot-id')}.jpg`
+  );
   const moved = await apart(firstFrame, lastFrame);
   console.log(`  first to last frame: ${moved.toFixed(2)}`);
   assert.ok(moved > 2, 'the frames show the page as it scrolled');
@@ -285,12 +292,12 @@ try {
   const sentFrames = posts()[beforeFrames];
   assert.equal(
     strings(sentFrames.body.messages).filter((t) => t.startsWith('data:image/jpeg;base64,')).length,
-    4,
-    'four pictures beside the request'
+    picked,
+    'a picture of each frame beside the request'
   );
   const saidFrames = strings(sentFrames.body.messages).find((t) => t.includes('<editor_context>'));
   const framesContext = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(saidFrames)[1]);
-  assert.equal(framesContext.screenshots.length, 4);
+  assert.equal(framesContext.screenshots.length, picked);
   assert.match(framesContext.screenshots[0], /frame 1 of \d+ of the [\d.]+ s recording "r_[a-z0-9]{8}" of that region, taken 0\.0 s in/);
 
   assert.deepEqual(errors, [], 'no page errors');

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   MAX_RECORDING_FRAMES,
+  MAX_RECORDING_MS,
   RECORDING_FRAME_MAX_BYTES,
   RECORDING_MAX_EDGE,
   readFrameFacts,
@@ -82,7 +83,7 @@ const keep = (over: Partial<FrameKeepRequest> = {}): FrameKeepRequest => ({
   viewport: { width: 1280, height: 800 },
   frames: [
     { index: 3, at: 250, region: { x: 0, y: 0, width: 600, height: 300 }, data: jpeg(600, 300) },
-    { index: 20, at: 2400, region: { x: 0, y: 120, width: 600, height: 300 }, data: jpeg(600, 300) }
+    { index: 20, at: 2400, region: { x: 0, y: 120, width: 600, height: 300 }, data: jpeg(640, 320) }
   ],
   ...over
 });
@@ -121,6 +122,13 @@ describe('a frame of a recording', () => {
     );
     expect(outside.ok).toBe(false);
   });
+
+  it('is nothing when the picture can’t be encoded, or the opening ended while it was taken', async () => {
+    const win = (img: CapturedImage) => ({ zoomFactor: 1, size: { width: 2000, height: 2000 }, capture: async () => img });
+    const rect = { x: 0, y: 0, width: 400, height: 200 };
+    expect((await captureRecordingFrame(win(image({ width: 400, height: 200 }, [Buffer.alloc(0)]).image), rect)).ok).toBe(false);
+    expect((await captureRecordingFrame(win(image({ width: 400, height: 200 }).image), rect, () => false)).ok).toBe(false);
+  });
 });
 
 describe('a JPEG’s size read from its header', () => {
@@ -129,6 +137,17 @@ describe('a JPEG’s size read from its header', () => {
     expect(jpegSize(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeNull();
     expect(jpegSize(jpeg(1280, 720).subarray(0, 24))).toBeNull();
     expect(jpegSize(jpeg(0, 720))).toBeNull();
+    // A progressive frame header says its size too.
+    const progressive = jpeg(800, 600);
+    progressive[21] = 0xc2;
+    expect(jpegSize(progressive)).toEqual({ width: 800, height: 600 });
+    // A header shorter than its components, or the image data before any header, says nothing.
+    const short = jpeg(800, 600);
+    short[23] = 0x02;
+    expect(jpegSize(short)).toBeNull();
+    const data = jpeg(800, 600);
+    data[21] = 0xda;
+    expect(jpegSize(data)).toBeNull();
   });
 });
 
@@ -148,6 +167,10 @@ describe('the frames picked, as the editor asks for them to be kept', () => {
     expect(readFrameKeepRequest(keep({ frames: [] }))).toBeNull();
     expect(readFrameKeepRequest(keep({ frames: [1, 2, 3, 4, 5].map((index) => ({ ...a, index })) }))).toBeNull();
     expect(readFrameKeepRequest(keep({ frames: [{ ...a, data: jpeg(RECORDING_MAX_EDGE + 1, 300) }] }))).toBeNull();
+    expect(readFrameKeepRequest(keep({ frames: [{ ...a, data: jpeg(300, RECORDING_MAX_EDGE + 1) }] }))).toBeNull();
+    // Taken in order: a later frame is never taken earlier.
+    expect(readFrameKeepRequest(keep({ frames: [a, { ...b, at: 100 }] }))).toBeNull();
+    expect(readFrameKeepRequest(keep({ duration: MAX_RECORDING_MS + 1 }))).toBeNull();
     expect(readFrameKeepRequest(keep({ frames: [{ ...a, data: new Uint8Array([1, 2, 3]) }] }))).toBeNull();
     expect(readFrameKeepRequest(keep({ frames: [{ ...a, data: jpeg(600, 300, RECORDING_FRAME_MAX_BYTES) }] }))).toBeNull();
     expect(readFrameKeepRequest(keep({ recording: '../x' }))).toBeNull();
@@ -169,14 +192,15 @@ describe('the frames picked, kept in the project’s private chat folder', () =>
     ]);
     expect(r.screenshots[1]).toMatchObject({
       mediaType: 'image/jpeg',
-      width: 600,
-      height: 300,
+      width: 640,
+      height: 320,
       region: { x: 0, y: 120, width: 600, height: 300 },
       viewport: { width: 1280, height: 800, breakpoint: 'desktop' }
     });
     const folder = local('sessions', 'chat', 'screenshots');
     expect(readdirSync(folder).sort()).toEqual(r.screenshots.map((s) => `${s.id}.jpg`).sort());
     expect(new Uint8Array(readFileSync(join(folder, `${r.screenshots[0].id}.jpg`)))).toEqual(jpeg(600, 300));
+    expect(new Uint8Array(readFileSync(join(folder, `${r.screenshots[1].id}.jpg`)))).toEqual(jpeg(640, 320));
     expect(readdirSync(dir)).toEqual(['.siteorigin']);
     // What it reads back as from the message: the same, frame and all.
     expect(readScreenshot(JSON.parse(JSON.stringify(r.screenshots[0])))).toEqual(r.screenshots[0]);
@@ -184,20 +208,26 @@ describe('the frames picked, kept in the project’s private chat folder', () =>
 
   it('keeps none when one frame isn’t the picture it says, or the opening ends part way', async () => {
     const { local } = project();
-    const liar = (bytes: Uint8Array) => ({
-      isEmpty: () => false,
-      getSize: () => (bytes === keep().frames[1].data ? { width: 1, height: 1 } : jpegSize(bytes)!)
-    });
     const req = keep();
-    const lying = await keepRecordingFrames((b) => (b === req.frames[1].data ? liar(new Uint8Array()) : decode(b)), req, local);
+    // The second decodes as a picture of another size than its header says.
+    const lying = await keepRecordingFrames(
+      (b) => (b === req.frames[1].data ? { isEmpty: () => false, getSize: () => ({ width: 640, height: 319 }) } : decode(b)),
+      req,
+      local
+    );
     expect(lying.ok).toBe(false);
     expect(existsSync(local('sessions', 'chat', 'screenshots'))).toBe(false);
 
-    let asked = 0;
-    // Still the opening for the checks before the folder and the first file; not for the second.
-    const cut = await keepRecordingFrames(decode, keep(), local, { still: () => ++asked <= 3 });
+    const folder = local('sessions', 'chat', 'screenshots');
+    const written = () => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.jpg')).length : 0);
+    // The opening ends once the first file is written: it is taken away again.
+    const cut = await keepRecordingFrames(decode, keep(), local, { still: () => written() < 1 });
     expect(cut.ok).toBe(false);
-    expect(readdirSync(local('sessions', 'chat', 'screenshots'))).toEqual([]);
+    expect(readdirSync(folder)).toEqual([]);
+    // Or once the last is: none stay either.
+    const late = await keepRecordingFrames(decode, keep(), local, { still: () => written() < 2 });
+    expect(late.ok).toBe(false);
+    expect(readdirSync(folder)).toEqual([]);
 
     const notOwned = await keepRecordingFrames(decode, keep(), local, { own: async () => false });
     expect(notOwned.ok).toBe(false);
@@ -233,6 +263,7 @@ describe('a frame as the model and the chip name it', () => {
     expect(readFrameFacts({ ...frame.frame, index: 0 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame, index: 41 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame, at: 5000 })).toBeNull();
+    expect(readFrameFacts({ ...frame.frame!, duration: MAX_RECORDING_MS + 1 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame, recording: 'x' })).toBeNull();
     expect(readScreenshot({ ...frame, frame: { index: 'two' } })).toEqual((({ frame: _f, ...rest }) => rest)(frame));
   });

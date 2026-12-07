@@ -7,7 +7,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Pause, Play, Square } from 'lucide-react';
 import { MAX_RECORDING_MS } from '@shared/chat-screenshots';
-import { useStore, type CanvasRecordingState } from '../store';
+import { getState, useStore, type CanvasRecordingState } from '../store';
 import { attachPicked, cancelRecording, freeSlots, recordedFrames, recordingDuration, stopRecording } from '../lib/canvas-recording';
 import { frameAt, PICK_EVERY, pickEvenly, pickRange, secondsLabel, stepFrame, togglePick } from '../lib/frame-picks';
 import { Modal, useMenu } from './ui';
@@ -127,14 +127,18 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
     setPlaying(false);
     setCurrent(stepFrame(i, 0, count));
   };
+  // While the picked frames are kept, the picks are what is being kept: they hold until it is done.
   const apply = (r: { picks: number[]; full: boolean }) => {
+    if (keeping) return;
     setPicks(r.picks);
     setFull(r.full);
   };
   const toggle = (i: number) => {
+    if (keeping) return;
     apply(togglePick(picks, i, cap));
     setAnchor(i);
   };
+  const play = () => count > 1 && setPlaying((p) => !p);
 
   const onKey = (e: React.KeyboardEvent) => {
     // The sheet's buttons and its menu take their own keys.
@@ -143,7 +147,7 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') seek(stepFrame(current, e.key === 'ArrowLeft' ? -by : by, count));
     else if (e.key === 'Home') seek(0);
     else if (e.key === 'End') seek(count - 1);
-    else if (e.key === ' ') setPlaying((p) => !p);
+    else if (e.key === ' ') play();
     else if (e.key === 'Enter') toggle(current);
     else return;
     e.preventDefault();
@@ -152,10 +156,17 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
 
   // A press on the timeline: dragged along it, it scrubs; let go where it was pressed, it picks (a range with Shift).
   const press = useRef<{ x: number; moved: boolean } | null>(null);
+  /** The frame whose slice of the timeline is under the pointer, or the nearest one: read from where each is drawn, whichever way the timeline runs. */
   const indexAt = (clientX: number) => {
-    const r = timeline.current?.getBoundingClientRect();
-    if (!r || !r.width) return current;
-    return stepFrame(Math.floor(((clientX - r.left) / r.width) * count), 0, count);
+    const thumbs = [...(timeline.current?.children ?? [])];
+    let best = current;
+    let gap = Infinity;
+    thumbs.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const d = clientX < r.left ? r.left - clientX : clientX > r.right ? clientX - r.right : 0;
+      if (d < gap) ((gap = d), (best = i));
+    });
+    return best;
   };
 
   const at = frames[current]?.at ?? 0;
@@ -169,7 +180,6 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
       title="Pick frames"
       subtitle={`${count} ${count === 1 ? 'frame' : 'frames'} over ${secondsLabel(duration)}. Pick the ones to show the AI.`}
       wide
-      busy={keeping}
       dismissOnBackdrop={false}
       closeLabel="Discard recording"
       onClose={cancelRecording}
@@ -179,7 +189,7 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             {picks.length} of {cap} selected
             {room && <span className="frame-picker-room">{room}</span>}
           </span>
-          <button type="button" className="btn" onClick={cancelRecording} disabled={keeping}>
+          <button type="button" className="btn" onClick={cancelRecording}>
             Discard
           </button>
           <button
@@ -222,7 +232,7 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             className="icon-btn"
             aria-label={playing ? 'Pause' : 'Play'}
             aria-keyshortcuts="Space"
-            onClick={() => setPlaying((p) => !p)}
+            onClick={play}
             disabled={count < 2}
           >
             {playing ? <Pause /> : <Play />}
@@ -231,7 +241,14 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             Frame {current + 1} of {count} <span className="frame-time">at {secondsLabel(at)}</span>
           </span>
           <span className="grow" />
-          <button type="button" className="btn btn-sm" aria-pressed={picked} aria-keyshortcuts="Enter" onClick={() => toggle(current)}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-pressed={picked}
+            aria-keyshortcuts="Enter"
+            disabled={keeping}
+            onClick={() => toggle(current)}
+          >
             <Check aria-hidden="true" />
             Pick frame
           </button>
@@ -239,13 +256,14 @@ function FramePicker({ rec }: { rec: CanvasRecordingState }) {
             type="button"
             className="btn btn-sm"
             {...evenly.triggerProps()}
-            disabled={!cap}
+            disabled={!cap || keeping}
             onClick={(e) =>
               evenly.openAt(
                 e.currentTarget,
                 PICK_EVERY.map((n) => ({
                   label: `Every ${ORDINAL[n]} frame`,
                   onSelect: () => {
+                    if (getState().canvasRecording?.phase !== 'picking') return;
                     setPicks(pickEvenly(count, n, cap));
                     setFull(false);
                     setAnchor(null);
