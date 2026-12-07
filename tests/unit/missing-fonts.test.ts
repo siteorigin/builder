@@ -107,6 +107,14 @@ describe('fonts the site has no font for in Project health (#2204)', () => {
     ]);
   });
 
+  it('says nothing of a text style that takes the font of the text around it', () => {
+    const { state } = suiteSite(0);
+    // Foundation's Heading 4 does, as the theme has it and as a site sets it.
+    expect(state.tokens.overrides['text.h4']).toBeUndefined();
+    const set = applyOperations(state, [{ type: 'token.set', tokenId: 'text.h4', value: { family: 'inherit', size: '1.25rem' } }]).state;
+    for (const s of [state, set]) expect(warnings(s).filter((d) => d.site?.startsWith('token:text.h4'))).toEqual([]);
+  });
+
   it('names an element on a page set in one', () => {
     const { state, owner } = suiteSite(0);
     const page = state.pages[owner.id];

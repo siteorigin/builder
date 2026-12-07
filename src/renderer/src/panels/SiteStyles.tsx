@@ -13,7 +13,7 @@ import {
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
-import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
+import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -111,12 +111,18 @@ const FOUNDATION_LAYOUT_USES: Record<string, string> = {
   'container.gutter': 'Space between the content and the window edge'
 };
 
+/** A text style's font when it takes the font of the text around it (`inherit`), as said beside its size and in a reset. */
+const INHERITED_FONT = "the surrounding text's font";
+/** The same, as a choice in its font list. */
+const INHERITED_FONT_OPTION = "Surrounding text's font";
+
 /** Where Foundation's components use each text style, checked against its component definitions. */
 const FOUNDATION_TEXT_USES: Record<string, string> = {
   'text.display': 'The centered hero heading',
   'text.h1': 'Page headings in the split hero and page introduction',
   'text.h2': 'Section headings',
   'text.h3': 'Card titles, plan names, questions and team names',
+  'text.h4': 'Heading 4 in posts and text blocks',
   'text.lead': 'Supporting text under headings',
   'text.body': 'Page text and text blocks',
   'text.small': 'Captions, labels and plan details',
@@ -215,7 +221,9 @@ const CASES: Array<[string, string]> = [
   ['none', 'As typed'],
   ['uppercase', 'UPPERCASE'],
   ['lowercase', 'lowercase'],
-  ['capitalize', 'Capitalize Each Word']
+  ['capitalize', 'Capitalize Each Word'],
+  // As the text it sits in has it, as Foundation's Heading 4 does.
+  ['inherit', "Surrounding text's case"]
 ];
 /** A text style's metric with the engine's defaults filled in, so "no case" and "none" compare equal. */
 const metricOf = (v: TextStyleValue | undefined, k: TextMetric) => v?.[k] ?? (k === 'transform' ? 'none' : undefined);
@@ -243,6 +251,16 @@ const toPx = (v: string): number | null => {
   const m = /^(-?\d*\.?\d+)(rem|em|px)$/.exec(v.trim());
   return m ? Math.round(parseFloat(m[1]) * (m[2] === 'px' ? 1 : 16) * 10) / 10 : null;
 };
+/**
+ * How many times the size of the text around it a text size in em is ("1.05em" is 1.05), or null for any other size.
+ * A text style's size in em follows the text it sits in, so it has no pixel size of its own.
+ */
+const emOf = (v: string): number | null => {
+  const m = /^(\d*\.?\d+)em$/i.exec(v.trim());
+  return m ? parseFloat(m[1]) : null;
+};
+/** Whether a size has a term in em anywhere (`clamp(1em, …)`), whose pixels depend on the text it sits in. */
+const hasEm = (v: string) => /\d(?:\.\d+)?em\b/i.test(v.replace(/rem\b/gi, ''));
 /** clamp(min, preferred, max) as its two ends in pixels; null for anything else. */
 const clampRange = (v: string): [number, number] | null => {
   const m = /^clamp\(\s*([^,]+),[^,]+,\s*([^)]+)\)$/.exec(v.trim());
@@ -251,8 +269,14 @@ const clampRange = (v: string): [number, number] | null => {
   const b = toPx(m[2]);
   return a !== null && b !== null ? [Math.round(a), Math.round(b)] : null;
 };
-/** A size as an owner reads it: "36–58px" for a size that scales with the window, "16px" for a fixed one. */
-const friendlySize = (v: string) => {
+/**
+ * A size as an owner reads it: "36–58px" for a size that scales with the window, "16px" for a fixed one, and for a
+ * text style's size in em, "1.05× the surrounding text".
+ */
+const friendlySize = (v: string, text = false) => {
+  const em = text ? emOf(v) : null;
+  if (em !== null) return `${em}× the surrounding text`;
+  if (text && hasEm(v)) return v;
   const r = clampRange(v);
   if (r) return `${r[0]}–${r[1]}px`;
   const p = toPx(v);
@@ -301,6 +325,7 @@ function SizeControl({
   cssToggle = true,
   negative = false,
   css = false,
+  relativeEm = false,
   hint
 }: {
   value: string;
@@ -312,6 +337,8 @@ function SizeControl({
   cssToggle?: boolean;
   negative?: boolean;
   css?: boolean;
+  /** A text size, where one in em follows the surrounding text: edited as the CSS it is, never as pixels. */
+  relativeEm?: boolean;
   /** What the size does, under its field and before its Edit as CSS switch. */ hint?: string;
 }) {
   const [ownCss, setAsCss] = useState(false);
@@ -320,8 +347,10 @@ function SizeControl({
   const asCss = ownCss || css;
   const uid = useId();
   const parts = clampParts(value);
-  const range = clampRange(value);
-  const px = toPx(value);
+  // A text size in em follows the text it sits in: edited as the CSS it is, never as pixels worked out from 16px.
+  const relative = relativeEm && hasEm(value);
+  const range = relative ? null : clampRange(value);
+  const px = relative ? null : toPx(value);
   const simple = !asCss && (range || px !== null);
   // Typed text shows as it comes only once it is a size that would be saved; put back, it shows nothing.
   const revert = onLive && (() => onLive(null));
@@ -1586,6 +1615,29 @@ export function SiteStyles() {
   /** Show and edit one palette, and preview it on the canvas. */
   const choosePalette = (p: PaletteScheme) => setState({ previewScheme: p });
   const fontStack = (id: string) => resolvedText(tokens, id);
+  /** The font a text style is drawn in here: its own, or Body's for one that takes the font of the text around it. */
+  const textStack = (v: TextStyleValue): string => {
+    if (inheritsFont(v.family)) {
+      const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
+      return body && !inheritsFont(body.family) ? textStack(body) : fontStack('font.body');
+    }
+    const ref = refOf(v.family);
+    return ref ? fontStack(ref) : String(v.family);
+  };
+  /**
+   * A text style's size at a window width, in pixels. One in em follows the text around it, worked out here from Body,
+   * the text it most often sits in.
+   */
+  const sizeAt = (id: string, size: string, width: number): number | null => {
+    const em = emOf(size);
+    // Any other size with a term in em (inside clamp()) is shown as written.
+    if (em === null) return hasEm(size) ? null : sizeAtWidth(size, width);
+    const body = textMetrics(tokens, 'text.body', themeValue('text.body'));
+    // Body itself, and a Body in em, are relative to the page's 16px.
+    const bodyEm = body ? emOf(body.size) : null;
+    const base = id === 'text.body' || !body ? 16 : bodyEm !== null ? bodyEm * 16 : sizeAtWidth(body.size, width);
+    return base === null ? null : Math.round(em * base * 10) / 10;
+  };
   const colors = group('color');
   const colorIds = colors.map((t) => t.id);
   const fontIds = group('font').map((t) => t.id);
@@ -1655,8 +1707,9 @@ export function SiteStyles() {
       return k === 'family' || group === 'font'
         ? (byId(ref)?.label ?? 'a style that is no longer available')
         : `same as ${byId(ref)?.label ?? 'a style that is no longer available'}`;
-    if (k === 'family' || group === 'font') return familyName(String(v));
-    if (k === 'size' || ((group === 'space' || group === 'container' || group === 'radius') && k === null)) return friendlySize(String(v));
+    if (k === 'family' || group === 'font') return inheritsFont(v) ? INHERITED_FONT : familyName(String(v));
+    if (k === 'size') return friendlySize(String(v), true);
+    if ((group === 'space' || group === 'container' || group === 'radius') && k === null) return friendlySize(String(v));
     if (k === 'weight') return weightName(Number(v));
     if (k === 'transform') return (CASES.find(([c]) => c === (v ?? 'none'))?.[1] ?? String(v)).toLowerCase();
     return String(v ?? '');
@@ -1946,7 +1999,8 @@ export function SiteStyles() {
     // The theme's own metrics, worked out through its links, so a field is marked changed only when it differs from them.
     const base = (textMetrics(baseTokens, t.id) ?? themeValue(t.id) ?? v) as TextStyleValue;
     const famRef = refOf(v.family);
-    const stack = famRef ? fontStack(famRef) : String(v.family);
+    const stack = textStack(v);
+    const inherits = inheritsFont(v.family);
     // The named weights, with the style's own and the theme's among them when they fall between (Foundation's buttons are 550).
     const between = [...new Set([v.weight, base.weight])].filter(
       (n) => typeof n === 'number' && Number.isFinite(n) && !WEIGHTS.some(([w]) => w === n)
@@ -1992,8 +2046,15 @@ export function SiteStyles() {
     return (
       <>
         {metric('family', (id) => (
-          <select id={id} className="select sm" value={famRef ?? ''} onChange={(e) => set(t.id, { family: { token: e.target.value } })}>
-            {!famRef && <option value="">{familyName(stack)}</option>}
+          <select
+            id={id}
+            className="select sm"
+            value={famRef ?? (inherits ? 'inherit' : '')}
+            onChange={(e) => set(t.id, { family: e.target.value === 'inherit' ? 'inherit' : { token: e.target.value } })}
+          >
+            {!famRef && !inherits && <option value="">{familyName(stack)}</option>}
+            {/* Any text style can take the font of the text it sits in, as Foundation's Heading 4 does. */}
+            <option value="inherit">{INHERITED_FONT_OPTION}</option>
             {famRef && !byId(famRef) && (
               <option value={famRef} disabled>
                 No longer available
@@ -2013,6 +2074,7 @@ export function SiteStyles() {
               id={id}
               value={v.size}
               name={`${t.label} size`}
+              relativeEm
               hint={hint}
               onCommit={(size) => set(t.id, { size })}
               onLive={(size) => live(t.id, size && { size })}
@@ -2037,11 +2099,15 @@ export function SiteStyles() {
               value={String(metricOf(v, 'transform'))}
               onChange={(e) => set(t.id, { transform: e.target.value })}
             >
-              {CASES.map(([c, label]) => (
-                <option key={c} value={c}>
-                  {label}
-                </option>
-              ))}
+              {/* The surrounding text's case is offered where the style or its theme has it (Heading 4): an element given a
+                  text style draws its case with a fallback of its own, so elsewhere it would read as typed. */}
+              {CASES.filter(([c]) => c !== 'inherit' || [metricOf(v, 'transform'), metricOf(base, 'transform')].includes('inherit')).map(
+                ([c, label]) => (
+                  <option key={c} value={c}>
+                    {label}
+                  </option>
+                )
+              )}
             </select>
           ))}
         </div>
@@ -2075,9 +2141,13 @@ export function SiteStyles() {
     const v = textMetrics(tokens, t.id, themeValue(t.id));
     if (!v) return null;
     const famRef = refOf(v.family);
-    const stack = famRef ? fontStack(famRef) : String(v.family);
-    const famLabel = famRef ? (byId(famRef)?.label ?? 'a font that is no longer available') : familyName(stack);
-    const max = clampRange(v.size)?.[1] ?? toPx(v.size) ?? 16;
+    const stack = textStack(v);
+    const famLabel = inheritsFont(v.family)
+      ? INHERITED_FONT
+      : famRef
+        ? (byId(famRef)?.label ?? 'a font that is no longer available')
+        : familyName(stack);
+    const max = (emOf(v.size) !== null ? sizeAt(t.id, v.size, SPECIMEN_WIDTHS[1].width) : (clampRange(v.size)?.[1] ?? toPx(v.size))) ?? 16;
     const open = openText === t.id;
     const bodyId = `${uid}-text-${t.id}`;
     const nameId = `${bodyId}-name`;
@@ -2111,7 +2181,7 @@ export function SiteStyles() {
           </button>
           {changed(t.id) && <ResetDot label={t.label} theme="text style" from={resetFrom(t.id)} onReset={() => reset(t.id)} />}
           <span className="ss-text-meta" id={`${bodyId}-meta`}>
-            {friendlySize(v.size)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
+            {friendlySize(v.size, true)}, {weightWords(v.weight).toLowerCase()}, {famLabel}
           </span>
         </div>
         <div className="ss-text-body" id={bodyId} role="group" aria-labelledby={nameId} hidden={!open}>
@@ -2349,8 +2419,7 @@ export function SiteStyles() {
     const r = themeButtons.radius ? byId(themeButtons.radius) : undefined;
     const label = themeButtons.text ? byId(themeButtons.text) : undefined;
     const v = label ? textMetrics(tokens, label.id, themeValue(label.id)) : null;
-    const famRef = v ? refOf(v.family) : null;
-    const stack = v ? (famRef ? fontStack(famRef) : String(v.family)) : fontStack('font.body');
+    const stack = v ? textStack(v) : fontStack('font.body');
     // At its real size, as far as the dock has room for (a size that grows with the window, at its largest); the padding
     // is in em, as the theme's is, so it scales with it. A size written some other way is drawn as written.
     const px = v ? (toPx(v.size) ?? clampRange(v.size)?.[1] ?? (Number(v.size.trim()) === 0 ? 0 : null)) : 16;
@@ -2558,18 +2627,18 @@ export function SiteStyles() {
     const t = byId(id);
     const v = textMetrics(tokens, id, themeValue(id));
     if (!t || !v) return [];
-    const famRef = refOf(v.family);
     const ends = clampRange(v.size);
     return [
       {
         id,
         label: t.label,
         v,
-        stack: famRef ? fontStack(famRef) : String(v.family),
-        // Worked out where the size allows; a size written some other way is shown as written, never guessed. A size that
-        // grows with the window is said in whole pixels, as its row's range is; a fixed one as its size field shows it.
+        stack: textStack(v),
+        // Worked out where the size allows (one in em from Body's at that width); a size written some other way is shown as
+        // written, never guessed. A size that grows with the window is said in whole pixels, as its row's range is; a
+        // fixed one as its size field shows it.
         sizes: SPECIMEN_WIDTHS.map((w, i) => {
-          const px = sizeAtWidth(v.size, w.width);
+          const px = sizeAt(id, v.size, w.width);
           return {
             px,
             drawn: specimenPx(px ?? ends?.[i] ?? toPx(v.size) ?? 16),
@@ -2584,7 +2653,7 @@ export function SiteStyles() {
   // words. The two runs are judged apart: Lead may outsize Heading 3, which themes keep for card titles and questions.
   const inverted = SPECIMEN_WIDTHS.flatMap((w, i) =>
     [
-      ['text.display', 'text.h1', 'text.h2', 'text.h3'],
+      ['text.display', 'text.h1', 'text.h2', 'text.h3', 'text.h4'],
       ['text.lead', 'text.body', 'text.small']
     ].flatMap((chain) => {
       const rows = chain

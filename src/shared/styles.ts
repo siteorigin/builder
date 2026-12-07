@@ -1596,6 +1596,14 @@ export function textWeight(w: unknown): number {
 }
 
 /**
+ * Whether a text style's font is written as `inherit`: it takes the font of the text around it, as a theme's Heading 4
+ * inside rich text does, rather than naming a font of its own.
+ */
+export function inheritsFont(family: unknown): boolean {
+  return typeof family === 'string' && family.trim().toLowerCase() === 'inherit';
+}
+
+/**
  * A text style's metrics as the editor shows them (see textStyleValue). Null when they cannot be read: a size,
  * line height, letter spacing, weight or font that is missing.
  */
