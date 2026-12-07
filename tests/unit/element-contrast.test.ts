@@ -407,6 +407,30 @@ describe('text over a background picture (#1489)', () => {
       'with a gradient overlay, so its contrast can’t be measured'
     );
   });
+
+  it('asks for light text under an overlay that darkens the picture, not a stronger overlay (#4089)', () => {
+    // The theme's dark text under Darken: no strength of a black overlay makes it readable.
+    const [d, ...rest] = contrast(photo('rgba(0, 0, 0, 0.45)', '#191a18'));
+    expect(rest).toEqual([]);
+    expect(d.code).toBe(UNVERIFIED);
+    expect(d.message).toContain(
+      'where the picture is close to the text’s color it has as little as 1.00:1 contrast, and text this size needs at least 4.5:1. The overlay darkens the picture, so a stronger one won’t make this text readable: choose a light text color, or an overlay that lightens the picture, and check that the text reads well across it.'
+    );
+    expect(d.message).not.toContain('Make the overlay stronger');
+    // Light text under an overlay that lightens the picture: the other way round.
+    expect(contrast(photo('rgba(255, 255, 255, 0.6)', '#eeeeee'))[0].message).toContain(
+      'The overlay lightens the picture, so a stronger one won’t make this text readable: choose a dark text color, or an overlay that darkens the picture,'
+    );
+    // Text a stronger overlay would make readable keeps that advice: light text on Darken, gray a full black reaches.
+    for (const [scrim, color] of [
+      ['rgba(0, 0, 0, 0.45)', '#ffffff'],
+      ['rgba(0, 0, 0, 0.1)', '#777777'],
+      ['rgba(255, 255, 255, 0.45)', '#000000']
+    ])
+      expect(contrast(photo(scrim, color))[0].message).toContain(
+        'Make the overlay stronger, or check that the text reads well across the picture.'
+      );
+  });
 });
 
 describe('text over a picture whose overlay follows a site colour (#2330)', () => {
