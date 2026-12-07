@@ -5,7 +5,16 @@
  * is shown, never written over. The collection's entries stay read-only: they follow what is published at each sync.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import type { DraftDocument, DraftField, DraftFieldError, DraftFieldSkipped, DraftHistoryRow, DraftListRow, SanityDraftRequest, SanityDraftResult } from '@shared/sanity-drafts';
+import type {
+  DraftDocument,
+  DraftField,
+  DraftFieldError,
+  DraftFieldSkipped,
+  DraftHistoryRow,
+  DraftListRow,
+  SanityDraftRequest,
+  SanityDraftResult
+} from '@shared/sanity-drafts';
 import { publishProblems } from '@shared/sanity-drafts';
 import { api, confirmDialog, useStore } from '../store';
 import { Field, Modal, Switch } from '../components/ui';
@@ -143,7 +152,8 @@ export function SanityDraftsDialog({
     const synced = r.synced && !r.synced.ok ? ` The collection did not sync: ${r.synced.message}` : '';
     setNotice({
       tone: synced ? 'error' : 'info',
-      text: r.document || r.action === 'discard' ? `${done}${synced}` : `${done} It could not be read again: open it again to see it.${synced}`
+      text:
+        r.document || r.action === 'discard' ? `${done}${synced}` : `${done} It could not be read again: open it again to see it.${synced}`
     });
   };
 
@@ -314,7 +324,11 @@ export function SanityDraftsDialog({
   };
 
   const statusLine = notice ? (
-    <p className={`sdr-notice${notice.tone === 'error' ? ' is-error' : ''}`} role={notice.tone === 'error' ? 'alert' : 'status'} data-testid="sanity-draft-notice">
+    <p
+      className={`sdr-notice${notice.tone === 'error' ? ' is-error' : ''}`}
+      role={notice.tone === 'error' ? 'alert' : 'status'}
+      data-testid="sanity-draft-notice"
+    >
       {notice.text}
       {aside && (
         <>
@@ -330,8 +344,8 @@ export function SanityDraftsDialog({
   const listView = (
     <>
       <p className="sdr-intro">
-        The documents “{source.name}” reads, as their drafts stand in Sanity. Open one to edit its draft, then publish it: the
-        collection’s entries follow what is published.
+        The documents “{source.name}” reads, as their drafts stand in Sanity. Open one to edit its draft, then publish it: the collection’s
+        entries follow what is published.
       </p>
       {statusLine}
       {rows === null ? (
@@ -357,7 +371,11 @@ export function SanityDraftsDialog({
     <>
       <div className="sdr-head">
         {!documentId && (
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setShown(null), setNotice(null), setHistory(null), void list())}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => (setShown(null), setNotice(null), setHistory(null), void list())}
+          >
             All documents
           </button>
         )}
@@ -367,16 +385,16 @@ export function SanityDraftsDialog({
       </div>
       {statusLine}
       {!doc.draft && (
-        <p className="sdr-quiet">It has no draft: saving a change makes one from the published document, which stays as it is until published.</p>
+        <p className="sdr-quiet">
+          It has no draft: saving a change makes one from the published document, which stays as it is until published.
+        </p>
       )}
       <fieldset className="sdr-form" disabled={busy !== null}>
         <legend className="sr-only">Its details</legend>
         {fields.map(control)}
       </fieldset>
       {skipped.length > 0 && (
-        <p className="sdr-quiet">
-          Edited in Sanity Studio only: {skipped.map((s) => `${s.label} (${s.why})`).join('; ')}.
-        </p>
+        <p className="sdr-quiet">Edited in Sanity Studio only: {skipped.map((s) => `${s.label} (${s.why})`).join('; ')}.</p>
       )}
       <section className="sdr-history" aria-labelledby={`${uid}-h`}>
         <h3 id={`${uid}-h`}>History</h3>
@@ -402,9 +420,7 @@ export function SanityDraftsDialog({
         )}
         {viewing && (
           <div className="sdr-revision" data-testid="sanity-draft-revision">
-            <p>
-              {viewing.variant === 'draft' ? 'The draft' : 'The published document'} as it was:
-            </p>
+            <p>{viewing.variant === 'draft' ? 'The draft' : 'The published document'} as it was:</p>
             {viewing.details === null ? (
               <p className="sdr-quiet">That change removed it, so there is nothing to restore.</p>
             ) : (
@@ -439,13 +455,31 @@ export function SanityDraftsDialog({
         doc ? (
           <>
             <div className="grow" />
-            <button type="button" className="btn" onClick={() => void discard()} disabled={readOnly || busy !== null || !doc.draft} data-testid="sanity-draft-discard">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void discard()}
+              disabled={readOnly || busy !== null || !doc.draft}
+              data-testid="sanity-draft-discard"
+            >
               {busy === 'discard' ? 'Discarding…' : doc.revisions.published ? 'Discard changes' : 'Delete draft'}
             </button>
-            <button type="button" className="btn" onClick={() => void unpublish()} disabled={readOnly || busy !== null || !doc.revisions.published} data-testid="sanity-draft-unpublish">
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void unpublish()}
+              disabled={readOnly || busy !== null || !doc.revisions.published}
+              data-testid="sanity-draft-unpublish"
+            >
               {busy === 'unpublish' ? 'Unpublishing…' : 'Unpublish'}
             </button>
-            <button type="button" className={`btn${dirty.length ? ' btn-primary' : ''}`} onClick={() => void save()} disabled={readOnly || busy !== null || !dirty.length} data-testid="sanity-draft-save">
+            <button
+              type="button"
+              className={`btn${dirty.length ? ' btn-primary' : ''}`}
+              onClick={() => void save()}
+              disabled={readOnly || busy !== null || !dirty.length}
+              data-testid="sanity-draft-save"
+            >
               {busy === 'save' ? 'Saving…' : 'Save draft'}
             </button>
             <button
@@ -474,7 +508,15 @@ export function SanityDraftsDialog({
     >
       <div className="sdr" data-testid="sanity-drafts">
         {readOnly && <p className="sdr-quiet">The project is open read-only, so its drafts are only shown.</p>}
-        {doc ? documentView : busy === 'read' ? <p className="sdr-quiet">Reading the document from Sanity…</p> : documentId ? statusLine : listView}
+        {doc ? (
+          documentView
+        ) : busy === 'read' ? (
+          <p className="sdr-quiet">Reading the document from Sanity…</p>
+        ) : documentId ? (
+          statusLine
+        ) : (
+          listView
+        )}
       </div>
     </Modal>
   );

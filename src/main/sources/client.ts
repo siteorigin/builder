@@ -397,7 +397,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
         const fail = (code: DraftRunError['code'], errors?: DraftFieldError[]) => finish(() => reject(new DraftRunError(code, errors)));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         // Ended with every sync (the project closed, the app is quitting); a change already sent may still have been made.
-        live.set(w, (code) => fail(code === 'stopped' || code === 'timeout' || code === 'crashed' || code === 'not-started' ? code : 'failed'));
+        live.set(w, (code) =>
+          fail(code === 'stopped' || code === 'timeout' || code === 'crashed' || code === 'not-started' ? code : 'failed')
+        );
         signal?.addEventListener('abort', onAbort, { once: true });
         w.on('message', (m) => {
           if (!m || m.id !== id) return;

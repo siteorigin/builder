@@ -250,7 +250,8 @@ export class SourceCoordinator {
     if (syncs && this.context.aiBusy())
       return { ok: false, code: 'busy', message: 'The AI is making changes. Stop it before publishing or unpublishing.' };
     const source = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
-    const collection = source && Object.hasOwn(s.state.collections, source.collectionId) ? s.state.collections[source.collectionId] : undefined;
+    const collection =
+      source && Object.hasOwn(s.state.collections, source.collectionId) ? s.state.collections[source.collectionId] : undefined;
     if (!source || !collection || !editsDrafts(source) || collection.settings.sourceId !== sourceId)
       return { ok: false, code: 'unavailable', message: 'That source’s drafts are not edited here. Turn it on in its Source settings.' };
     const secret = writeSecretName(source);
@@ -292,7 +293,14 @@ export class SourceCoordinator {
       s.state.sources?.[sourceId] === binding;
     const ask = (action: SanityDraftRequest) =>
       sourceSyncRunner.runDraft(
-        { mode: 'draft', config: source.config, secrets, fields, titlePath: effectiveMapping('sanity', source.mapping).title ?? 'title', action },
+        {
+          mode: 'draft',
+          config: source.config,
+          secrets,
+          fields,
+          titlePath: effectiveMapping('sanity', source.mapping).title ?? 'title',
+          action
+        },
         { signal: abort.signal, timeoutMs: changesDocument(action) ? 120_000 : 60_000 }
       );
     // Nothing comes back to the editor that holds one of the user's secrets (a document holding its own token).
@@ -486,11 +494,7 @@ export class SourceCoordinator {
         this.peers.lifecycle.closing
       )
         return closed;
-      const r = await sampleSource(
-        { runner: sourceSyncRunner, ...sourceStores(s), signal: abort.signal },
-        made.state,
-        made.source
-      );
+      const r = await sampleSource({ runner: sourceSyncRunner, ...sourceStores(s), signal: abort.signal }, made.state, made.source);
       if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey)
         return { ok: false, message: 'The project was closed before the source was tested.' };
       return r;

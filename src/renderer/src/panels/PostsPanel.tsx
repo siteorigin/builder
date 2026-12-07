@@ -1534,7 +1534,9 @@ export function PostsPanel() {
           ? [
               {
                 label: 'Sanity drafts…',
-                description: guest ? 'In a live session, the host edits its Sanity drafts.' : 'Edit, publish and unpublish its documents in Sanity.',
+                description: guest
+                  ? 'In a live session, the host edits its Sanity drafts.'
+                  : 'Edit, publish and unpublish its documents in Sanity.',
                 disabled: guest,
                 onSelect: () => openDrafts(collectionId)
               }
@@ -2109,9 +2111,7 @@ export function PostsPanel() {
       ...(isArticleCollection(collection)
         ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }]
         : []),
-      ...(draftOf(r.id)
-        ? [{ label: 'Edit Sanity draft…', onSelect: () => openDrafts(collection!.settings.id, draftOf(r.id)!) }]
-        : []),
+      ...(draftOf(r.id) ? [{ label: 'Edit Sanity draft…', onSelect: () => openDrafts(collection!.settings.id, draftOf(r.id)!) }] : []),
       ...(readOnly
         ? []
         : [

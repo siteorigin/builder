@@ -2,7 +2,14 @@
  * The editor's side of a Sanity document's details (#4651): what each form control holds, and the values a Save sends.
  * A control holds text (a number and a day as typed) or a switch's yes or no; a value sent is what Sanity stores.
  */
-import { draftValueProblem, type DraftDetails, type DraftField, type DraftFieldError, type DraftListRow, type DraftValue } from '@shared/sanity-drafts';
+import {
+  draftValueProblem,
+  type DraftDetails,
+  type DraftField,
+  type DraftFieldError,
+  type DraftListRow,
+  type DraftValue
+} from '@shared/sanity-drafts';
 
 /** What a detail's control holds. */
 export type FormValue = string | boolean;
@@ -18,7 +25,11 @@ export function formValues(fields: readonly DraftField[], details: DraftDetails 
 }
 
 /** The details whose controls hold something other than `was` does. */
-export function changedKeys(fields: readonly DraftField[], now: Readonly<Record<string, FormValue>>, was: Readonly<Record<string, FormValue>>): string[] {
+export function changedKeys(
+  fields: readonly DraftField[],
+  now: Readonly<Record<string, FormValue>>,
+  was: Readonly<Record<string, FormValue>>
+): string[] {
   return fields.filter((f) => (now[f.key] ?? '') !== (was[f.key] ?? '')).map((f) => f.key);
 }
 

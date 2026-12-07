@@ -32,7 +32,10 @@ type Doc = Record<string, unknown> & { _id: string; _rev: string };
  * A stand-in Sanity API holding `docs`: it reads documents by ID, and answers a change with a transaction, or with 409
  * when `refuse` says so. Every request is in `seen`.
  */
-async function sanity(docs: Doc[], opts: { refuse?: boolean; dropPost?: boolean; omitted?: unknown[]; queries?: Record<string, unknown[]> } = {}) {
+async function sanity(
+  docs: Doc[],
+  opts: { refuse?: boolean; dropPost?: boolean; omitted?: unknown[]; queries?: Record<string, unknown[]> } = {}
+) {
   const seen: Seen[] = [];
   let origin = '';
   const s = createServer((req, res) => {
@@ -114,12 +117,26 @@ const run = (origin: string, action: DraftAction, fields = FIELDS): Promise<Draf
       titlePath: 'title',
       action
     },
-    { env: { sanity: origin } }
+    { env: { endpoints: { sanity: origin } } }
   );
 
 const body = (r: Seen) => JSON.parse(r.body) as Record<string, unknown>;
-const published: Doc = { _id: 'post-1', _rev: 'p1', _type: 'post', title: 'Live title', slug: { _type: 'slug', current: 'live' }, rating: 4 };
-const draft: Doc = { _id: 'drafts.post-1', _rev: 'd1', _type: 'post', title: 'Draft title', slug: { _type: 'slug', current: 'live' }, rating: 5 };
+const published: Doc = {
+  _id: 'post-1',
+  _rev: 'p1',
+  _type: 'post',
+  title: 'Live title',
+  slug: { _type: 'slug', current: 'live' },
+  rating: 4
+};
+const draft: Doc = {
+  _id: 'drafts.post-1',
+  _rev: 'd1',
+  _type: 'post',
+  title: 'Draft title',
+  slug: { _type: 'slug', current: 'live' },
+  rating: 5
+};
 
 describe('saving a draft', () => {
   it('patches an existing draft, guarded by the revision shown, with only what changed, signed in with the editing token', async () => {
@@ -148,8 +165,19 @@ describe('saving a draft', () => {
     expect(post.url.pathname).toBe(`/${SANITY_DRAFT_API}/data/actions/production`);
     expect(body(post)).toEqual({
       actions: [
-        { actionType: 'sanity.action.document.version.create', publishedId: 'post-1', baseId: 'post-1', versionId: 'drafts.post-1', ifBaseRevisionId: 'p1' },
-        { actionType: 'sanity.action.document.edit', publishedId: 'post-1', versionId: 'drafts.post-1', patch: { set: { title: 'Edited' } } }
+        {
+          actionType: 'sanity.action.document.version.create',
+          publishedId: 'post-1',
+          baseId: 'post-1',
+          versionId: 'drafts.post-1',
+          ifBaseRevisionId: 'p1'
+        },
+        {
+          actionType: 'sanity.action.document.edit',
+          publishedId: 'post-1',
+          versionId: 'drafts.post-1',
+          patch: { set: { title: 'Edited' } }
+        }
       ],
       visibility: 'sync'
     });
@@ -179,7 +207,7 @@ describe('saving a draft', () => {
     const api = await sanity([published], { omitted: [{ id: 'drafts.post-1', reason: 'permission' }] });
     const r = await run(api.origin, { kind: 'save', id: 'post-1', base: { published: 'p1', draft: null }, values: { title: 'x' } });
     expect(r).toMatchObject({ ok: false, code: 'auth' });
-    expect(api.posts()).toEqual([]);
+    expect(api.seen.map((x) => x.method)).toEqual(['GET']);
   });
 
   it('refuses an ID that is no published document’s, before anything is asked', async () => {
@@ -210,11 +238,22 @@ describe('publishing, discarding and unpublishing', () => {
   });
 
   it('publishes a never-published draft by creating it (which a published copy made meanwhile refuses) and deleting the draft read', async () => {
-    const api = await sanity([{ ...draft, _updatedAt: '2026-11-30', ref: { _type: 'reference', _ref: 'a', _weak: true, _strengthenOnPublish: { type: 'author' } } }]);
+    const api = await sanity([
+      { ...draft, _updatedAt: '2026-11-30', ref: { _type: 'reference', _ref: 'a', _weak: true, _strengthenOnPublish: { type: 'author' } } }
+    ]);
     await run(api.origin, { kind: 'publish', id: 'post-1', base: { published: null, draft: 'd1' } });
     expect(body(api.posts()[0])).toEqual({
       mutations: [
-        { create: { _id: 'post-1', _type: 'post', title: 'Draft title', slug: { _type: 'slug', current: 'live' }, rating: 5, ref: { _type: 'reference', _ref: 'a' } } },
+        {
+          create: {
+            _id: 'post-1',
+            _type: 'post',
+            title: 'Draft title',
+            slug: { _type: 'slug', current: 'live' },
+            rating: 5,
+            ref: { _type: 'reference', _ref: 'a' }
+          }
+        },
         { delete: { id: 'drafts.post-1', ifRevisionID: 'd1' } }
       ]
     });
@@ -243,7 +282,13 @@ describe('publishing, discarding and unpublishing', () => {
     await run(api.origin, { kind: 'unpublish', id: 'post-1', base: { published: 'p1', draft: null } });
     expect(body(api.posts()[0])).toEqual({
       actions: [
-        { actionType: 'sanity.action.document.version.create', publishedId: 'post-1', baseId: 'post-1', versionId: 'drafts.post-1', ifBaseRevisionId: 'p1' },
+        {
+          actionType: 'sanity.action.document.version.create',
+          publishedId: 'post-1',
+          baseId: 'post-1',
+          versionId: 'drafts.post-1',
+          ifBaseRevisionId: 'p1'
+        },
         { actionType: 'sanity.action.document.unpublish', publishedId: 'post-1', versionId: 'drafts.post-1' }
       ],
       visibility: 'sync'

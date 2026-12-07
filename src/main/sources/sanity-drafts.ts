@@ -86,7 +86,8 @@ export interface DraftContext {
 }
 
 /** The Sanity project's API, never its cache: a document just changed is read as it is now. */
-export const sanityDraftOrigin = (config: SourceConfig, env: AdapterEnv) => env.endpoints?.sanity ?? `https://${config.projectId}.api.sanity.io`;
+export const sanityDraftOrigin = (config: SourceConfig, env: AdapterEnv) =>
+  env.endpoints?.sanity ?? `https://${config.projectId}.api.sanity.io`;
 
 /** `path` under the API, with its query. */
 function address(ctx: DraftContext, path: string, query: Record<string, string> = {}): string {
@@ -123,12 +124,16 @@ function documentOf(v: unknown, id: string): Record<string, unknown> | null {
 }
 
 /** A document's published copy and its draft, as they are now: each null when it is not there. */
-async function readPair(ctx: DraftContext, id: string): Promise<{ published: Record<string, unknown> | null; draft: Record<string, unknown> | null }> {
+async function readPair(
+  ctx: DraftContext,
+  id: string
+): Promise<{ published: Record<string, unknown> | null; draft: Record<string, unknown> | null }> {
   const ids = [id, draftIdOf(id)];
   let body: unknown;
   try {
-    body = (await ctx.transport.json(address(ctx, `data/doc/${dataset(ctx)}/${ids.map(encodeURIComponent).join(',')}`), { headers: auth(ctx) }))
-      .body;
+    body = (
+      await ctx.transport.json(address(ctx, `data/doc/${dataset(ctx)}/${ids.map(encodeURIComponent).join(',')}`), { headers: auth(ctx) })
+    ).body;
   } catch (e) {
     throw asDraftError(e, false);
   }
@@ -260,7 +265,9 @@ export function detailsPatch(
       made = o;
     }
     const merge = (a: unknown, b: unknown): unknown =>
-      isRecord(a) && isRecord(b) ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((x) => [x, merge(a[x], b[x])])) : (b ?? a);
+      isRecord(a) && isRecord(b)
+        ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((x) => [x, merge(a[x], b[x])]))
+        : (b ?? a);
     set[key0] = Object.hasOwn(set, key0) ? merge(set[key0], made) : made;
   }
   if (!Object.keys(set).length && !unset.length) return null;
@@ -314,10 +321,9 @@ export function publishedCopy(draft: Record<string, unknown>, id: string): Recor
 async function list(ctx: DraftContext): Promise<{ rows: DraftListRow[]; total: number }> {
   const read = async (perspective: 'drafts' | 'published') => {
     try {
-      const r = await ctx.transport.json(
-        address(ctx, `data/query/${dataset(ctx)}`, { query: ctx.config.groq ?? '', perspective }),
-        { headers: auth(ctx) }
-      );
+      const r = await ctx.transport.json(address(ctx, `data/query/${dataset(ctx)}`, { query: ctx.config.groq ?? '', perspective }), {
+        headers: auth(ctx)
+      });
       const result = readPath(r.body, 'result');
       if (!Array.isArray(result)) throw new DraftError('invalid');
       return result;
@@ -390,13 +396,19 @@ async function history(ctx: DraftContext, id: string): Promise<DraftHistoryRow[]
     if (!isRevision(revision) || typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || !Array.isArray(docs))
       throw new DraftError('invalid');
     for (const doc of docs)
-      if (doc === id || doc === draft) rows.push({ revision, at: new Date(Date.parse(at)).toISOString(), variant: doc === id ? 'published' : 'draft' });
+      if (doc === id || doc === draft)
+        rows.push({ revision, at: new Date(Date.parse(at)).toISOString(), variant: doc === id ? 'published' : 'draft' });
   }
   return rows.slice(0, MAX_HISTORY);
 }
 
 /** A version's details as they were at `revision`, or null when it was not there then (that change removed it). */
-async function revisionDetails(ctx: DraftContext, id: string, variant: 'published' | 'draft', revision: string): Promise<DraftDetails | null> {
+async function revisionDetails(
+  ctx: DraftContext,
+  id: string,
+  variant: 'published' | 'draft',
+  revision: string
+): Promise<DraftDetails | null> {
   const want = variant === 'draft' ? draftIdOf(id) : id;
   let body: unknown;
   try {
@@ -556,7 +568,14 @@ export async function runDraftRequest(
     const env = deps.env ?? {};
     const origin = new URL(sanityDraftOrigin(req.config, env)).origin;
     const transport = createTransport(origin, deps.signal ?? new AbortController().signal, deps.fetch);
-    const draft = await runDraft(req.action, { config: req.config, token: tokens[0], fields: req.fields, titlePath: req.titlePath, transport, env });
+    const draft = await runDraft(req.action, {
+      config: req.config,
+      token: tokens[0],
+      fields: req.fields,
+      titlePath: req.titlePath,
+      transport,
+      env
+    });
     return { id: req.id, ok: true, draft };
   } catch (e) {
     return fail(e);

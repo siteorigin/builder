@@ -32,12 +32,20 @@ export function draftRequestOf(v: unknown): SanityDraftRequest | null {
     case 'publish':
     case 'discard':
     case 'unpublish':
-      return keys('id', 'base') && id && isRevisions(v.base) ? { kind: v.kind, id, base: { published: v.base.published, draft: v.base.draft } } : null;
+      return keys('id', 'base') && id && isRevisions(v.base)
+        ? { kind: v.kind, id, base: { published: v.base.published, draft: v.base.draft } }
+        : null;
     case 'save': {
       if (!keys('id', 'base', 'values') || !id || !isRevisions(v.base) || !isRecord(v.values)) return null;
       const entries = Object.entries(v.values);
-      if (entries.length > MAX_DRAFT_FIELDS || !entries.every(([k, x]) => typeof k === 'string' && k.length <= 120 && isValue(x))) return null;
-      return { kind: 'save', id, base: { published: v.base.published, draft: v.base.draft }, values: Object.fromEntries(entries) as Record<string, DraftValue> };
+      if (entries.length > MAX_DRAFT_FIELDS || !entries.every(([k, x]) => typeof k === 'string' && k.length <= 120 && isValue(x)))
+        return null;
+      return {
+        kind: 'save',
+        id,
+        base: { published: v.base.published, draft: v.base.draft },
+        values: Object.fromEntries(entries) as Record<string, DraftValue>
+      };
     }
     case 'revision':
       return keys('id', 'variant', 'revision') && id && (v.variant === 'published' || v.variant === 'draft') && isRevision(v.revision)
