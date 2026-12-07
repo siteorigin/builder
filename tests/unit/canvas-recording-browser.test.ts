@@ -86,7 +86,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><style>
   #ui { position: fixed; left: 0; top: 480px; width: 1000px; }
   /* The sheet, below the canvas, where the pointer reaches it. */
   .overlay-backdrop { position: fixed; left: 0; top: 460px; width: 1000px; }
-  .frame-timeline { display: flex; width: 600px; height: 40px; }
+  /* Room before the first frame and between them: a pick is read from where each is drawn, not from the timeline's width. */
+  .frame-timeline { display: flex; gap: 6px; width: 600px; height: 40px; padding-left: 120px; box-sizing: border-box; }
   .frame-thumb { flex: 1 1 0; height: 40px; }
   .frame-thumb img { display: none; }
 </style><body><div class="canvas-scroll"><div class="frame-wrap"><div class="frame-box"><iframe></iframe></div></div></div><div id="ui"></div>

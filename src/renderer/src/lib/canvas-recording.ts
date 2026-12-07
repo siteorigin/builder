@@ -137,9 +137,6 @@ function release(rec: Recording) {
   if (current === rec) current = null;
 }
 
-/** How long a frame waits for the page to say where it is scrolled, before it takes the last it said. */
-const SCROLL_WAIT_MS = 150;
-
 /** `p`, or null once `ms` have passed without it. */
 function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -172,34 +169,41 @@ function takeFrame(rec: Recording) {
   const at = Math.round(now - rec.started);
   rec.inFlight = true;
   rec.lastAsked = now;
-  // Where the page is scrolled, asked as the frame is: the region each frame names is the one it shows.
-  void Promise.all([
-    api.ai.captureFrame(rec.rect, rec.workspaceKey).catch(() => ({ ok: false as const, message: 'The frame couldn’t be taken.' })),
-    within(pageScroll(), SCROLL_WAIT_MS)
-  ]).then(([r, scroll]) => {
-    rec.inFlight = false;
-    // Stopped meanwhile: the recording is what it had then.
-    if (!rec.taking || current !== rec) return;
-    if (!r.ok) return void stopRecording(r.message);
-    // The canvas changed while it was taken (a link followed in Preview, say): it may show what came after.
-    const why = interrupted(rec);
-    if (why) return void stopRecording(why);
-    if (scroll) rec.scroll = scroll;
-    const region = pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll);
-    rec.frames.push({
-      at,
-      data: r.data,
-      width: r.width,
-      height: r.height,
-      url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
-      thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
-      region
-    });
-    const s = getState().canvasRecording;
-    if (s?.id === rec.id) setState({ canvasRecording: { ...s, frames: rec.frames.length } });
-    if (rec.frames.length >= MAX_RECORDING_FRAMES) return void stopRecording();
-    schedule(rec);
+  // Where the page is scrolled, asked as the frame is: its answer places the region the frame names, whenever it comes
+  // (a slow page answers late), and is the reading the next frames start from. Answers come in the order asked.
+  const scrolled = pageScroll().then((at) => {
+    if (at && current === rec) rec.scroll = at;
+    return at;
   });
+  void api.ai
+    .captureFrame(rec.rect, rec.workspaceKey)
+    .catch(() => ({ ok: false as const, message: 'The frame couldn’t be taken.' }))
+    .then((r) => {
+      rec.inFlight = false;
+      // Stopped meanwhile: the recording is what it had then.
+      if (!rec.taking || current !== rec) return;
+      if (!r.ok) return void stopRecording(r.message);
+      // The canvas changed while it was taken (a link followed in Preview, say): it may show what came after.
+      const why = interrupted(rec);
+      if (why) return void stopRecording(why);
+      const frame: RecordedFrame = {
+        at,
+        data: r.data,
+        width: r.width,
+        height: r.height,
+        url: URL.createObjectURL(new Blob([r.data as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+        thumb: URL.createObjectURL(new Blob([r.thumb as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' })),
+        region: pageRegion(rec.rect, rec.frameBox, rec.zoom, rec.scroll)
+      };
+      rec.frames.push(frame);
+      void scrolled.then((at) => {
+        if (at && current === rec) frame.region = pageRegion(rec.rect, rec.frameBox, rec.zoom, at);
+      });
+      const s = getState().canvasRecording;
+      if (s?.id === rec.id) setState({ canvasRecording: { ...s, frames: rec.frames.length } });
+      if (rec.frames.length >= MAX_RECORDING_FRAMES) return void stopRecording();
+      schedule(rec);
+    });
 }
 
 /**

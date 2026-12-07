@@ -229,13 +229,13 @@ export function jpegSize(bytes: Uint8Array): { width: number; height: number } |
       i++;
       continue;
     }
+    // The image data, or its end, before any frame header: not a picture that says its size.
+    if (marker === 0xda || marker === 0xd9) return null;
     // Markers that stand alone, without a length.
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
       i += 2;
       continue;
     }
-    // The image data, or its end, before any frame header: not a picture that says its size.
-    if (marker === 0xda || marker === 0xd9) return null;
     const length = (bytes[i + 2] << 8) | bytes[i + 3];
     if (length < 2 || i + 2 + length > bytes.length) return null;
     // A start of frame (any but the DHT, JPG and DAC markers among C0 to CF) holds the size, and a header of its

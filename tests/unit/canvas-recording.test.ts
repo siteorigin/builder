@@ -128,6 +128,9 @@ describe('a frame of a recording', () => {
     const rect = { x: 0, y: 0, width: 400, height: 200 };
     expect((await captureRecordingFrame(win(image({ width: 400, height: 200 }, [Buffer.alloc(0)]).image), rect)).ok).toBe(false);
     expect((await captureRecordingFrame(win(image({ width: 400, height: 200 }).image), rect, () => false)).ok).toBe(false);
+    // The frame encodes, its small one for the timeline doesn't.
+    const good = Buffer.from(jpeg(400, 200));
+    expect((await captureRecordingFrame(win(image({ width: 400, height: 200 }, [good, Buffer.alloc(0)]).image), rect)).ok).toBe(false);
   });
 });
 
@@ -148,6 +151,9 @@ describe('a JPEG’s size read from its header', () => {
     const data = jpeg(800, 600);
     data[21] = 0xda;
     expect(jpegSize(data)).toBeNull();
+    // Nor does one that ends before its frame header.
+    const ended = new Uint8Array([0xff, 0xd8, 0xff, 0xd9, ...jpeg(800, 600).subarray(2)]);
+    expect(jpegSize(ended)).toBeNull();
   });
 });
 
@@ -264,6 +270,7 @@ describe('a frame as the model and the chip name it', () => {
     expect(readFrameFacts({ ...frame.frame, index: 41 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame, at: 5000 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame!, duration: MAX_RECORDING_MS + 1 })).toBeNull();
+    expect(readFrameFacts({ ...frame.frame!, at: -1 })).toBeNull();
     expect(readFrameFacts({ ...frame.frame, recording: 'x' })).toBeNull();
     expect(readScreenshot({ ...frame, frame: { index: 'two' } })).toEqual((({ frame: _f, ...rest }) => rest)(frame));
   });
