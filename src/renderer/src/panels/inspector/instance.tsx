@@ -34,7 +34,15 @@ import { contentHiddenProps } from '@shared/hidden-fields';
 import { logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
-import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, type MapPlaceProp } from '@shared/map';
+import {
+  isMapContract,
+  mapFieldNotes,
+  MAP_PASTE_HINT,
+  MAP_PLACE_PROPS,
+  pastedMapProps,
+  showsWithGoogle,
+  type MapPlaceProp
+} from '@shared/map';
 import { isEmbedContract, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
@@ -835,6 +843,8 @@ export function InstanceInspector({
     return applyWith(edit, ops, `Set the place of ${subjectWords(state, here)}`);
   };
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
+  // An OpenStreetMap map given only an address shows it once Google Maps draws it: offered here in one step (#4048).
+  const mapToGoogle = !!map && !readOnly && showsWithGoogle(node.props);
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what =
@@ -903,15 +913,21 @@ export function InstanceInspector({
         )}
         {map && (mapError || mapEmpty) && (
           <Problem
-            onGo={() => goToField(mapError ?? (node.props.provider === 'google' ? 'address' : 'latitude'))}
-            go={mapEmpty ? 'Add the place' : 'Go to the setting'}
+            onGo={
+              mapToGoogle
+                ? () => void claim('provider', {}, () => set('provider', 'google'))
+                : () => goToField(mapError ?? (mapEmpty ? 'address' : 'latitude'))
+            }
+            go={mapToGoogle ? 'Use Google Maps' : mapEmpty ? 'Add the place' : 'Go to the setting'}
           >
             <strong>Visitors see no map yet.</strong>{' '}
             {mapEmpty
               ? node.props.provider === 'google'
-                ? 'Enter the address of the place.'
-                : 'Enter the latitude and longitude of the place.'
-              : `Its settings don’t name a place this ${noun} can show.`}
+                ? `Type the address of the place into Address, or ${MAP_PASTE_HINT.replace(/^P/, 'p')}`
+                : `${MAP_PASTE_HINT.replace(/\.$/, '')} into Address.`
+              : mapToGoogle
+                ? 'OpenStreetMap can’t find a place from an address alone. Show the address with Google Maps, or paste a link to the place or its “latitude, longitude” into Address.'
+                : `Its settings don’t name a place this ${noun} can show.`}
           </Problem>
         )}
         {embed && (embed.url?.error || embedEmpty) && (

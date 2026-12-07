@@ -95,7 +95,7 @@ import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from '@engine/card-links';
 import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
-import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
+import { checkMap, isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
@@ -1644,6 +1644,11 @@ export interface EmptySection {
   what: string;
   /** What fills it, as the start of a sentence: “Choose its images from Assets”. */
   fix: string;
+  /**
+   * A Map whose settings name a place it can't show: Project health's MAP_PLACE_UNSUPPORTED already says which setting
+   * and why, so it leaves this one out (#4048). The export notes still name the section.
+   */
+  placeUnsupported?: true;
 }
 
 /**
@@ -1881,7 +1886,8 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         return;
       }
       // The Map and Embed sections likewise, while they name no place or no content they can show.
-      if (isComponent(def, 'media.map') && !readMap(props)) {
+      const mapCheck = isComponent(def, 'media.map') ? checkMap(props) : undefined;
+      if (mapCheck && mapCheck.status !== 'ok') {
         if (!hidden())
           report({
             nodeId: reportId,
@@ -1889,7 +1895,11 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
             name: displayName(state, n),
             heading: plainText(props.heading),
             what: 'map',
-            fix: props.provider === 'google' ? 'Enter the address of the place' : 'Enter the latitude and longitude of the place'
+            fix:
+              props.provider === 'google'
+                ? 'Enter the address of the place, or paste a link to it from Google Maps'
+                : 'Paste a link to the place from a map, or its latitude and longitude',
+            ...(mapCheck.status === 'unsupported' ? { placeUnsupported: true as const } : {})
           });
         return;
       }

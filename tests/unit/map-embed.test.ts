@@ -20,7 +20,16 @@ import { emptySections, headingOutline } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from '@generator/map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from '@generator/embed';
-import { checkMap, isMapFrameUrl, mapDirectionsUrl, mapFieldNotes, mapFrameUrl, readMap, type MapPlace } from '@shared/map';
+import {
+  checkMap,
+  isMapFrameUrl,
+  mapDirectionsUrl,
+  mapFieldNotes,
+  mapFrameUrl,
+  readMap,
+  showsWithGoogle,
+  type MapPlace
+} from '@shared/map';
 import { EMBED_SANDBOX, checkEmbedUrl, embedFieldNotes, embedFrameStyle, parseEmbedUrl } from '@shared/embed';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { playerFrameAllowed, type FrameView } from '../../src/main/player-frames';
@@ -67,14 +76,21 @@ const NO_PLACES: Record<string, unknown>[] = [
 ];
 
 describe('an address that is a map link (#4678)', () => {
-  it('says why at Address, with the paste\'s message for a short link', () => {
+  it("says why at Address, with the paste's message for a short link", () => {
     const c = checkMap({ provider: 'google', address: 'https://maps.app.goo.gl/abc123' });
     expect(c).toMatchObject({ status: 'unsupported', field: 'address' });
     expect(c.status === 'unsupported' && c.message).toContain('A short map link does not say where the place is');
-    expect(mapFieldNotes({ provider: 'google', address: 'https://maps.app.goo.gl/abc123' }).address?.error).toContain('Visitors see no map');
+    expect(mapFieldNotes({ provider: 'google', address: 'https://maps.app.goo.gl/abc123' }).address?.error).toContain(
+      'Visitors see no map'
+    );
   });
   it('still takes ordinary addresses, even ones that mention a map', () => {
-    for (const address of ['12 Harbour Street', 'Google Building, 1600 Amphitheatre Pkwy', 'osm.org Cafe, Bristol', 'osm.org/ 12 Harbour Street, Bristol'])
+    for (const address of [
+      '12 Harbour Street',
+      'Google Building, 1600 Amphitheatre Pkwy',
+      'osm.org Cafe, Bristol',
+      'osm.org/ 12 Harbour Street, Bristol'
+    ])
       expect(readMap({ provider: 'google', address })).not.toBeNull();
   });
 });
@@ -286,7 +302,7 @@ describe('the map’s addresses', () => {
     expect(checkMap({ provider: 'openstreetmap', address: 'Harbour Street' })).toMatchObject({
       status: 'unsupported',
       field: 'latitude',
-      message: expect.stringMatching(/needs the place’s latitude and longitude/)
+      message: expect.stringMatching(/needs the latitude and longitude\. Paste a link to the place/)
     });
     expect(checkMap({ latitude: '51', longitude: 'east' })).toMatchObject({ status: 'unsupported', field: 'longitude' });
     expect(checkMap({ latitude: '', longitude: '-2' })).toMatchObject({
@@ -482,10 +498,12 @@ describe('the Map and Embed components', () => {
   it('reports a section with nothing to show, and says what fills it', () => {
     const map = placed('media.map');
     expect(emptySections(map.s, contact(map.s)).filter((e) => e.nodeId === map.nodeId)).toEqual([
-      expect.objectContaining({ what: 'map', fix: 'Enter the latitude and longitude of the place' })
+      expect.objectContaining({ what: 'map', fix: 'Paste a link to the place from a map, or its latitude and longitude' })
     ]);
     const google = placed('media.map', { provider: 'google' });
-    expect(emptySections(google.s, contact(google.s)).find((e) => e.nodeId === google.nodeId)?.fix).toBe('Enter the address of the place');
+    expect(emptySections(google.s, contact(google.s)).find((e) => e.nodeId === google.nodeId)?.fix).toBe(
+      'Enter the address of the place, or paste a link to it from Google Maps'
+    );
     const embed = placed('media.embed', { url: 'http://cal.com/x' });
     expect(emptySections(embed.s, contact(embed.s)).find((e) => e.nodeId === embed.nodeId)?.what).toBe('embedded content');
     for (const [id, props] of [
@@ -518,6 +536,28 @@ describe('the Map and Embed components', () => {
       placed('media.embed')
     ])
       expect(codes(ok.s)).toEqual([]);
+  });
+
+  it('gives Project health one finding for a map that shows nothing, never both an empty section and an unusable place (#4048)', () => {
+    const findings = (s: ProjectState, nodeId: string) =>
+      validateState(s)
+        .filter((d) => d.nodeId === nodeId && (d.code === 'SECTION_EMPTY' || d.code.startsWith('MAP_')))
+        .map((d) => d.code);
+    for (const props of [
+      {},
+      { provider: 'openstreetmap', address: '12 Harbour Street' },
+      { provider: 'openstreetmap', latitude: '51.4545' },
+      { provider: 'openstreetmap', latitude: '91', longitude: '0' },
+      { provider: 'google', address: 'https://maps.app.goo.gl/abc123' }
+    ]) {
+      const map = placed('media.map', props);
+      // A blank map is an empty section; one whose settings fall short says which setting, and why.
+      expect(findings(map.s, map.nodeId), JSON.stringify(props)).toEqual([
+        Object.keys(props).length ? 'MAP_PLACE_UNSUPPORTED' : 'SECTION_EMPTY'
+      ]);
+      // The export notes still name every Map section that publishes without a map.
+      expect(emptySections(map.s, contact(map.s)).some((e) => e.nodeId === map.nodeId && e.what === 'map')).toBe(true);
+    }
   });
 
   it('writes the place and a directions link into the page’s Markdown, and no embedded address', () => {
@@ -586,9 +626,34 @@ describe('the Map and Embed components', () => {
 });
 
 describe('what the inspector says at a map’s and an embed’s fields', () => {
-  it('says nothing more while they are empty', () => {
-    expect(mapFieldNotes({})).toEqual({});
+  it('says what an empty map’s place fields take, typed or pasted, and nothing more of an empty embed (#4048)', () => {
+    for (const props of [{}, { provider: 'openstreetmap' }]) {
+      const notes = mapFieldNotes(props);
+      expect(notes.address?.hint).toMatch(/Paste a link to the place from Google Maps or OpenStreetMap, or a map’s embed code/);
+      expect(notes.latitude?.hint).toMatch(/“latitude, longitude” pair, such as 51\.4545, -2\.5879/);
+      expect(Object.values(notes).some((n) => n?.error)).toBe(false);
+    }
+    expect(mapFieldNotes({ provider: 'google' }).address?.hint).toMatch(/^Type the address, or paste a link/);
     expect(embedFieldNotes({ url: '  ', title: '' })).toEqual({});
+  });
+
+  it('says plainly what an OpenStreetMap map with only an address needs, and offers Google Maps only when that alone shows it (#4048)', () => {
+    const addressOnly = { provider: 'openstreetmap', address: '12 Harbour Street' };
+    expect(mapFieldNotes(addressOnly).latitude?.error).toMatch(
+      /can’t find a place from an address alone: it needs the latitude and longitude\. Paste a link to the place or a “latitude, longitude” pair into Address, or choose Google Maps under Map from/
+    );
+    expect(showsWithGoogle(addressOnly)).toBe(true);
+    expect(showsWithGoogle({ address: '12 Harbour Street' })).toBe(true);
+    // Settings that show already, that Google can't read either, or that are already Google's are left alone.
+    for (const props of [
+      OSM,
+      GOOGLE,
+      {},
+      { provider: 'openstreetmap', address: '12 Harbour Street', latitude: '51.4545' },
+      { provider: 'openstreetmap', address: 'https://maps.app.goo.gl/abc123' },
+      { provider: 'openstreetmap', latitude: '91', longitude: '0' }
+    ])
+      expect(showsWithGoogle(props), JSON.stringify(props)).toBe(false);
   });
 
   it('says which map setting keeps the map from showing, and where a map loads from', () => {
