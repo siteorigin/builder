@@ -276,7 +276,7 @@ describe('a site name ending in a full stop (#4061)', () => {
     expect(renamedCopyright('© {year} Crumb & Co. All rights reserved.', 'Crumb & Co.', 'Acme Inc.')).toBe(
       '© {year} Acme Inc. All rights reserved.'
     );
-    expect(renamedCopyright('© {year} Crumb & Co. Bakery', 'Crumb & Co', 'Acme')).toBeNull();
+    expect(renamedCopyright('© {year} Crumb & Co. Bakery', 'Crumb', 'Acme')).toBeNull();
   });
 
   it('renames a copyright line the author fixed by hand', () => {

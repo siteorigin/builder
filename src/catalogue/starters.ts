@@ -216,7 +216,10 @@ export function createStarterState(
       return site.nav.map((n, i) => ({ id: `i${i + 1}`, label: n.label, link: pageLink(n.pageId) }));
     };
     if (header) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));
-    if (footer) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, links: links(footer), copyright: fillSiteName('© {year} {siteName}.', siteName) }));
+    if (footer)
+      s.site.shell.footer = tree(
+        inst(s, 'shell.footer', { siteName, links: links(footer), copyright: fillSiteName('© {year} {siteName}.', siteName) })
+      );
     markStarterPages(s);
     s.manifest.starterSite = starterSiteMark(s);
     return s;
