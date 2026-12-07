@@ -917,7 +917,16 @@ describe('a live session hosted by the open project', () => {
     // saved over the published entry, so it is refused.
     const session = c.session!;
     let release!: () => void;
-    const saving = session.exclusive(() => new Promise<void>((done) => (release = done)));
+    let saving!: Promise<void>;
+    await new Promise<void>((started) => {
+      saving = session.exclusive(
+        () =>
+          new Promise<void>((done) => {
+            release = done;
+            started();
+          })
+      );
+    });
     const publishing = session.apply(
       { operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', draft: false, publishedAt: '2026-06-01' }] },
       { label: 'Publish post', source: 'user' }

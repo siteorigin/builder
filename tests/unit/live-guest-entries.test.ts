@@ -24,7 +24,7 @@ const asset = (id: string): AssetRecord => ({
   createdAt: '2026-01-01T00:00:00.000Z'
 });
 
-/** A blank site with a blog holding a published post and a draft, and a structured collection of services with fields. */
+/** A blank site with a blog holding a published post and a draft, both pictured, and a structured collection of services with fields. */
 function project(): ProjectState {
   let state = createStarterState('blank', 'Guests', false);
   state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
@@ -39,7 +39,7 @@ function project(): ProjectState {
       featuredImage: 'pic1'
     },
     { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans', featuredImage: 'pic1' },
     {
       type: 'collection.create',
       collectionId: 'services',
