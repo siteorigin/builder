@@ -246,7 +246,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
         );
         await item(page).click();
         await importDialog(page).waitFor();
-        expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Journal').count()).toBe(1);
+        expect(await importDialog(page).getByText('goes into the site’s pages, and any posts into Journal').count()).toBe(1);
         const formats = await importDialog(page).locator('.import-dialog-formats').textContent();
         expect(formats).toContain('Its pages come in as pages of the site.');
         expect(formats).not.toContain('left out');
