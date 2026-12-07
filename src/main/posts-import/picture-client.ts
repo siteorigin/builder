@@ -5,12 +5,11 @@
  * backup can't hold the editor up. Like the review's read it is pulled a picture at a time: the reader writes the one
  * picture asked for into a private folder made for the import, which is read back here and removed before the next is
  * asked for, so no more than one picture is ever held at once. The reader is ended when the import closes the
- * pictures, when a request makes no progress for `idleMs`, and when the project no longer wants it (`stop()`).
+ * pictures, when a request is not answered within `requestMs`, and when the project no longer wants it (`stop()`).
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { readRegularBytes } from '../regular-file';
-import { READ_IDLE_MS } from './client';
 import type { PictureBytes, PictureReader } from './pictures';
 import type { PictureOrigin } from './source';
 
@@ -29,14 +28,15 @@ export type PictureRequest =
 
 /** The import reader's answers to a PictureRequest. */
 export type PictureReply =
-  /** Still working on request `id`: said while it works, so one that takes long is not taken for one that is stuck. */
-  | { id: number; busy: true }
   /** The archive is open, or the picture is written: its name as the archive spells it. */
-  | { id: number; ok: true; name?: string }
-  | { id: number; ok: false; error: string };
+  { id: number; ok: true; name?: string } | { id: number; ok: false; error: string };
 
-/** How often the import reader says it is still working on a picture request. */
-export const PICTURE_BUSY_EVERY_MS = 5_000;
+/**
+ * How long one request may take: opening an archive (its password checked) or reading one picture of at most
+ * MAX_PICTURE_BYTES takes seconds. A reader still saying it is alive is not enough, since one waiting on a disk that
+ * stopped answering is alive too: a request not answered by then is taken as stuck, and its reader is ended.
+ */
+export const PICTURE_REQUEST_MS = 120_000;
 
 /** The import reader's process as the picture client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface PictureHandle {
@@ -51,8 +51,8 @@ export interface ArchivePictures {
   /**
    * The pictures of the archive `origin` records, opened in an import reader of their own: with `password` when it is
    * protected, the one its review was read with, each picture read back through a private folder made inside `root`
-   * (the folder reviews are kept in, whose leftovers a later run sweeps). Rejects as opening it here would (the archive changed after the
-   * review, the password is wrong, it is damaged), with a reason the author can read.
+   * (the folder reviews are kept in, whose leftovers a later run sweeps). Rejects as opening it here would (the archive
+   * changed after the review, the password is wrong, it is damaged), with a reason the author can read.
    */
   open(origin: ArchiveOrigin, password: string | undefined, root: string): Promise<PictureReader>;
   /** End every archive's reader; whatever each was asked rejects, and each opened reader reads nothing more. */
@@ -64,8 +64,8 @@ const isName = (name: unknown): name is string => typeof name === 'string' && na
 /** How long a reader that was ended is waited for to exit before its folder is removed anyway. */
 const EXIT_WAIT_MS = 2_000;
 
-export function createArchivePictures(spawn: () => PictureHandle, opts: { idleMs?: number } = {}): ArchivePictures {
-  const idleMs = opts.idleMs ?? READ_IDLE_MS;
+export function createArchivePictures(spawn: () => PictureHandle, opts: { requestMs?: number } = {}): ArchivePictures {
+  const requestMs = opts.requestMs ?? PICTURE_REQUEST_MS;
   const live = new Set<() => void>();
   return {
     async open(origin, password, root) {
@@ -77,10 +77,15 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { idleMs
       /** The request being answered: one at a time, in order. */
       let pending: { id: number; settle: (reply: Extract<PictureReply, { ok: boolean }> | Error) => void } | null = null;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      /** Rejects once it is ended, so nothing waits on its folder past that. */
+      let halt!: (why: Error) => void;
+      const halted = new Promise<never>((_, reject) => (halt = reject));
+      halted.catch(() => undefined);
       /** End it for `why`: its reader ended, waited for, and its folder removed once it is gone (`finished`). */
       const end = (why: Error): Promise<void> => {
         if (ended) return finished;
         ended = why;
+        halt(why);
         live.delete(stop);
         clearTimeout(timer);
         if (w) {
@@ -128,17 +133,8 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { idleMs
       exited = new Promise<void>((done) => reader.on('exit', () => done()));
       let ids = 0;
       let files = 0;
-      const idle = () => {
-        clearTimeout(timer);
-        timer = setTimeout(
-          () =>
-            void end(new Error(`reading ${origin.place} made no progress for ${Math.round(idleMs / 1000)} seconds, so it was stopped.`)),
-          idleMs
-        );
-      };
       reader.on('message', (m) => {
         if (!m || !pending || m.id !== pending.id) return;
-        if ('busy' in m) return idle();
         clearTimeout(timer);
         const p = pending;
         pending = null;
@@ -159,7 +155,10 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { idleMs
               else reject(new Error(typeof r.error === 'string' && r.error ? r.error : `${origin.place} could not be read.`));
             }
           };
-          idle();
+          timer = setTimeout(
+            () => void end(new Error(`reading ${origin.place} took more than ${Math.round(requestMs / 1000)} seconds, so it was stopped.`)),
+            requestMs
+          );
           try {
             reader.postMessage({ id, ...body } as PictureRequest);
           } catch {
@@ -184,20 +183,33 @@ export function createArchivePictures(spawn: () => PictureHandle, opts: { idleMs
           inTurn(async (): Promise<PictureBytes> => {
             const n = ++files;
             const file = join(staging!, String(n));
+            let got: PictureBytes;
             try {
-              const got = await ask({ read: { path, ...(stamp === undefined ? {} : { stamp }), maxBytes, n } });
-              if (!isName(got.name)) throw new Error(`${origin.place} could not be read.`);
-              // Never more than was asked for, nor through a link put in its place.
-              const bytes = await readRegularBytes(file, maxBytes).catch(() => {
-                throw new Error(`${origin.place} could not be read.`);
-              });
-              // Stopped while it was read back: nothing more of it is taken.
-              if (ended) throw ended;
-              return { bytes, name: got.name };
+              const { name } = await ask({ read: { path, ...(stamp === undefined ? {} : { stamp }), maxBytes, n } });
+              if (!isName(name)) throw new Error(`${origin.place} could not be read.`);
+              // Never more than was asked for, nor through a link put in its place; and not waited on once stopped.
+              const bytes = await Promise.race([
+                readRegularBytes(file, maxBytes).catch(() => {
+                  throw new Error(`${origin.place} could not be read.`);
+                }),
+                halted
+              ]);
+              got = { bytes, name };
             } finally {
-              // Whatever was written for it, a part of it included, goes before the next is asked for.
-              await fs.rm(file, { force: true }).catch(() => undefined);
+              // Whatever was written for it, a part of it included, goes before the next is asked for. One that can't
+              // be removed (held by another program) ends the reading, so a second picture never lies beside it.
+              const removed = await Promise.race([
+                fs.rm(file, { force: true, maxRetries: 5, retryDelay: 100 }).then(
+                  () => true,
+                  () => false
+                ),
+                halted.catch(() => true)
+              ]);
+              if (!removed) await end(new Error(`${origin.place} could not be read: a picture read from it could not be removed.`));
             }
+            // Stopped or closed while it was read back: nothing more of it is taken.
+            if (ended) throw ended;
+            return got;
           }),
         close: () => end(new Error('the pictures were closed.'))
       };

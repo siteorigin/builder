@@ -3,7 +3,7 @@
  * password checked, and each picture written to a private folder a picture at a time, read back and removed there,
  * behaving as reading it in place did, and ended when it is closed, stopped, stuck or gone.
  */
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,7 @@ import { readWpressBackup } from '../../src/main/posts-import/wpress-backup';
 import { archiveStamp } from '../../src/main/posts-import/files';
 import {
   createArchivePictures,
+  isArchiveOrigin,
   type ArchiveOrigin,
   type PictureHandle,
   type PictureReply,
@@ -127,11 +128,13 @@ describe('an archive’s pictures read in the import reader (#4283)', () => {
         expect(readdirSync(staging)).toEqual([]);
       }
       const m = source.media.find((x) => x.path)!;
-      // Only the member the review found where it found it, and no more of it than is allowed: said as before.
+      // Only the member the review found where it found it, and no more of it than is allowed: said as before, and
+      // nothing left behind for a picture refused.
       await expect(reader.read('uploads/2019/03/other.jpg', m.stamp, 1024)).rejects.toThrow(
         'it is not the picture the review found in the backup.'
       );
       await expect(reader.read(m.path!, m.stamp, 2)).rejects.toThrow('it is larger than 0 MB.');
+      expect(readdirSync(staging)).toEqual([]);
       // A refusal leaves the reader reading.
       expect((await reader.read(m.path!, m.stamp, 1024)).bytes.length).toBe(4);
     } finally {
@@ -204,7 +207,8 @@ describe('an archive’s pictures read in the import reader (#4283)', () => {
     }
     const reader = await pictures.open(source.pictures as ArchiveOrigin, PASSWORD, ROOT);
     try {
-      expect((await reader.read(m.path!, m.stamp, 1000)).bytes.toString()).toMatch(/^(loaf|snow)$/);
+      const bytes = PICTURES[m.path!.slice('uploads/'.length) as keyof typeof PICTURES];
+      expect(await reader.read(m.path!, m.stamp, 1000)).toEqual({ bytes, name: m.path!.split('/').pop() });
     } finally {
       await reader.close();
     }
@@ -214,7 +218,21 @@ describe('an archive’s pictures read in the import reader (#4283)', () => {
 const m0 = (s: ParsedSource) => s.media.find((m) => m.path)!.path!;
 
 describe('the archive pictures client (#4283)', () => {
-  const ORIGIN: ArchiveOrigin = { kind: 'wpress', place: 'the backup', file: '/x/site.wpress', stamp: 's', compression: null };
+  const ORIGIN: ArchiveOrigin = {
+    kind: 'wpress',
+    place: 'the backup',
+    file: '/x/site.wpress',
+    stamp: 's',
+    compression: null,
+    encrypted: false
+  };
+
+  it('takes a ZIP file’s and a backup’s pictures, never a folder’s, which is read where it is', () => {
+    expect(isArchiveOrigin(ORIGIN)).toBe(true);
+    expect(isArchiveOrigin({ kind: 'zip', place: 'the ZIP file', file: '/x/a.zip', stamp: 's', prefix: '' })).toBe(true);
+    expect(isArchiveOrigin({ kind: 'zip', place: 'the backup', file: '/x/a.daf', stamp: 's', prefix: '', encrypted: true })).toBe(true);
+    expect(isArchiveOrigin({ kind: 'folder', place: 'the chosen folder', root: '/x', realRoot: '/x' })).toBe(false);
+  });
 
   /** A reader that answers as `reply` says, or not at all. */
   function fake(reply: (m: PictureRequest, w: { send: (r: unknown) => void; exit: () => void; staging?: string }) => void) {
@@ -234,34 +252,70 @@ describe('the archive pictures client (#4283)', () => {
     return { spawn, state };
   }
 
-  it('ends a reader that stops saying it is working, but not one that keeps saying so', async () => {
-    const opened = (m: PictureRequest, w: { send: (r: unknown) => void }) => 'open' in m && (w.send({ id: m.id, ok: true }), true);
-    const stuck = fake((m, w) => void opened(m, w));
-    const reader = await createArchivePictures(stuck.spawn, { idleMs: 30 }).open(ORIGIN, undefined, ROOT);
+  it('ends a reader that doesn’t answer in time, however alive it is, and reads nothing more from it', async () => {
+    const stuck = fake((m, w) => 'open' in m && w.send({ id: m.id, ok: true }));
+    const reader = await createArchivePictures(stuck.spawn, { requestMs: 30 }).open(ORIGIN, undefined, ROOT);
     await expect(reader.read('uploads/a.jpg', '1:1:', 10)).rejects.toThrow(
-      'reading the backup made no progress for 0 seconds, so it was stopped.'
+      'reading the backup took more than 0 seconds, so it was stopped.'
     );
     expect(stuck.state.killed).toBe(1);
     await vi.waitFor(() => expect(existsSync(stuck.state.staging)).toBe(false));
-    // Nothing more is read from it.
-    await expect(reader.read('uploads/a.jpg', '1:1:', 10)).rejects.toThrow('made no progress');
+    await expect(reader.read('uploads/a.jpg', '1:1:', 10)).rejects.toThrow('took more than');
 
-    const busy = fake((m, w) => {
-      if (opened(m, w)) return;
-      let beats = 0;
-      const t = setInterval(() => {
-        if (++beats < 5) return w.send({ id: m.id, busy: true });
-        clearInterval(t);
-        writeFileSync(join(w.staging!, String((m as Extract<PictureRequest, { read: unknown }>).read.n)), 'abc');
+    // Each request has its time of its own: several in a row, each in time, are read.
+    const steady = fake((m, w) => {
+      if ('open' in m) return w.send({ id: m.id, ok: true });
+      setTimeout(() => {
+        writeFileSync(join(w.staging!, String(m.read.n)), 'abc');
         w.send({ id: m.id, ok: true, name: 'a.jpg' });
       }, 20);
     });
-    const slow = await createArchivePictures(busy.spawn, { idleMs: 50 }).open(ORIGIN, undefined, ROOT);
+    const slow = await createArchivePictures(steady.spawn, { requestMs: 200 }).open(ORIGIN, undefined, ROOT);
     try {
-      expect(await slow.read('uploads/a.jpg', '1:1:', 10)).toEqual({ bytes: Buffer.from('abc'), name: 'a.jpg' });
+      for (let i = 0; i < 4; i++)
+        expect(await slow.read('uploads/a.jpg', '1:1:', 10)).toEqual({ bytes: Buffer.from('abc'), name: 'a.jpg' });
     } finally {
       await slow.close();
     }
+  });
+
+  it('removes what a refused read left, and stops reading once a picture read back can’t be removed', async () => {
+    const { spawn, state } = fake((m, w) => {
+      if ('open' in m) return w.send({ id: m.id, ok: true });
+      const at = join(w.staging!, String(m.read.n));
+      if (m.read.path === 'uploads/part.jpg') {
+        // Part of it written, then refused.
+        writeFileSync(at, 'ab');
+        return w.send({ id: m.id, ok: false, error: 'it is damaged in the backup.' });
+      }
+      // Something that can't be removed as a file is: a folder holding one.
+      mkdirSync(at);
+      writeFileSync(join(at, 'x'), 'x');
+      w.send({ id: m.id, ok: true, name: 'a.jpg' });
+    });
+    const reader = await createArchivePictures(spawn).open(ORIGIN, undefined, ROOT);
+    await expect(reader.read('uploads/part.jpg', undefined, 10)).rejects.toThrow('it is damaged in the backup.');
+    expect(readdirSync(state.staging)).toEqual([]);
+    await expect(reader.read('uploads/a.jpg', undefined, 10)).rejects.toThrow('the backup could not be read.');
+    expect(state.killed).toBe(1);
+    await expect(reader.read('uploads/b.jpg', undefined, 10)).rejects.toThrow(
+      'the backup could not be read: a picture read from it could not be removed.'
+    );
+    await vi.waitFor(() => expect(existsSync(state.staging)).toBe(false));
+  });
+
+  it('takes nothing read back once the import is stopped', async () => {
+    let pictures!: ReturnType<typeof createArchivePictures>;
+    const { spawn } = fake((m, w) => {
+      if ('open' in m) return w.send({ id: m.id, ok: true });
+      writeFileSync(join(w.staging!, String(m.read.n)), 'abc');
+      w.send({ id: m.id, ok: true, name: 'a.jpg' });
+      // Stopped as the answer arrives, before what it wrote is read back.
+      queueMicrotask(() => pictures.stop());
+    });
+    pictures = createArchivePictures(spawn);
+    const reader = await pictures.open(ORIGIN, undefined, ROOT);
+    await expect(reader.read('uploads/a.jpg', undefined, 10)).rejects.toThrow('the import was stopped.');
   });
 
   it('refuses what a reader says it wrote unless it is a plain name and no more than was asked for', async () => {
@@ -288,7 +342,7 @@ describe('the archive pictures client (#4283)', () => {
     expect(gone.state.killed).toBe(1);
 
     const silent = fake((m, w) => 'open' in m && w.send({ id: m.id, ok: true }));
-    const pictures = createArchivePictures(silent.spawn, { idleMs: 60_000 });
+    const pictures = createArchivePictures(silent.spawn, { requestMs: 60_000 });
     const opened = await pictures.open(ORIGIN, undefined, ROOT);
     const reading = opened.read('uploads/a.jpg', undefined, 10);
     // Opening one stopped too: it never answers.

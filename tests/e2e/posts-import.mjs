@@ -4,8 +4,10 @@
 // apart by what they hold, reviewed, cancelled once, then imported as one change that Undo takes back and Redo brings
 // again. Pictures become library images with their responsive copies, old WordPress addresses keep working, and
 // nothing unsafe arrives. A hostile export (entity expansion) is refused while the editor keeps answering, and a file
-// Import can't read is named in the dialog. The static website has the imported blog, its redirects and its sitemap.
+// Import can't read is named in the dialog. The static website has the imported blog, its redirects and its sitemap. A ZIP
+// file of the export with its uploads, imported into a second project, brings its pictures from inside it (#4283).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -314,6 +316,37 @@ assert.ok(
   `the sitemap lists the imported post: ${sitemap}`
 );
 assert.ok(!sitemap.includes('summer-plans'), 'and never a draft');
+
+step('a ZIP file of the export and its uploads brings its pictures, read from inside it by the import reader (#4283)');
+const zipped = join(WORK, 'riverside-export.zip');
+execFileSync('zip', ['-r', '-q', zipped, '.'], { cwd: wp });
+await createProject(win, { name: 'Archive Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+await win.locator('.rail [aria-label="Content"]').click();
+await chooseImport({ dialog: 'open', selection: 'file', paths: [zipped] });
+await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
+assert.match(await modal.locator('.import-summary').innerText(), /Pictures\s+3 found, 1 missing/);
+await modal.getByTestId('post-import-confirm').click();
+await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
+await modal.getByRole('button', { name: 'Close' }).last().click();
+await modal.waitFor({ state: 'detached' });
+await eventually(async () =>
+  assert.deepEqual(
+    Object.values((await snapshot()).state.assets.assets)
+      .map((a) => a.originalName)
+      .sort(),
+    ['loaf.jpg', 'snow.jpg', 'tart.png'],
+    'each picture comes from inside the ZIP file'
+  )
+);
+// Its reader's private folder for the pictures is gone with it.
+const reviews = join(await app.evaluate(({ app: electron }) => electron.getPath('userData')), 'post-reviews');
+await eventually(async () =>
+  assert.deepEqual(
+    (existsSync(reviews) ? readdirSync(reviews) : []).filter((n) => n.startsWith('pictures-')),
+    [],
+    'nothing of the pictures is left behind'
+  )
+);
 
 assert.deepEqual(errors, [], `no errors in the editor: ${errors.join('\n')}`);
 await app.close();

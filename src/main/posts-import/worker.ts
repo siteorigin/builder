@@ -7,7 +7,7 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { throttledProgress, type ReadReply, type ReadRequest } from './client';
-import { PICTURE_BUSY_EVERY_MS, type PictureReply, type PictureRequest } from './picture-client';
+import type { PictureReply, PictureRequest } from './picture-client';
 import { openPictures, type PictureReader } from './pictures';
 import { readWordPress, type WordPressRead } from './wxr';
 import { readWordPressDump } from './wordpress-dump';
@@ -124,9 +124,6 @@ let pictures: { reader: PictureReader; staging: string } | null = null;
  * only ever one at a time, so the main process reads it back and removes it before asking for the next.
  */
 async function servePictures(m: PictureRequest): Promise<void> {
-  // Said while it works: checking a password or reading a large picture takes a while, and a reader that says nothing
-  // is ended as stuck.
-  const busy = setInterval(() => port.postMessage({ id: m.id, busy: true }), PICTURE_BUSY_EVERY_MS);
   try {
     if ('open' in m) {
       // One archive's pictures at a time: the reader started for them is ended with them, so an earlier one is let go.
@@ -144,7 +141,5 @@ async function servePictures(m: PictureRequest): Promise<void> {
     port.postMessage({ id: m.id, ok: true, name });
   } catch (e) {
     port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : 'The picture could not be read.' });
-  } finally {
-    clearInterval(busy);
   }
 }
