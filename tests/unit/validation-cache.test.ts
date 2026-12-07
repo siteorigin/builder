@@ -399,7 +399,15 @@ describe('a page’s contrast and layout advice kept through edits of what it do
     one.rootIds.push('n_card', 'n_badge');
     st = apply(st, [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'A post', publishedAt: '2026-01-02', draft: false, body: ['Words.'] }
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        title: 'A post',
+        publishedAt: '2026-01-02',
+        draft: false,
+        body: ['Words.']
+      }
     ] as EditOperation[]);
     return st;
   }
@@ -435,8 +443,16 @@ describe('a page’s contrast and layout advice kept through edits of what it do
   it('works each out again when something it reads changes', () => {
     const s = advised();
     const edits: Array<[string, (st: ProjectState) => ProjectState, { contrast: boolean; layout: boolean }]> = [
-      ['a site style', (st) => apply(st, [{ type: 'token.set', tokenId: 'color.text', value: '#111111' } as EditOperation]), { contrast: false, layout: true }],
-      ['the site stylesheet', (st) => ({ ...st, site: { ...st.site, globalCss: 'p { letter-spacing: 0.01em; }' } }), { contrast: false, layout: true }],
+      [
+        'a site style',
+        (st) => apply(st, [{ type: 'token.set', tokenId: 'color.text', value: '#111111' } as EditOperation]),
+        { contrast: false, layout: true }
+      ],
+      [
+        'the site stylesheet',
+        (st) => ({ ...st, site: { ...st.site, globalCss: 'p { letter-spacing: 0.01em; }' } }),
+        { contrast: false, layout: true }
+      ],
       [
         'the library',
         (st) => apply(st, [{ type: 'asset.update', assetId: IMAGE.id, name: 'Renamed photo' } as EditOperation]),

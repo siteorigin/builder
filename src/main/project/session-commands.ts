@@ -330,9 +330,17 @@ export function diagnostics(session: CommandsHost): Diagnostic[] {
   }
 }
 
-/** The advice Project health shows of the open project's state, when it has been worked out already (adviceOf). */
-export function adviceReady(session: CommandsHost): AdviceValidation | undefined {
-  return session.checksOf(session.state).advice;
+/**
+ * The advice Project health shows of the open project's state (adviceOf), when it has been worked out already, or
+ * when it is quick to work out: the state is validated in the context of `since`, a state whose advice was worked
+ * out, so only the documents changed since are checked again (an edit of one page's content). Undefined when every
+ * page would be checked again (#4292).
+ */
+export function adviceReady(session: CommandsHost, since?: ProjectState): AdviceValidation | undefined {
+  const state = session.state;
+  const known = session.checksOf(state).advice;
+  if (known || !since || since === state || !session.validation.shareParts(since, state)) return known;
+  return adviceOf(session, state);
 }
 
 /**
@@ -343,7 +351,11 @@ export function adviceReady(session: CommandsHost): AdviceValidation | undefined
 export function diagnosticsWith(session: CommandsHost, advice: AdviceValidation): Diagnostic[] {
   try {
     const missing = session.missingCode();
-    const problems = withoutKeptSamples(problemsWith(session, session.state, advice), session.keptSamples.kept, session.keptSamples.fixtures);
+    const problems = withoutKeptSamples(
+      problemsWith(session, session.state, advice),
+      session.keptSamples.kept,
+      session.keptSamples.fixtures
+    );
     return missing.length ? [...missing, ...problems] : problems;
   } catch (e) {
     if (session.readOnly) return [];

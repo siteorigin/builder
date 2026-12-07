@@ -66,14 +66,14 @@ function safeUsages(s: ProjectSession): Record<string, number> {
 const NO_ADVICE: AdviceValidation = [[], []];
 
 /**
- * A state whose advice the editor waits for (#4292), in the opening, with the sample content kept and under the theme
- * packs it was asked for with, and the turn that works it out (null once that turn has come).
+ * A state whose advice the editor waits for (#4292), in the opening and under the theme packs it was asked for in, and
+ * the turn that works it out (null once that turn has come). The sample content kept is not part of it: every snapshot
+ * leaves out what is kept as it is when it is made, whatever advice it shows.
  */
 interface AdviceWait {
   session: ProjectSession;
   opening: string;
   state: ProjectState;
-  kept: object;
   packs: number;
   turn: NodeJS.Immediate | null;
 }
@@ -108,10 +108,10 @@ export class SnapshotFeed {
   private feedTo: WebContents | null = null;
 
   /**
-   * The advice the editor was last shown worked out for its state, by session and with its opening: it stands in for
-   * that of a state not worked out yet (healthOf). Weakly, so it goes with its project and never keeps it.
+   * The advice the editor was last shown worked out for its state, by session, with that state and its opening: it
+   * stands in for that of a state not worked out yet (healthOf). Weakly, so it goes with its project and never keeps it.
    */
-  private advised = new WeakMap<ProjectSession, { opening: string; advice: AdviceValidation }>();
+  private advised = new WeakMap<ProjectSession, { opening: string; state: ProjectState; advice: AdviceValidation }>();
 
   /** The state whose advice the editor is to be sent once it is worked out (healthOf), if any. */
   private adviceWait: AdviceWait | null = null;
@@ -167,21 +167,23 @@ export class SnapshotFeed {
    * Project health's problems in the open project (ProjectSession.diagnostics). For the editor (`feed`), an edit that
    * changes what every page is checked against (the site styles, the components, the collections, a page's title)
    * leaves the advice to work out across the whole site (#4292): its checks of this state are sent at once, with the
-   * advice the editor was last shown, and the advice is worked out on the next turn and sent then. The advice is only
-   * ever Project health's: what a save gate checks is worked out as the edit is made. A project open read-only, or
-   * one closing, is checked whole, as it is shown.
+   * advice the editor was last shown, and the advice is worked out on the next turn and sent then. An edit of one
+   * page's content has its advice at once, as only that page is checked again. The advice is only ever Project
+   * health's: what a save gate checks is worked out as the edit is made. A project open read-only, or one closing, is
+   * checked whole, as it is shown.
    */
   private healthOf(s: ProjectSession, feed: boolean): Diagnostic[] {
     const opening = this.peers.lifecycle.workspaceKey;
     if (!feed || !opening || s.readOnly) return s.diagnostics();
-    const ready = s.adviceReady();
+    const shown = this.advised.get(s);
+    const had = shown?.opening === opening ? shown : undefined;
+    const ready = s.adviceReady(had?.state);
     if (ready) {
-      this.advised.set(s, { opening, advice: ready });
+      this.advised.set(s, { opening, state: s.state, advice: ready });
       return s.diagnostics();
     }
     this.awaitAdvice(s, opening);
-    const shown = this.advised.get(s);
-    return s.diagnosticsWith(shown?.opening === opening ? shown.advice : NO_ADVICE);
+    return s.diagnosticsWith(had?.advice ?? NO_ADVICE);
   }
 
   /**
@@ -191,25 +193,21 @@ export class SnapshotFeed {
    */
   private awaitAdvice(s: ProjectSession, opening: string) {
     const wait = this.adviceWait;
-    const [state, kept, packs] = [s.state, s.samplesKept, packsGeneration()];
-    if (wait && wait.session === s && wait.opening === opening && wait.state === state && wait.kept === kept && wait.packs === packs)
-      return;
-    this.adviceWait = { session: s, opening, state, kept, packs, turn: wait?.turn ?? setImmediate(() => this.settleAdvice()) };
+    const [state, packs] = [s.state, packsGeneration()];
+    if (wait && wait.session === s && wait.opening === opening && wait.state === state && wait.packs === packs) return;
+    this.adviceWait = { session: s, opening, state, packs, turn: wait?.turn ?? setImmediate(() => this.settleAdvice()) };
   }
 
-  /** The advice the editor waits for, worked out and sent, while it is still that of the open project as it is now. */
+  /**
+   * The advice the editor waits for, worked out (under the theme packs loaded now) and sent, while its state is still
+   * the open project's in the same opening. One a later change replaced waits for that change's snapshot.
+   */
   private settleAdvice() {
     const wait = this.adviceWait;
     if (!wait) return;
     wait.turn = null;
-    const current = () =>
-      this.context.session === wait.session &&
-      this.peers.lifecycle.workspaceKey === wait.opening &&
-      wait.session.state === wait.state &&
-      wait.session.samplesKept === wait.kept &&
-      packsGeneration() === wait.packs;
-    if (!current()) {
-      if (this.adviceWait === wait) this.adviceWait = null;
+    if (this.context.session !== wait.session || this.peers.lifecycle.workspaceKey !== wait.opening || wait.session.state !== wait.state) {
+      this.adviceWait = null;
       return;
     }
     try {
@@ -219,7 +217,7 @@ export class SnapshotFeed {
       console.warn(`Project health's advice could not be worked out: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    if (this.adviceWait === wait) this.adviceWait = null;
+    this.adviceWait = null;
     try {
       this.sendSnapshot();
     } catch (e) {

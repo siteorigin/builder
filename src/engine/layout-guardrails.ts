@@ -293,7 +293,9 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
         return [];
       }
     };
-    for (const d of keep && themeCss === undefined ? keep.treeReading({ owner, tree, label }, 'guardrails', reads, guardrails) : guardrails())
+    for (const d of keep && themeCss === undefined
+      ? keep.treeReading({ owner, tree, label }, 'guardrails', reads, guardrails)
+      : guardrails())
       out.push(d);
   }
   return out;

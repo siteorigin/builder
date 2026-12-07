@@ -105,7 +105,7 @@ function sameContext(a: ProjectState, b: ProjectState): boolean {
  * never changed after they are made come here, as the session's are.
  */
 export class ValidationCache {
-  private keepers = new WeakMap<ProjectState, { keeper: Keeper; themes: unknown }>();
+  private keepers = new WeakMap<ProjectState, { keeper: Keeper; themes: unknown; context: Context }>();
   private last?: { state: ProjectState; themes: unknown; cards: string; context: Context };
   private trees = new WeakMap<NodeTree, { context: Context; kept: Map<string, unknown> }>();
   /** The parts kept by what they read (Keeper.sharedReading): one each, the last worked out. */
@@ -164,8 +164,20 @@ export class ValidationCache {
         );
       }
     };
-    this.keepers.set(state, { keeper, themes });
+    this.keepers.set(state, { keeper, themes, context });
     return keeper;
+  }
+
+  /**
+   * Whether `b` is validated in the context `a` was (the same theme packs, the same cards broken, and every part of
+   * the project but the pages' trees the same): then a validation of `b` uses again each part a validation of `a`
+   * worked out for a document both hold, and works out only the documents that changed.
+   */
+  shareParts(a: ProjectState, b: ProjectState): boolean {
+    const context = this.keepers.get(a)?.context;
+    if (!context) return false;
+    this.keeper(b);
+    return this.keepers.get(b)?.context === context;
   }
 
   /**
