@@ -1131,6 +1131,9 @@ describe('SEO and performance', () => {
     placed.overrides = { container: { base: { layout: 'row' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe('720px');
+    // Values saved with spaces around them read as the stylesheet writes them.
+    placed.overrides = { container: { base: { layout: ' row ' } } } as never;
+    expect(sizesOf({ maxWidth: '720px', objectFit: ' cover ' } as never)).toBe(null);
     // A grid can stretch it to a row height of its own too.
     placed.overrides = { container: { base: { layout: 'grid', columns: 2, gridAutoRows: '1200px', align: 'stretch' } } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
@@ -1151,6 +1154,11 @@ describe('SEO and performance', () => {
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
     page.nodes.n_wrap.styles = { base: { customCss: 'display: flex' } };
     expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // Scaled, by the wrapper or by itself, the picture shows wider than its cap.
+    page.nodes.n_wrap.styles = { base: { customCss: 'transform: scale(2)' } };
+    expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe(null);
+    page.nodes.n_wrap.styles = {};
+    expect(sizesOf({ maxWidth: '720px', scale: 2 })).toBe(null);
     page.nodes.n_wrap.styles = { base: { customCss: 'opacity: 0.9' } };
     expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
     // Flow is a block, which never stretches the image either.

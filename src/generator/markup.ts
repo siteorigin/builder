@@ -2018,16 +2018,22 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         (typeof st?.customCss === 'string' &&
           st.customCss.split(';').some((d) => d.trim() && !PAINT_ONLY_CSS.test(d.split(':')[0].trim().toLowerCase())))
     );
+  /** A keyword style value as the stylesheet writes it, trimmed. */
+  const word = (v: unknown) => (typeof v === 'string' ? v.trim() : v);
+  // Past the Section's slot, the image's parent is the element around it there, or else the Section's Container. Its
+  // own custom layout or container width styles, and a scale of the image's own, can make it wider than its cap.
+  const unreadParent: SizingBox | undefined = unread
+    ? (parentBox ?? [{ styles: unread.placement.overrides?.container ?? {}, tier: 2 }])
+    : undefined;
+  if (unreadParent?.some((l) => relaidOut(l.styles))) return null;
   /**
    * The layout of the image's parent in a range. Past the Section's slot, '?' unless it is plainly a block or a
-   * column (a row or a grid can stretch the image's height): the element around the image there, or else the
-   * Section's Container, a column unless its placement lays it out otherwise.
+   * column (a row or a grid can stretch the image's height); the Section's Container is a column unless its
+   * placement lays it out otherwise.
    */
   const parentLayout = (range: SizeRange): unknown => {
-    if (!unread) return parentBox ? boxStyle(parentBox, 'layout', range) : undefined;
-    const box: SizingBox = parentBox ?? [{ styles: unread.placement.overrides?.container ?? {}, tier: 2 }];
-    if (box.some((l) => relaidOut(l.styles))) return '?';
-    const layout = boxStyle(box, 'layout', range) ?? (parentBox ? undefined : 'stack');
+    if (!unreadParent) return parentBox ? word(boxStyle(parentBox, 'layout', range)) : undefined;
+    const layout = word(boxStyle(unreadParent, 'layout', range)) ?? (parentBox ? undefined : 'stack');
     return layout === 'row' || layout === 'grid' ? '?' : layout;
   };
   // A container width range can change how wide a box on the way is, or how much of the picture a crop needs, at a
@@ -2112,7 +2118,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     // A cropped picture: a fixed height needs the width that height gives the picture; otherwise the aspect ratio
     // its box is cut to does.
     let floor = 0;
-    const fit = boxStyle(boxes[0], 'objectFit', range) ?? 'cover';
+    const fit = word(boxStyle(boxes[0], 'objectFit', range)) ?? 'cover';
+    if (unread && Number(boxStyle(boxes[0], 'scale', range)) > 1) return null;
     const height = boxStyle(boxes[0], 'height', range) === 'auto' ? undefined : boxStyle(boxes[0], 'height', range);
     const minHeight = boxStyle(boxes[0], 'minHeight', range);
     const ratioValue = boxStyle(boxes[0], 'aspectRatio', range);
