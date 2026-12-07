@@ -257,27 +257,25 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     // What a control is described by, in order: its visible note, then its explanation.
     const described = (selector: string) =>
       page.evaluate(
-        (sel) =>
-          (document.querySelector(sel)?.getAttribute('aria-describedby') ?? '')
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((id) => document.getElementById(id)?.textContent ?? ''),
-        selector
-      );
+        `(document.querySelector(${JSON.stringify(selector)})?.getAttribute('aria-describedby') ?? '').split(/\\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '')`
+      ) as Promise<string[]>;
     const ADDS = 'Local business adds opening hours, service area, map position and more';
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
     await landed('site-identity-kind');
-    // A business starter's kind is unset: the note under Published by says what choosing Local business adds, seen
-    // without opening anything, and its explanation lists all of it.
+    // A new site's kind is unset, as the business starter's is: the note under Published by says what choosing Local
+    // business adds, seen without opening anything, and its explanation lists all of it.
     await expect.poll(() => page.getByText(ADDS, { exact: true }).isVisible()).toBe(true);
     const [note, info] = await described('#site-identity-kind');
     expect(note).toBe(ADDS);
     expect(info).toMatch(/Choose Local business .* opening hours, a service area, the business type, a price range, the map position/);
     // An organization still hears of it; a local business is shown the fields themselves, and a person isn't one.
+    expect(await page.locator('#site-identity-kind').inputValue()).toBe('');
     await identity({ kind: 'Organization' });
-    await expect.poll(async () => (await described('#site-identity-kind'))[0]).toBe(ADDS);
+    await expect.poll(() => page.locator('#site-identity-kind').inputValue()).toBe('Organization');
+    expect((await described('#site-identity-kind'))[0]).toBe(ADDS);
     await identity({ kind: 'LocalBusiness' });
     await expect.poll(() => page.locator('#site-identity-hours').count()).toBe(1);
+    expect(await page.locator('#site-identity-kind').inputValue()).toBe('LocalBusiness');
     expect(await page.getByText(ADDS, { exact: true }).count()).toBe(0);
     await identity({ kind: 'Person' });
     await expect.poll(() => page.locator('#site-identity-hours').count()).toBe(0);

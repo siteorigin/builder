@@ -169,7 +169,7 @@ export const FORM_SERVICES: Record<
   endpoint: {
     prop: 'endpoint',
     setup:
-      'A website can’t send email by itself, so a form service takes each message and emails it to you. Make a free form at Formspree or Basin, then paste the address the service gives that form (its HTTPS endpoint), such as https://formspree.io/f/abc123.',
+      'A website can’t send email by itself, so a form service receives each message for you, keeps it and can email it to you. Make a free form at Formspree or Basin, then paste the address the service gives that form (its HTTPS endpoint), such as https://formspree.io/f/abc123.',
     links: [
       { name: 'Formspree', url: 'https://formspree.io' },
       { name: 'Basin', url: 'https://usebasin.com' }

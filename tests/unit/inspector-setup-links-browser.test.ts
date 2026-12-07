@@ -18,6 +18,8 @@ import { detailPlaces } from '@engine/business-details';
 import { TAGLINE_PROP, taglinePlacements } from '@shared/site-name';
 // The Inspector reaches the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/components/LinkedText.tsx?raw';
+import '../../src/renderer/src/lib/site-settings.ts?raw';
+import '../../src/renderer/src/panels/SiteDetails.tsx?raw';
 import '../../src/renderer/src/panels/inspector/instance.tsx?raw';
 import '../../src/renderer/src/panels/inspector/chrome.tsx?raw';
 
@@ -26,19 +28,22 @@ const SITE = 'http://inspector-setup-links.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 const ENTRY = [
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { SiteSettingsView } from ${renderer('panels/SiteSettings')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
+  // Site settings as the editor holds it: built the first time it shows, kept from then on, so a link lands in it.
+  "function Centre() { const on = useStore((s) => s.workspace === 'site'); const [built, setBuilt] = useState(false); if (on && !built) setBuilt(true); return h('div', { hidden: !on }, built ? h(SiteSettingsView, { shown: on }) : null); }",
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: null, workspace: null, postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
-  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  "  flushSync(() => root.render(h('div', null, h('div', { id: 'dock-panel-inspect' }, h(Inspector)), h(Centre))));",
   '};',
-  'window.where = () => { const s = useStore.getState(); return { leftTab: s.leftTab, group: s.siteSettingsGroup, toasts: s.toasts.map((t) => t.text) }; };'
+  "window.where = () => { const s = useStore.getState(); const a = document.activeElement; return { leftTab: s.leftTab, group: s.siteSettingsGroup, toasts: s.toasts.map((t) => t.text), focused: a && a !== document.body ? a.id || a.closest('[id]')?.id || a.tagName : null }; };"
 ].join('\n');
 
 /** The preload bridge: every call is kept and answers nothing, so a page opened in the browser is seen. */
@@ -145,7 +150,11 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     );
   };
   const where = () =>
-    page.evaluate(() => (globalThis as unknown as { where: () => { leftTab: string | null; group: string; toasts: string[] } }).where());
+    page.evaluate(() =>
+      (
+        globalThis as unknown as { where: () => { leftTab: string | null; group: string; toasts: string[]; focused: string | null } }
+      ).where()
+    );
   const opened = () =>
     page.evaluate(() =>
       (globalThis as unknown as { calls: Array<{ path: string; args: unknown[] }> }).calls
@@ -160,7 +169,7 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     expect(await note().textContent()).toBe("Opens a sample email address. The site's email address in Site details replaces it.");
     const link = note().getByRole('button', { name: 'Site details' });
     await link.click();
-    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-email' });
   });
 
   it('opens Site details from a list row’s note, as for sample opening hours before a local business is chosen', async () => {
@@ -175,7 +184,22 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
       "Shows sample opening hours. Set Published by to Local business in Site details to add the site's opening hours."
     );
     await row.getByRole('button', { name: 'Site details' }).click();
-    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+    // No local business yet, so no Opening hours field: Published by, which the note says to set.
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-kind' });
+  });
+
+  it('opens Site details at Opening hours from a row’s note once the publisher is a local business', async () => {
+    const shown = contactDetails();
+    shown.s.site.identity = { ...shown.s.site.identity, kind: 'LocalBusiness' };
+    const hours = detailPlaces(shown.s).find((p) => p.node.id === shown.nodeId && p.detail === 'openingHours' && p.itemId);
+    if (!hours?.itemId) throw new Error('Contact details shows no sample opening hours');
+    await show(shown);
+    await page.locator(`#list-head-${hours.itemId}`).click();
+    const row = page.getByText('Shows sample opening hours.', { exact: false }).first();
+    await row.waitFor();
+    expect(await row.textContent()).toBe("Shows sample opening hours. The site's opening hours in Site details replace them.");
+    await row.getByRole('button', { name: 'Site details' }).click();
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-identity-hours' });
   });
 
   it('opens Site details from the footer’s tagline while it shows the site’s description', async () => {
@@ -193,7 +217,7 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     await tagline.waitFor();
     expect(await tagline.textContent()).toBe('Shows the site’s description, so changing it in Site details changes this too.');
     await tagline.getByRole('button', { name: 'Site details' }).click();
-    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [] });
+    await expect.poll(where).toMatchObject({ leftTab: 'site', group: 'details', toasts: [], focused: 'site-description' });
   });
 
   it('leaves the words plain where Site details is closed to the author, in Content mode', async () => {
@@ -220,6 +244,7 @@ describe.skipIf(!browserInstalled)('Inspector notes that link where they send th
     await show(contactForm('web3forms'));
     const setup = page.getByText('Enter the email address messages should go to at', { exact: false }).first();
     await setup.waitFor();
+    expect(await setup.getByRole('button').allInnerTexts()).toEqual(['Web3Forms']);
     await setup.getByRole('button', { name: 'Web3Forms' }).click();
     await expect.poll(opened).toEqual(['https://web3forms.com']);
     expect(await setup.textContent()).toBe(FORM_SERVICES.web3forms.setup);

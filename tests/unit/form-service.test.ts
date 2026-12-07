@@ -66,7 +66,7 @@ describe('contact form service settings', () => {
       expect([setup.trim(), missing.trim()]).not.toContain('');
     }
     // Each note says where the setting comes from, not just what it is, and how the messages reach the author.
-    expect(FORM_SERVICES.endpoint.setup).toMatch(/form service takes each message and emails it to you/);
+    expect(FORM_SERVICES.endpoint.setup).toMatch(/form service receives each message for you, keeps it and can email it to you/);
     expect(FORM_SERVICES.endpoint.setup).toMatch(/Make a free form at Formspree or Basin, then paste the address the service gives/);
     expect(FORM_SERVICES.web3forms.setup).toMatch(/at Web3Forms, and it emails you an access key/);
     expect(FORM_SERVICES.netlify.setup).toMatch(/hosted on Netlify.*form detection.*deploy/);
@@ -85,8 +85,8 @@ describe('contact form service settings', () => {
     ]);
     expect(FORM_SERVICES.web3forms.links).toEqual([{ name: 'Web3Forms', url: 'https://web3forms.com' }]);
     // Getform's forms made since it became Forminit keep only answers sent under its own fi- names: never suggested.
-    for (const { setup } of Object.values(FORM_SERVICES)) expect(setup).not.toMatch(/Getform/);
-    expect(PROJECT_ENDPOINT_WORDS.setup).not.toMatch(/Getform/);
+    for (const { setup } of Object.values(FORM_SERVICES)) expect(setup).not.toMatch(/Getform|Forminit/);
+    expect(PROJECT_ENDPOINT_WORDS.setup).not.toMatch(/Getform|Forminit/);
     // The setup the Inspector shows carries its service's links, the endpoint's on a Node.js server too.
     expect(formServiceSetup(contactForm, {})?.links).toEqual(FORM_SERVICES.endpoint.links);
     expect(formServiceSetup(contactForm, { provider: 'web3forms' })?.links).toEqual(FORM_SERVICES.web3forms.links);
