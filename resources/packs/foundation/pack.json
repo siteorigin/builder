@@ -11813,7 +11813,7 @@
 			"componentId": "content.schedule",
 			"contractVersion": 1,
 			"name": "Schedule",
-			"description": "An event's running order: each item with its time beside its title, optional details and place, grouped under day headings such as Saturday and Sunday, in the order the author sets. For a conference agenda, a wedding day, a retreat's itinerary or a class timetable; for \"how it works\" steps without times use Process steps.",
+			"description": "An event's running order: each item with its time beside its title, optional details and place, grouped under day headings such as Saturday and Sunday, in the order the author sets. For a conference agenda, a wedding day, a retreat's itinerary or a day of classes; for \"how it works\" steps without times use Process steps.",
 			"category": "content",
 			"tags": [
 				"schedule",
