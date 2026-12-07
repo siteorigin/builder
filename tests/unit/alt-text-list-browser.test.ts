@@ -83,9 +83,9 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-/** The Business starter with its home hero's words gone. */
+/** The Business starter, with its sample pictures, and its home hero's words gone. */
 function project(): { state: ProjectState; heroId: string } {
-  const state = createStarterState('business', 'Test Studio', false);
+  const state = createStarterState('business', 'Test Studio', true);
   const home = state.pages[state.site.homePageId];
   const hero = Object.values(home.nodes).find(
     (n): n is InstanceNode => n.kind === 'instance' && (n.props.image as ImageValue | undefined)?.alt === HERO
