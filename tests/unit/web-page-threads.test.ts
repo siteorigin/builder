@@ -192,7 +192,7 @@ describe('the assistant’s reads, on the threads', () => {
     const env = await site(ROUTES);
     const { parser, ran } = threads();
     const read = async (p: WebPageParser) => {
-      const host = createWebPageHost(new AbortController().signal, { ...env, parser });
+      const host = createWebPageHost(new AbortController().signal, { ...env, parser: p });
       host.name('See http://acme.com/ and http://acme.com/notes.txt');
       return {
         page: await host.read('http://acme.com/'),
@@ -245,13 +245,14 @@ describe('the assistant’s reads, on the threads', () => {
     });
     sitemapless.name('http://acme.com/');
     const map = await sitemapless.map('http://acme.com/');
-    expect(map).toMatchObject({
-      ok: true,
-      site: {
-        failed: [{ url: 'http://acme.com/sitemap.xml.gz', reason: 'The sitemap could not be read. Try again later.' }],
-        partial: 'A sitemap the site lists could not be read.'
-      }
-    });
+    if (!map.ok) throw new Error(map.message);
+    // The usual addresses are tried after it, and answer that they are not there.
+    expect(map.site.failed).toEqual([
+      { url: 'http://acme.com/sitemap.xml.gz', reason: 'The sitemap could not be read. Try again later.' },
+      { url: 'http://acme.com/sitemap.xml', reason: 'It answered 404.' },
+      { url: 'http://acme.com/sitemap_index.xml', reason: 'It answered 404.' }
+    ]);
+    expect(map.site.partial).toBe('A sitemap the site lists could not be read.');
   });
 });
 

@@ -434,10 +434,25 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
         [4, '../thread-tasks/handshake']
       ])
         unknown.push(await ask({ id, task, input: { bytes: new Uint8Array(1) } }, []));
+      // The web page reader's tasks (#4290), with the shared code they read by bundled into their chunks.
+      const page = await ask(
+        {
+          id: 5,
+          task: 'extract-web-page',
+          input: { body: '<title>A &amp; B</title><h1>Hi</h1><a href="/x">X</a>', address: 'https://a.test/', type: 'html' }
+        },
+        []
+      );
+      const sitemap = await ask(
+        { id: 6, task: 'parse-sitemap', input: { body: '<urlset><url><loc>https://a.test/x?a=1&amp;b=2</loc></url></urlset>' } },
+        []
+      );
       return {
         detached: sent.byteLength,
         reply: reply.ok ? { ...reply, output: { ...reply.output, bytes: [...reply.output.bytes] } } : reply,
-        unknown
+        unknown,
+        page: page.ok ? { title: page.output.title, headings: page.output.headings, links: page.output.links } : page,
+        sitemap
       };
     } finally {
       await worker.terminate();
@@ -455,6 +470,16 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     threadTask.unknown,
     [2, 3, 4].map((id) => ({ id, ok: false, code: 'unknown-task' })),
     'the thread turns down a task it does not have'
+  );
+  assert.deepEqual(
+    threadTask.page,
+    { title: 'A & B', headings: [{ level: 1, text: 'Hi' }], links: [{ text: 'X', href: 'https://a.test/x' }] },
+    'the thread reads a web page'
+  );
+  assert.deepEqual(
+    threadTask.sitemap,
+    { id: 6, ok: true, output: { kind: 'pages', locs: ['https://a.test/x?a=1&b=2'], cutShort: false } },
+    'the thread reads a sitemap'
   );
 
   // A fresh profile has no npm cache and no store: only the starter's tools shipped with the app can set a first project
