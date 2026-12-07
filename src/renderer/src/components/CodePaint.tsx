@@ -11,10 +11,10 @@ const PAD = 8;
 const SPARE = 20;
 
 /**
- * A line longer than this (minified code) shows uncoloured, as code editors leave such lines: thousands of tokens on one
- * line would be thousands of elements drawn again at every keystroke.
+ * How many characters of the lines drawn are coloured. A line that no longer fits (minified code) shows uncoloured, as
+ * code editors leave long lines: its thousands of tokens would be elements drawn again at every move of the caret.
  */
-const LONG = 10_000;
+const MOST = 10_000;
 
 /**
  * `text` between `from` and `to` as spans. `tokens` are in order and never overlap; `marks`, few and in order, add their
@@ -119,14 +119,19 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
   const last = Math.min(doc.lines, first + view.count);
   const lines = Array.from({ length: last - first }, (_, i) => doc.line(first + i + 1));
   const tokens = tokenRanges(state, lines[0].from, lines[lines.length - 1].to);
+  let room = MOST;
   return (
     <span className="code-paint" ref={clip} aria-hidden="true" data-composing={composing || undefined}>
       <span className="code-paint-text" ref={moved}>
-        {lines.map((line) => (
-          <span key={line.number} className="code-paint-line" style={{ top: PAD + (line.number - 1) * LINE }}>
-            {line.length > LONG ? line.text : spans(code, line.from, line.to, tokens, matches)}
-          </span>
-        ))}
+        {lines.map((line) => {
+          const fits = line.length <= room;
+          if (fits) room -= line.length;
+          return (
+            <span key={line.number} className="code-paint-line" style={{ top: PAD + (line.number - 1) * LINE }}>
+              {fits ? spans(code, line.from, line.to, tokens, matches) : line.text}
+            </span>
+          );
+        })}
       </span>
     </span>
   );

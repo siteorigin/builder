@@ -810,6 +810,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await expect.poll(() => lines.nth(1).locator('span').count()).toBe(0);
     expect(await lines.nth(1).textContent()).toHaveLength(64_000);
     expect(await lines.nth(0).locator('.tok-attr').allTextContents()).toEqual(['color']);
+    // Several long lines share the one allowance, and the short line after them is still coloured.
+    await css().fill(`${`${'a{top:0}'.repeat(1200)}\n`.repeat(6)}b { color: red }`);
+    await expect.poll(() => lines.nth(6).locator('.tok-attr').allTextContents()).toEqual(['color']);
+    expect(await lines.nth(0).locator('span').count()).toBeGreaterThan(1000);
+    expect(await lines.nth(1).locator('span').count()).toBe(0);
   });
 
   it('stays quiet while its section is out of sight, and draws once it shows (#4122)', async () => {
