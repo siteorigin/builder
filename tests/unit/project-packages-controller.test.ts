@@ -716,17 +716,80 @@ describe('looking packages up on the npm registry (#4631)', () => {
       expect(await c.searchPackages(opening, 'zod')).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
       settings.developerMode = true;
       expect(fetches).toHaveLength(1);
-      // An answer that comes once the project has closed is for no one.
+      // Stopped when the dialog no longer wants the answer: the request itself is aborted.
       let release = () => {};
-      hold = new Promise<void>((r) => (release = r));
-      const asking = c.searchPackages(opening, 'zod');
+      let aborted = 0;
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        fetches.push(url);
+        await new Promise<void>((r, reject) => {
+          release = r;
+          init.signal?.addEventListener('abort', () => (aborted++, reject(init.signal!.reason)));
+        });
+        return new Response(JSON.stringify({ objects: [{ package: { name: 'zod', version: '4.1.0' } }] }));
+      });
+      const stopped = c.searchPackages(opening, 'zod');
       await until(() => fetches.length === 2);
-      await c.setPackageRegistryConsent(opening, false);
+      c.cancelPackageLookups('another-opening');
+      expect(aborted).toBe(0);
+      c.cancelPackageLookups(opening);
+      expect(await stopped).toMatchObject({ ok: false, retry: true });
+      expect(aborted).toBe(1);
+      // Taken back while the registry answers: the request is stopped, and no answer is given.
+      const revoked = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 3);
+      expect(await c.setPackageRegistryConsent(opening, false)).toEqual({ ok: true, allowed: false });
+      expect(await revoked).toMatchObject({ ok: false });
+      expect(aborted).toBe(2);
+      expect((await c.projectPackages()).registryAllowed).toBe(false);
+      // Taken back after the answer came but before it was given: still no answer.
+      await c.setPackageRegistryConsent(opening, true);
+      const late = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 4);
+      const consentFile = join(tmpdir(), 'npm-registry-consent.json');
+      writeFileSync(consentFile, JSON.stringify({ projects: [] }));
+      release();
+      expect(await late).toMatchObject({ ok: false, message: expect.stringMatching(/isn’t turned on/) });
+      // An answer that comes once the project has closed is for no one.
+      await c.setPackageRegistryConsent(opening, true);
+      const closing = c.searchPackages(opening, 'zod');
+      await until(() => fetches.length === 5);
       await c.closeProject();
       release();
-      expect(await asking).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+      expect(await closing).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+      expect(aborted).toBe(2);
     } finally {
       vi.unstubAllGlobals();
+      writeFileSync(join(tmpdir(), 'npm-registry-consent.json'), JSON.stringify({ projects: [] }));
     }
+  });
+
+  it('says when the project’s npm settings name a registry of their own, which adds its packages (#4631)', async () => {
+    const { c, dir } = await opened();
+    expect((await c.projectPackages()).ownRegistry).toBe(false);
+    writeFileSync(join(dir, '.npmrc'), 'save-exact=true\n');
+    expect((await c.projectPackages()).ownRegistry).toBe(false);
+    writeFileSync(join(dir, '.npmrc'), 'save-exact=true\n@acme:registry=https://npm.acme.test/\n');
+    expect((await c.projectPackages()).ownRegistry).toBe(true);
+  });
+});
+
+describe('the IPC of Packages (#4631)', () => {
+  // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
+  // channel, or a channel the main process never handles, would pass them all.
+  const preload = readFileSync('src/preload/index.ts', 'utf8');
+  const main = readFileSync('src/main/index.ts', 'utf8');
+  it.each([
+    ['packages', 'controller.projectPackages()'],
+    ['changePackage', 'controller.changeProjectPackage(change, opening)'],
+    ['setPackageRegistryConsent', 'controller.setPackageRegistryConsent(opening, allowed)'],
+    ['searchPackages', 'controller.searchPackages(opening, query)'],
+    ['packageDetails', 'controller.packageDetails(opening, name, version)'],
+    ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)']
+  ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
+    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    const at = main.indexOf(`handle('project:${method}'`);
+    expect(at).toBeGreaterThan(-1);
+    expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
+    expect(main.slice(at).match(/^handle\([\s\S]*?\);/)?.[0]).toContain(call);
   });
 });

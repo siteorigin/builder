@@ -145,6 +145,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'setPackageRegistryConsent',
       'searchPackages',
       'packageDetails',
+      'cancelPackageLookups',
       'mayLeave',
       'closeProject',
       'close',

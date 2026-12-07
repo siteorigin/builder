@@ -181,8 +181,19 @@ describe('asking the npm registry (#4631)', () => {
     expect(asked.every((a) => a.init.redirect === 'manual' && a.init.credentials === 'omit')).toBe(true);
     const old = await registryDetails('zod', '3.0.0', { fetcher, now: NOW });
     expect(old).toMatchObject({ version: '3.0.0', deprecated: 'Use 4', installScripts: true, cautions: ['deprecated', 'install-scripts'] });
-    // A version the registry doesn't have is described at its latest.
-    expect((await registryDetails('zod', '9.9.9', { fetcher, now: NOW })).version).toBe('4.1.0');
+    // A version the registry doesn't have is never described by another: what it says of the package alone is kept.
+    const unknown = await registryDetails('zod', '9.9.9', { fetcher, now: NOW });
+    expect(unknown).toMatchObject({ version: null, deprecated: null, installScripts: null, weeklyDownloads: 31_000_000, cautions: [] });
+    expect(unknown.missing.record).toBe('The npm registry has no version 9.9.9 of “zod”.');
+    // A native build counts as an install script, as npm runs one for it.
+    const { fetcher: native } = registry({
+      [`${REGISTRY}zod`]: json(packument({}, { gypfile: true })),
+      [`${DOWNLOADS}zod`]: json({ downloads: 31_000_000 })
+    });
+    expect(await registryDetails('zod', null, { fetcher: native, now: NOW })).toMatchObject({
+      installScripts: true,
+      cautions: ['install-scripts']
+    });
   });
 
   it('asks for a scoped package’s record and downloads at their own addresses', async () => {
@@ -217,16 +228,47 @@ describe('asking the npm registry (#4631)', () => {
   });
 
   it('shows what it could read when the record is too large or the downloads are missing, and nothing for a package the registry hasn’t', async () => {
+    // Too large to read: the version's own manifest says the rest, all but when the package was first published.
     const huge = registry({
       [`${REGISTRY}huge`]: new Response('{}', { headers: { 'content-length': String(PACKUMENT_MAX + 1) } }),
+      [`${REGISTRY}huge/latest`]: json({
+        name: 'huge',
+        version: '9.0.0',
+        deprecated: 'Moved',
+        scripts: { preinstall: 'x' },
+        license: 'MIT'
+      }),
+      [`${REGISTRY}huge/1.0.0`]: json({ name: 'huge', version: '1.0.0' }),
       [`${DOWNLOADS}huge`]: json({ downloads: 12 })
     });
     const d = await registryDetails('huge', null, { fetcher: huge.fetcher, now: NOW });
-    expect(d).toMatchObject({ version: null, weeklyDownloads: 12, installScripts: null, deprecated: null, cautions: ['few-downloads'] });
-    expect(d.missing.record).toMatch(/larger than Packages reads/);
+    expect(d).toMatchObject({
+      version: '9.0.0',
+      created: null,
+      weeklyDownloads: 12,
+      installScripts: true,
+      deprecated: 'Moved',
+      license: 'MIT',
+      cautions: ['deprecated', 'few-downloads', 'install-scripts']
+    });
+    expect(d.missing).toEqual({
+      record: 'The npm registry’s record of “huge” is larger than Packages reads, so when it was first published is unknown.'
+    });
+    expect(await registryDetails('huge', '1.0.0', { fetcher: huge.fetcher, now: NOW })).toMatchObject({
+      version: '1.0.0',
+      installScripts: false
+    });
+    // Neither readable: what the record would say is unknown, and asking again may bring the manifest.
+    const hugeOffline = registry({
+      [`${REGISTRY}huge`]: new Response('{}', { headers: { 'content-length': String(PACKUMENT_MAX + 1) } }),
+      [`${DOWNLOADS}huge`]: json({ downloads: 12 })
+    });
+    const h = await registryDetails('huge', null, { fetcher: hugeOffline.fetcher, now: NOW });
+    expect(h).toMatchObject({ version: null, installScripts: null, cautions: ['few-downloads'], missing: { retry: true } });
+    expect(h.missing.record).toMatch(/larger than Packages reads/);
     const noCount = registry({ [`${REGISTRY}zod`]: json(packument({ time: { created: iso(NOW - DAY) } })) });
     const n = await registryDetails('zod', null, { fetcher: noCount.fetcher, now: NOW });
-    expect(n).toMatchObject({ weeklyDownloads: null, cautions: ['very-new'] });
+    expect(n).toMatchObject({ weeklyDownloads: null, cautions: ['very-new'], missing: { retry: true } });
     expect(n.missing.downloads).toMatch(/couldn’t be reached/);
     const gone = registry({ [`${REGISTRY}nope`]: new Response('{}', { status: 404 }), [`${DOWNLOADS}nope`]: json({ downloads: 0 }) });
     expect(await registryResult(() => registryDetails('nope', null, { fetcher: gone.fetcher }))).toEqual({

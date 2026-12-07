@@ -351,7 +351,14 @@ describe('the Packages list (#1480)', () => {
       scripts: { test: 'x' }
     });
     setUp(dir, 'leaflet', { version: '1.9.4', homepage: 'http://leafletjs.com', repository: 'git@github.com:Leaflet/Leaflet.git' });
-    const list = await listPackages(dir, pkgWith({ dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4' } }));
+    // A native build is an install script too: npm runs node-gyp for a binding.gyp.
+    setUp(dir, 'native', { version: '1.0.0' });
+    writeFileSync(join(dir, 'node_modules', 'native', 'binding.gyp'), '{}');
+    setUp(dir, 'gyp', { version: '1.0.0', gypfile: true, scripts: { preinstall: '' } });
+    const list = await listPackages(
+      dir,
+      pkgWith({ dependencies: { zod: '4.1.0', '@scope/charts': '^2.0.0', leaflet: '1.9.4', native: '1.0.0', gyp: '1.0.0' } })
+    );
     const of = (name: string) => list.find((p) => p.name === name)!;
     expect(of('@scope/charts')).toMatchObject({
       description: 'Charts for Svelte.',
@@ -368,7 +375,9 @@ describe('the Packages list (#1480)', () => {
       repository: 'https://github.com/colinhacks/zod',
       installScripts: false
     });
-    expect(of('leaflet')).toMatchObject({ homepage: null, repository: 'https://github.com/Leaflet/Leaflet' });
+    expect(of('leaflet')).toMatchObject({ homepage: null, repository: 'https://github.com/Leaflet/Leaflet', installScripts: false });
+    expect(of('native').installScripts).toBe(true);
+    expect(of('gyp').installScripts).toBe(true);
   });
 
   it('warns of a missing or mismatched peer and of a Node.js the package doesn’t take, from the tools alone (#4631)', async () => {
@@ -385,12 +394,16 @@ describe('the Packages list (#1480)', () => {
     setUp(dir, 'tippy', { version: '5.0.0' });
     setUp(dir, 'fine', {
       version: '1.0.0',
-      peerDependencies: { svelte: '^5.0.0 || ^5.60.0-next.1', odd: 'not a range!' },
+      peerDependencies: { svelte: '^5.0.0 || ^5.60.0-next.1', odd: 'not a range!', any: '*' },
       engines: { node: '>=18' }
     });
+    setUp(dir, 'any', { version: '0.0.1-alpha' });
+    // A prerelease meets a range only when the range names one, as npm checks a peer.
+    setUp(dir, 'next-peer', { version: '1.0.0', peerDependencies: { kit: '^2.0.0' } });
+    setUp(dir, 'kit', { version: '2.1.0-next.1' });
     setUp(dir, 'odd', { version: '1.0.0' });
     // Not set up: nothing of it can be checked.
-    const pkg = pkgWith({ dependencies: { 'svelte-charts': '1.0.0', fine: '1.0.0', 'not-there': '1.0.0' } });
+    const pkg = pkgWith({ dependencies: { 'svelte-charts': '1.0.0', fine: '1.0.0', 'not-there': '1.0.0', 'next-peer': '1.0.0' } });
     const list = await listPackages(dir, pkg, '24.11.0');
     const of = (name: string) => list.find((p) => p.name === name)!;
     expect(of('svelte-charts').warnings).toEqual([
@@ -401,6 +414,7 @@ describe('the Packages list (#1480)', () => {
       { kind: 'engines', wants: '>=99', node: '24.11.0' }
     ]);
     expect(of('fine').warnings).toEqual([]);
+    expect(of('next-peer').warnings).toEqual([{ kind: 'peer', peer: 'kit', wants: '^2.0.0', installed: '2.1.0-next.1' }]);
     expect(of('not-there').warnings).toEqual([]);
     // The Node.js checked is the one the website tools run on (this app's), when not named.
     expect((await listPackages(dir, pkg)).find((p) => p.name === 'fine')!.warnings).toEqual([]);

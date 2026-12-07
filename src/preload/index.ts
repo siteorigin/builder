@@ -327,6 +327,7 @@ const api: BuilderApi = {
     setPackageRegistryConsent: invoke('project:setPackageRegistryConsent'),
     searchPackages: invoke('project:searchPackages'),
     packageDetails: invoke('project:packageDetails'),
+    cancelPackageLookups: invoke('project:cancelPackageLookups'),
     readSource: invoke('project:readSource'),
     generatedSource: invoke('project:generatedSource'),
     restoreGenerated: invoke('project:restoreGenerated'),

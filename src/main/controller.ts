@@ -958,6 +958,9 @@ export class Controller {
   packageDetails(opening: unknown, name: unknown, version: unknown) {
     return this.lifecycle.packageDetails(opening, name, version);
   }
+  cancelPackageLookups(opening: unknown) {
+    return this.lifecycle.cancelPackageLookups(opening);
+  }
 
   mayLeave(): Promise<boolean> {
     return this.lifecycle.mayLeave();

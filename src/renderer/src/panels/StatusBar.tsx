@@ -2718,27 +2718,23 @@ function PackagesGroup({ opening }: { opening: string }) {
       anchor="packages"
       note="Code components can import these npm packages and their parts, such as searchsocket/svelte. Code the assistant writes can’t."
     >
-      {unread ? (
-        <HealthRow tone="danger" icon={<CircleAlert />}>
-          {unread}
-        </HealthRow>
-      ) : (
-        <HealthRow
-          tone={warned ? 'warn' : 'quiet'}
-          icon={warned ? <CircleAlert /> : <Package />}
-          actions={
-            <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'packages' } })}>
-              Manage packages…
-            </button>
-          }
-        >
-          {!list
+      {/* The way into Packages stays whatever the list says: there it can be read again. */}
+      <HealthRow
+        tone={unread ? 'danger' : warned ? 'warn' : 'quiet'}
+        icon={unread || warned ? <CircleAlert /> : <Package />}
+        actions={
+          <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'packages' } })}>
+            Manage packages…
+          </button>
+        }
+      >
+        {unread ??
+          (!list
             ? 'Reading the project’s packages…'
             : `${own.length ? (own.length === 1 ? '1 package' : `${own.length} packages`) : 'No packages yet'}${
                 warned ? `, ${warned === 1 ? '1 with warnings' : `${warned} with warnings`}` : ''
-              }.`}
-        </HealthRow>
-      )}
+              }.`)}
+      </HealthRow>
     </HealthGroup>
   );
 }

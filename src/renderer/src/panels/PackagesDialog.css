@@ -13,9 +13,14 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .packages-filter.search,
-  .packages-search.search {
+  .packages-filter.search {
     flex: 1 1 220px;
+    min-width: 0;
+    margin: 0;
+  }
+  /* In the Add pane's column: its own height, never the toolbar's width basis. */
+  .packages-search.search {
+    flex: none;
     min-width: 0;
     margin: 0;
   }
@@ -269,6 +274,7 @@
   }
   .packages-consent p,
   .packages-consent-off,
+  .packages-missing,
   .packages-searching,
   .packages-lookup-failed {
     margin: 0;

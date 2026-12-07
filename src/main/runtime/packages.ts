@@ -52,12 +52,13 @@ interface Manifest {
   engines?: unknown;
   peerDependencies?: unknown;
   peerDependenciesMeta?: unknown;
+  gypfile?: unknown;
 }
 
 interface Semver {
-  satisfies(version: string, range: string, opts?: { includePrerelease?: boolean }): boolean;
-  validRange(range: string): string | null;
-  valid(version: string): string | null;
+  satisfies(version: string, range: string, opts?: { includePrerelease?: boolean; loose?: boolean }): boolean;
+  validRange(range: string, opts?: { loose?: boolean }): string | null;
+  valid(version: string, opts?: { loose?: boolean }): string | null;
 }
 
 /** The scripts npm runs as a package is installed, which SiteOrigin Builder never lets it run (`--ignore-scripts`). */
@@ -130,8 +131,10 @@ export function packageWarnings(
       if (record(meta[peer]).optional !== true) warnings.push({ kind: 'peer', peer, wants: range, installed: null });
       continue;
     }
-    if (!semver.validRange(range) || !semver.valid(have)) continue;
-    if (!semver.satisfies(have, range, { includePrerelease: true })) warnings.push({ kind: 'peer', peer, wants: range, installed: have });
+    // As npm itself checks a peer (Arborist's dep-valid): loosely, any version for `*`, a prerelease only when named.
+    const loose = { loose: true };
+    if (range.trim() === '' || range.trim() === '*' || !semver.validRange(range, loose) || !semver.valid(have, loose)) continue;
+    if (!semver.satisfies(have, range, loose)) warnings.push({ kind: 'peer', peer, wants: range, installed: have });
   }
   const engine = record(manifest.engines).node;
   if (typeof engine === 'string' && semver.validRange(engine) && !semver.satisfies(node, engine, { includePrerelease: true }))
@@ -162,6 +165,13 @@ export async function listPackages(dir: string, packageJson: string | null, node
     return got;
   };
   const versionOf = (m: Manifest | null) => (typeof m?.version === 'string' ? m.version : null);
+  // npm runs `node-gyp rebuild` for a package with a binding.gyp and no install script of its own.
+  const nativeBuild = (name: string, m: Manifest) =>
+    m.gypfile === true ||
+    fs.access(join(modules, name, 'binding.gyp')).then(
+      () => true,
+      () => false
+    );
   const semver = npmModule<Semver>('semver');
   for (const section of PACKAGE_SECTIONS)
     for (const [name, wanted] of Object.entries(deps[section] ?? {})) {
@@ -182,7 +192,7 @@ export async function listPackages(dir: string, packageJson: string | null, node
         license: m ? licenseOf(m.license) : null,
         homepage: m ? webAddress(m.homepage) : null,
         repository: m ? sourceAddress(m.repository) : null,
-        installScripts: !!m && hasInstallScripts(m.scripts),
+        installScripts: !!m && (hasInstallScripts(m.scripts) || (await nativeBuild(name, m))),
         warnings: m && installed ? packageWarnings(m, (peer) => peers.get(peer) ?? null, node, semver) : []
       });
     }

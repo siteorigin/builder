@@ -18,6 +18,8 @@ const HOSTS = new Set(['registry.npmjs.org', 'api.npmjs.org']);
 /** A package's whole record (every version's manifest), read no further than this. */
 export const PACKUMENT_MAX = 4 * 1024 * 1024;
 const SEARCH_MAX = 512 * 1024;
+/** One version's manifest, asked for when the whole record is too large. */
+const MANIFEST_MAX = 512 * 1024;
 const DOWNLOADS_MAX = 32 * 1024;
 const PACKUMENT_MS = 10_000;
 const SEARCH_MS = 6_000;
@@ -38,7 +40,8 @@ export class RegistryError extends Error {
   constructor(
     message: string,
     readonly retry: boolean,
-    readonly notFound = false
+    readonly notFound = false,
+    readonly tooLarge = false
   ) {
     super(message);
   }
@@ -84,7 +87,7 @@ export async function fetchRegistryJson(
   if (res.status === 429 || res.status >= 500)
     return refuse(new RegistryError(`The npm registry is busy (error ${res.status}). Try again in a moment.`, true));
   if (!res.ok || !res.body) return refuse(new RegistryError(`The npm registry couldn’t send ${what} (error ${res.status}).`, false));
-  const tooLarge = new RegistryError(`The npm registry’s ${what} is larger than Packages reads.`, false);
+  const tooLarge = new RegistryError(`The npm registry’s ${what} is larger than Packages reads.`, false, false, true);
   const length = Number(res.headers.get('content-length'));
   if (Number.isFinite(length) && length > maxBytes) return refuse(tooLarge);
   const chunks: Uint8Array[] = [];
@@ -158,11 +161,16 @@ export function cautionsOf(d: Omit<PackageRegistryDetails, 'cautions'>, now: num
   return cautions;
 }
 
+/** Whether a version's manifest asks npm to run install scripts, a native build (`gypfile`) included. */
+const runsScripts = (manifest: Record<string, unknown>) =>
+  manifest.hasInstallScript === true || manifest.gypfile === true || hasInstallScripts(record(manifest.scripts));
+
 /**
- * What the registry says of `name`: at `version` when given (the one set up), else its latest. Its record and its
- * downloads are asked together, and either can be missing (said in `missing`), which leaves the cautions it would
- * give unknown; only when the record can't be read for a reason worth retrying, or the registry has no such
- * package, is there nothing to show.
+ * What the registry says of `name`: at `version` when given (the one set up, or a match's version), else its latest;
+ * never another version in its place. Its record and its downloads are asked together, and either can be missing
+ * (said in `missing`), which leaves the cautions it would give unknown. A record too large to read is made up for by
+ * the version's own manifest, which says all but when the package was first published. Only when the record can't
+ * be read for a reason worth retrying, or the registry has no such package, is there nothing to show.
  */
 export async function registryDetails(
   name: string,
@@ -185,27 +193,54 @@ export async function registryDetails(
       signal
     )
   ]);
-  if (packument.status === 'rejected') {
-    const e = packument.reason as RegistryError;
-    // Nothing to show of a package the registry doesn't have, or when trying again may bring its record.
-    if (!(e instanceof RegistryError) || e.notFound || e.retry) throw e instanceof RegistryError ? e : new RegistryError(OFFLINE, true);
-  }
   const missing: PackageRegistryDetails['missing'] = {};
-  const doc = packument.status === 'fulfilled' ? record(packument.value) : null;
-  if (packument.status === 'rejected') missing.record = (packument.reason as Error).message;
-  const latest = text(record(doc?.['dist-tags']).latest, 100);
-  const at = doc ? (version && Object.hasOwn(record(doc.versions), version) ? version : latest) : null;
-  const manifest = at ? record(record(doc?.versions)[at]) : null;
-  if (doc && !manifest)
-    missing.record = `The npm registry’s record of “${name}” has no ${version ? `version ${version}` : 'latest version'}.`;
+  let doc: Record<string, unknown> | null = null;
+  let manifest: Record<string, unknown> | null = null;
+  if (packument.status === 'rejected') {
+    const e = packument.reason;
+    // Nothing to show of a package the registry doesn't have, or when trying again may bring its record.
+    if (!(e instanceof RegistryError)) throw new RegistryError(OFFLINE, true);
+    if (e.notFound || e.retry) throw e;
+    missing.record = e.message;
+    if (e.tooLarge) {
+      const v = version ?? 'latest';
+      try {
+        manifest = record(
+          await fetchRegistryJson(
+            `${REGISTRY}${recordPath(name)}/${encodeURIComponent(v)}`,
+            { maxBytes: MANIFEST_MAX, ms: SEARCH_MS, what: `manifest of “${name}” ${v}` },
+            fetcher,
+            signal
+          )
+        );
+        missing.record = `The npm registry’s record of “${name}” is larger than Packages reads, so when it was first published is unknown.`;
+      } catch (m) {
+        if (m instanceof RegistryError && m.retry) missing.retry = true;
+      }
+    }
+  } else {
+    doc = record(packument.value);
+    const versions = record(doc.versions);
+    const at = version ?? text(record(doc['dist-tags']).latest, 100);
+    if (at && Object.hasOwn(versions, at)) manifest = record(versions[at]);
+    else missing.record = `The npm registry has no ${version ? `version ${version}` : 'latest version'} of “${name}”.`;
+  }
+  const at = manifest ? text(manifest.version, 100) : null;
+  // A manifest that names another version than asked is no account of the one asked about.
+  if (manifest && version && at !== version) {
+    manifest = null;
+    missing.record = `The npm registry has no version ${version} of “${name}”.`;
+  }
   let weeklyDownloads: number | null = null;
   if (downloads.status === 'fulfilled') {
     const n = record(downloads.value).downloads;
     if (typeof n === 'number' && Number.isFinite(n) && n >= 0) weeklyDownloads = n;
     else missing.downloads = `The npm registry sent a download count of “${name}” Packages can’t read.`;
-  } else missing.downloads = (downloads.reason as Error).message;
+  } else {
+    missing.downloads = (downloads.reason as Error).message;
+    if (!(downloads.reason instanceof RegistryError) || downloads.reason.retry) missing.retry = true;
+  }
   const created = text(record(doc?.time).created, 40);
-  const scripts = manifest ? record(manifest.scripts) : null;
   const details: Omit<PackageRegistryDetails, 'cautions'> = {
     name,
     version: manifest ? at : null,
@@ -216,7 +251,7 @@ export async function registryDetails(
     deprecated: manifest && typeof manifest.deprecated === 'string' && manifest.deprecated ? manifest.deprecated.slice(0, 500) : null,
     created: created && Number.isFinite(Date.parse(created)) ? created : null,
     weeklyDownloads,
-    installScripts: manifest ? manifest.hasInstallScript === true || (scripts !== null && hasInstallScripts(scripts)) : null,
+    installScripts: manifest ? runsScripts(manifest) : null,
     missing
   };
   return { ...details, cautions: cautionsOf(details, now) };

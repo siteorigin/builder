@@ -1097,6 +1097,11 @@ export interface ProjectPackages {
   locked: string | null;
   /** Whether the author let Packages ask the public npm registry about packages for this project (#4631). */
   registryAllowed: boolean;
+  /**
+   * Whether the project's npm settings (.npmrc) name a registry of their own, which packages are then added from:
+   * it may have other packages and versions than the public registry Packages searches.
+   */
+  ownRegistry: boolean;
 }
 
 /** A package the public npm registry found for a search (#4631), at its latest version. */
@@ -1131,8 +1136,11 @@ export interface PackageRegistryDetails {
   /** Whether the version runs install scripts, or null when unknown. */
   installScripts: boolean | null;
   cautions: PackageCaution[];
-  /** What couldn't be read, so the cautions it would show are unknown: the package's record, its downloads. */
-  missing: { record?: string; downloads?: string };
+  /**
+   * What couldn't be read, so the cautions it would show are unknown: the package's record, its downloads; `retry`
+   * when trying again may bring them.
+   */
+  missing: { record?: string; downloads?: string; retry?: boolean };
 }
 
 /** Why the registry couldn't answer (#4631): `retry` when trying again may help (offline, a timeout, the registry busy). */
@@ -4124,6 +4132,8 @@ export interface BuilderApi {
      * once it is allowed (#4631).
      */
     packageDetails(opening: string, name: string, version?: string): Promise<RegistryResult<PackageRegistryDetails>>;
+    /** Stop what Packages is asking the registry for the project open as `opening` (#4631): its answers are no longer wanted. */
+    cancelPackageLookups(opening: string): Promise<void>;
     readSource(definitionId: string): Promise<{ source: string; hash: string; path: string; editable: boolean }>;
     generatedSource(kind: 'component' | 'page', id: string): Promise<string>;
     restoreGenerated(path: string): Promise<void>;
