@@ -140,6 +140,14 @@ export function SeoPanel() {
     rowsApi.current?.reveal(keys[n]);
     listRef.current?.querySelector<HTMLElement>(`[data-seo="${CSS.escape(keys[n])}"]`)?.focus();
   };
+  // A search or filter starts the list again at its first match: where it was scrolled to was a place in another list.
+  const narrowedBy = `${filter.scope}\n${filter.query}`;
+  const narrowedWas = useRef(narrowedBy);
+  useLayoutEffect(() => {
+    if (narrowedWas.current === narrowedBy) return;
+    narrowedWas.current = narrowedBy;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [narrowedBy]);
   // The chosen document's row is brought into view when another panel opens the view on it, without taking focus.
   useEffect(() => {
     if (!listRef.current?.offsetParent) return;
