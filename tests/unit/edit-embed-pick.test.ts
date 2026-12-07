@@ -15,18 +15,24 @@ const browserInstalled = existsSync(chromium.executablePath());
 const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
 const EMBEDDED = 'http://embed.test';
-const BOX = 'display:block;width:300px;height:120px;border:0;margin:0';
+// A frame's own pointer-events give way to Edit's too.
+const BOX = 'display:block;width:300px;height:120px;border:0;margin:0;pointer-events:auto';
+/** A code placement's wrapper, as the generator writes it: no box of its own. */
+const code = (node: string, inner: string) =>
+  `<div style="display: contents" data-so-ctx="page:p" data-so-node="${node}" data-so-code="true">${inner}</div>`;
 const FRAME = `<!doctype html><html><head><style>body{margin:0}section{padding:10px}</style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <section data-so-node="v" data-so-ctx="page:p"><iframe src="${EMBEDDED}/player-v" title="Video" style="${BOX}"></iframe></section>
   <section data-so-node="e" data-so-ctx="page:p"><embed type="text/html" src="${EMBEDDED}/player-e" style="${BOX}"></section>
   <section data-so-node="o" data-so-ctx="page:p"><object type="text/html" data="${EMBEDDED}/player-o" style="${BOX}"></object></section>
-  <section data-so-node="c" data-so-ctx="page:p"><div style="display: contents" data-so-ctx="page:p" data-so-node="k" data-so-code="true"><iframe data-so-part="player" src="${EMBEDDED}/player-c" title="Map" style="${BOX}"></iframe></div></section>
+  <section data-so-node="c" data-so-ctx="page:p">${code('k', `<iframe data-so-part="player" src="${EMBEDDED}/player-c" title="Map" style="${BOX}"></iframe>`)}</section>
+  <section data-so-node="h" data-so-ctx="page:p">${code('q', `<iframe src="${EMBEDDED}/player-h" title="Hidden" style="${BOX};visibility:hidden"></iframe>`)}</section>
+  <section data-so-node="b" data-so-ctx="page:p"><div class="clip" style="height:80px;overflow:hidden">${code('r', `<iframe src="${EMBEDDED}/player-b" title="Clipped" style="${BOX}"></iframe>`)}</div></section>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
 interface Message {
   type: string;
-  payload: { chain?: { node: string; part?: string }[] };
+  payload: { chain?: { node: string; part?: string }[]; pointer?: boolean };
 }
 
 let browser: Browser;
@@ -60,6 +66,18 @@ async function pick(node: string): Promise<{ hover?: Message; selects: Message[]
   const seen = await flushed();
   return { hover: seen.filter((m) => m.type === 'hover').at(-1), selects: seen.filter((m) => m.type === 'select') };
 }
+/** The middle of the embedded element in the component with this node id, `dy` below it, in page coordinates. */
+const pointAt = async (node: string, dy = 0) => {
+  const at = await centreOf(node);
+  return { x: at.x, y: at.y + dy };
+};
+/** Click (or right-click, or double-click) at this point: the messages of that type the bridge sent. */
+async function pressAt(at: { x: number; y: number }, type: 'select' | 'contextmenu' | 'dblclick'): Promise<Message[]> {
+  await page.evaluate(`window.seen = []`);
+  if (type === 'dblclick') await page.mouse.dblclick(at.x, at.y);
+  else await page.mouse.click(at.x, at.y, { button: type === 'contextmenu' ? 'right' : 'left' });
+  return (await flushed()).filter((m) => m.type === type);
+}
 /** What a pointer at the middle of that embedded element would land on in the canvas's document. */
 const hitAt = (node: string) =>
   frame.evaluate<string>(`(() => {
@@ -75,7 +93,7 @@ const setMode = (mode: 'edit' | 'preview') =>
 describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-    page = await browser.newPage();
+    page = await browser.newPage({ viewport: { width: 800, height: 1100 } });
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
@@ -85,7 +103,7 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
       if (url.origin === HOST)
         return route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:700px"></iframe></body>`
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:1000px"></iframe></body>`
         });
       return route.abort();
     });
@@ -111,6 +129,8 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     expect(hover?.payload.chain?.[0]?.node).toBe('v');
     expect(selects).toHaveLength(1);
     expect(selects[0].payload.chain?.[0]?.node).toBe('v');
+    // A press of the mouse, which hands the keyboard back to the editor.
+    expect(selects[0].payload.pointer).toBe(true);
   });
 
   it('selects a code component whose root is the frame, and the part marked on it', async () => {
@@ -121,6 +141,21 @@ describe.skipIf(!browserInstalled)('picking embedded frames on the canvas', () =
     expect(selects).toHaveLength(1);
     expect(selects[0].payload.chain?.[0]).toMatchObject({ node: 'k', part: 'player' });
     expect(selects[0].payload.chain?.map((d) => d.node)).toEqual(['k', 'k', 'c', 's']);
+    // Its other ways of being picked name it the same way.
+    const [menu] = await pressAt(await pointAt('c'), 'contextmenu');
+    expect(menu?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'player' });
+    const [dbl] = await pressAt(await pointAt('c'), 'dblclick');
+    expect(dbl?.payload.chain?.[0]).toMatchObject({ node: 'k', part: 'player' });
+  });
+
+  it('picks what is behind the frame where the frame is not shown', async () => {
+    // Beside the frame, in its section's padding.
+    expect((await pressAt(await pointAt('c', -65), 'select'))[0]?.payload.chain?.[0]?.node).toBe('c');
+    // A frame hidden from view.
+    expect((await pressAt(await pointAt('h'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('h');
+    // Inside the box that clips the frame it is the frame's, and below that box, where the frame is cut off, the section's.
+    expect((await pressAt(await pointAt('b'), 'select'))[0]?.payload.chain?.[0]?.node).toBe('r');
+    expect((await pressAt(await pointAt('b', 25), 'select'))[0]?.payload.chain?.[0]?.node).toBe('b');
   });
 
   it('lets the pointer through every kind of embedded element in Edit', async () => {

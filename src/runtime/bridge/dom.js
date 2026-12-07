@@ -221,29 +221,35 @@ export function partDesc(el) {
   const item = partItemOf(el, owner, part);
   return { ...descOf(owner), part, ...(item ? { partItem: item } : {}) };
 }
-const FRAME_TAGS = ['iframe', 'embed', 'object'];
+const FRAME_TAGS = new Set(['IFRAME', 'EMBED', 'OBJECT']);
 /**
- * What a pointer event in Edit is on: its target, or the embedded frame (an iframe, embed or object) inside the target
- * under the pointer. Edit takes the pointer from every frame (bridge.client.js), so an event over one lands on whatever
- * is behind it, which need not be the frame's own placement: a code component whose root is the frame has a wrapper
- * with no box (`display: contents`). Only a target with a frame inside it is measured.
+ * The embedded frames (iframes, embeds and objects) shown as `el`'s own content: its children, and the children of a
+ * code placement's wrapper among them, which has no box of its own (`display: contents`, see the generator). Only
+ * attributes and tag names are read.
+ */
+function ownFrames(el, out) {
+  for (const child of el.children) {
+    if (FRAME_TAGS.has(child.tagName)) out.push(child);
+    else if (HAS_ATTRIBUTE.call(child, 'data-so-code') && HAS_ATTRIBUTE.call(child, 'data-so-node')) ownFrames(child, out);
+  }
+  return out;
+}
+/**
+ * What a pointer event in Edit is on: its target, or the embedded frame shown in the target under the pointer. Edit
+ * takes the pointer from every frame (bridge.client.js), so an event over one lands on the box behind it, which need not
+ * be the frame's own placement: a code component whose root is the frame has a wrapper with no box. Only frames that
+ * are the target's own content count (one inside another box of its own would have had that box hit), and only those
+ * are measured; one that is hidden (`visibility`, a closed disclosure) is not there to pick.
  */
 export function eventTarget(e) {
   const target = e.target;
   if (!(target instanceof Element)) return target;
   let hit = null;
-  for (const tag of FRAME_TAGS) {
-    for (const frame of target.getElementsByTagName(tag)) {
-      const r = frame.getBoundingClientRect();
-      if (
-        e.clientX >= r.left &&
-        e.clientX < r.right &&
-        e.clientY >= r.top &&
-        e.clientY < r.bottom &&
-        (!hit || hit.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING)
-      )
-        hit = frame;
-    }
+  for (const frame of ownFrames(target, [])) {
+    const r = frame.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) continue;
+    if (typeof frame.checkVisibility === 'function' && !frame.checkVisibility({ visibilityProperty: true })) continue;
+    hit = frame;
   }
   return hit || target;
 }

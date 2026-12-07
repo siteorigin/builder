@@ -138,9 +138,11 @@ export function installEditMode() {
       if (bridge.comment) return;
       // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
       if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
-      bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
-      const bind = textBindAt(e.target);
-      send('dblclick', { chain: chainFrom(eventTarget(e), true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
+      // The embedded frame under the pointer, as a click picks it: its chain, and no text of what is behind it.
+      const target = eventTarget(e);
+      bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(target), at: textAt(e.clientX, e.clientY) };
+      const bind = textBindAt(target);
+      send('dblclick', { chain: chainFrom(target, true), hit: bridge.pendingHit.id, ...(bind ? { bind } : {}) });
     },
     true
   );
