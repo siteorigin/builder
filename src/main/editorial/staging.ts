@@ -167,7 +167,19 @@ const refOk = (r: ReceiptRef | SubmissionRef) =>
   ID_SCHEMA.safeParse(r.submissionId).success &&
   (!('payloadDigest' in r) || DIGEST_SCHEMA.safeParse(r.payloadDigest).success);
 
-const recordSlot = (kind: 'intent' | 'decision' | 'accepted', r: SubmissionRef) => sha(canonicalJson([kind, r.mailboxId, r.submissionId]));
+type RecordKind = 'intents' | 'decisions' | 'accepted';
+/**
+ * A decision record's slot: an intent and a decision of each kind (a submission accepted as a draft is approved after),
+ * and one accepted revision.
+ */
+const recordSlot = (kind: RecordKind, r: SubmissionRef, decision?: EntryDecision) =>
+  sha(
+    canonicalJson(
+      kind === 'accepted'
+        ? ['accepted', r.mailboxId, r.submissionId]
+        : [kind === 'intents' ? 'intent' : 'decision', r.mailboxId, r.submissionId, decision]
+    )
+  );
 
 const KINDS = {
   media: 'image',
@@ -212,20 +224,21 @@ export interface EditorialStaging {
    */
   media(ref: ReceiptRef, attachmentId: string): Promise<StagedAttachment & { data: Buffer }>;
   /**
-   * Keep a decision's intent, a decision record or an accepted revision for its submission, once: the record kept, which
-   * is an earlier one when there was one (the first decision about a submission is the one that stands).
+   * Keep a decision's intent, a decision record or an accepted revision for its submission, once (an intent and a
+   * decision once for each kind of decision): the record kept, which is an earlier one when there was one, and for an
+   * intent whether it is this one.
    */
-  putIntent(record: DecisionIntent): Promise<DecisionIntent>;
+  putIntent(record: DecisionIntent): Promise<{ intent: DecisionIntent; stored: boolean }>;
   putDecision(record: DecisionRecord): Promise<DecisionRecord>;
   putAccepted(record: AcceptedRevision): Promise<AcceptedRevision>;
   /**
-   * Take back the intent of a decision known not to have landed (every try of it refused before anything was saved),
-   * so a later decision is not told an earlier one may have.
+   * Take back `intent`, kept by putIntent, once the decision is known not to have landed (every try of it refused before
+   * anything was saved), so a later one is not told it may have. Nothing when its slot holds another.
    */
-  withdrawIntent(ref: SubmissionRef): Promise<void>;
-  /** The record kept for a submission, or null when there is none (or none that can be read). */
-  intent(ref: SubmissionRef): Promise<DecisionIntent | null>;
-  decision(ref: SubmissionRef): Promise<DecisionRecord | null>;
+  withdrawIntent(intent: DecisionIntent): Promise<void>;
+  /** The record kept for a submission (and kind of decision), or null when there is none (or none that can be read). */
+  intent(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionIntent | null>;
+  decision(ref: SubmissionRef, decision: EntryDecision): Promise<DecisionRecord | null>;
   accepted(ref: SubmissionRef): Promise<AcceptedRevision | null>;
 }
 
@@ -348,32 +361,34 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return kept.proposal;
   };
 
+  type Decided = SubmissionRef & { decision?: EntryDecision };
+  /** Whether a record read from a slot is the one the slot is for. */
+  const isFor = (r: Decided, ref: SubmissionRef, decision?: EntryDecision) =>
+    r.mailboxId === ref.mailboxId && r.submissionId === ref.submissionId && r.decision === decision;
   /** A decision's record for `ref`, checked to be the one its slot is for: null when there is none, or it is not one. */
-  const readRecord = async <T extends SubmissionRef>(
-    kind: 'intents' | 'decisions' | 'accepted',
+  const readRecord = async <T extends Decided>(
+    kind: RecordKind,
     schema: z.ZodType<T>,
-    ref: SubmissionRef
+    ref: SubmissionRef,
+    decision?: EntryDecision
   ): Promise<T | null> => {
     if (!refOk(ref)) return null;
-    const slot = recordSlot(kind === 'intents' ? 'intent' : kind === 'decisions' ? 'decision' : 'accepted', ref);
-    const bytes = await readSlot(kind, slot, MAX_RECORD_BYTES).catch(() => null);
+    const bytes = await readSlot(kind, recordSlot(kind, ref, decision), MAX_RECORD_BYTES).catch(() => null);
     const parsed = bytes && schema.safeParse(readCanonicalJson(bytes, MAX_RECORD_BYTES));
-    if (!parsed?.success || parsed.data.mailboxId !== ref.mailboxId || parsed.data.submissionId !== ref.submissionId) return null;
-    return parsed.data;
+    return parsed?.success && isFor(parsed.data, ref, decision) ? parsed.data : null;
   };
-  /** Keep a decision's record once, durably: the one kept, an earlier one when its slot was taken. */
-  const putRecord = <T extends SubmissionRef>(kind: 'intents' | 'decisions' | 'accepted', schema: z.ZodType<T>, record: T): Promise<T> =>
+  /** Keep a decision's record once, durably: the one kept (an earlier one when its slot was taken), and whether it is this one. */
+  const putRecord = <T extends Decided>(kind: RecordKind, schema: z.ZodType<T>, record: T): Promise<{ record: T; stored: boolean }> =>
     serial(async () => {
       const checked = schema.safeParse(record);
       if (!checked.success) throw new EditorialStagingError('That is not a decision the app can record.');
-      const slot = recordSlot(kind === 'intents' ? 'intent' : kind === 'decisions' ? 'decision' : 'accepted', checked.data);
       const data = Buffer.from(canonicalJson(checked.data), 'utf8');
-      const kept = await claim(kind, slot, data, MAX_RECORD_BYTES);
-      if (kept === 'stored') return checked.data;
+      const kept = await claim(kind, recordSlot(kind, checked.data, checked.data.decision), data, MAX_RECORD_BYTES);
+      if (kept === 'stored') return { record: checked.data, stored: true };
       const earlier = schema.safeParse(readCanonicalJson(kept, MAX_RECORD_BYTES));
-      if (!earlier.success || earlier.data.mailboxId !== record.mailboxId || earlier.data.submissionId !== record.submissionId)
+      if (!earlier.success || !isFor(earlier.data, checked.data, checked.data.decision))
         throw new EditorialStagingError('The record of a decision about this submission is damaged.');
-      return earlier.data;
+      return { record: earlier.data, stored: false };
     });
 
   // By the folder's real path, so a project opened through a link shares the queue of the one opened where it is.
@@ -476,22 +491,21 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       }
       return listed.sort((a, b) => a.proposal.context.createdAt - b.proposal.context.createdAt);
     },
-    putIntent: (record) => putRecord('intents', INTENT_SCHEMA, record),
-    putDecision: (record) => putRecord('decisions', DECISION_SCHEMA, record),
-    putAccepted: (record) => putRecord('accepted', ACCEPTED_SCHEMA, record),
-    withdrawIntent: (ref) =>
+    putIntent: (record) => putRecord('intents', INTENT_SCHEMA, record).then((r) => ({ intent: r.record, stored: r.stored })),
+    putDecision: (record) => putRecord('decisions', DECISION_SCHEMA, record).then((r) => r.record),
+    putAccepted: (record) => putRecord('accepted', ACCEPTED_SCHEMA, record).then((r) => r.record),
+    withdrawIntent: (intent) =>
       serial(async () => {
-        if (!refOk(ref) || !(await folders('intents', false))) return;
-        const at = join(folderOf('intents'), recordSlot('intent', ref));
-        const st = await fs.lstat(at).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
-        if (!st) return;
-        if (st.isSymbolicLink() || !st.isDirectory())
-          throw new EditorialStagingError('A staged record is not a folder of the project’s own.');
-        await fs.rm(at, { recursive: true, force: true });
+        if (!refOk(intent) || !(await folders('intents', false))) return;
+        const slot = recordSlot('intents', intent, intent.decision);
+        // Only this very intent: one another try kept in its place may stand for a change that landed.
+        const bytes = await readSlot('intents', slot, MAX_RECORD_BYTES).catch(() => null);
+        if (!bytes || !bytes.equals(Buffer.from(canonicalJson(intent), 'utf8'))) return;
+        await fs.rm(join(folderOf('intents'), slot), { recursive: true, force: true });
         await syncDir(folderOf('intents'));
       }),
-    intent: (ref) => readRecord('intents', INTENT_SCHEMA, ref),
-    decision: (ref) => readRecord('decisions', DECISION_SCHEMA, ref),
+    intent: (ref, decision) => readRecord('intents', INTENT_SCHEMA, ref, decision),
+    decision: (ref, decision) => readRecord('decisions', DECISION_SCHEMA, ref, decision),
     accepted: (ref) => readRecord('accepted', ACCEPTED_SCHEMA, ref),
     async media(ref, attachmentId) {
       const proposal = await receivedProposal(ref);

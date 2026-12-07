@@ -8,6 +8,9 @@
  *                                                                        accepted, until it is approved
  *   Approve           made, and published       changed, and published   changed, and still published
  *
+ * Approving a proposal accepted as a draft into the project publishes its entry as it is, with whatever the host did to
+ * it since: the proposal is not written over it again. An approval is the last decision about a submission.
+ *
  * A decision that changes the project lands as one change of the host's (one step of History), through the grant
  * only this service gives (engine/editorial-sync.ts), with the pictures it places promoted into the library first:
  * only those, each once, whatever attachments came with it.
@@ -17,7 +20,8 @@
  * there and changes nothing; a picture is the library's own once its bytes are, never a second record. Before a
  * decision changes the project, its intent is recorded, and once it has, the decision: a try that finds the intent but
  * no decision, and the project not holding the change (it never landed, or was taken back since), lands it again only
- * when the host says so (`again`), so nothing is ever applied twice on its own.
+ * when the host says so (`again`), so nothing is ever applied twice on its own. An intent is taken back only when every
+ * save of its decision was refused outright, which saves nothing.
  */
 import { createHash } from 'node:crypto';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -27,7 +31,7 @@ import { checkBriefDigest, submissionProblem, type EntryBrief } from '@shared/ed
 import type { AttachmentDescriptor } from '@shared/editorial/wire';
 import type { EditorialSyncGrant } from '@engine/editorial-sync';
 import { planEntryProposal, type EntryConflict, type EntryTarget } from '@pipeline/editorial-entries';
-import type { DecisionRecord, EditorialStaging, EntryDecision, ReceiptRef, SubmissionRef } from './staging';
+import type { DecisionIntent, DecisionRecord, EditorialStaging, EntryDecision, ReceiptRef, SubmissionRef } from './staging';
 
 /** What a decision came to. */
 export type EntryDecisionResult =
@@ -53,7 +57,7 @@ export interface DecisionSession {
   readonly revision: number;
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'user'; editorialSync: EditorialSyncGrant }
+    opts: { label: string; source: 'user'; editorialSync: EditorialSyncGrant; stillWanted: () => boolean }
   ): Promise<ApplyResult>;
   /** Run `fn` while the session holds off sweeping files no record names (pictures written before their records). */
   withImport<T>(fn: () => Promise<T>): Promise<T>;
@@ -108,6 +112,12 @@ function serial<T>(session: DecisionSession, f: () => Promise<T>): Promise<T> {
 const CLOSED: EntryDecisionResult = { status: 'refused', reason: 'The project is no longer open.' };
 
 /**
+ * The refusals of a save that saved nothing (ProjectSession.apply): any other, such as a file changed on disk part way
+ * through a save its journal may yet finish, may have.
+ */
+const SAVED_NOTHING = new Set(['STALE_REVISION', 'SCOPE_MISMATCH', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'CANCELLED']);
+
+/**
  * Land the host's `decision` about the staged entry proposal `ref`. `again`: the host says to land a decision an
  * earlier try may have landed and lost (one `interrupted` names).
  */
@@ -123,8 +133,11 @@ export function decideEntryProposal(
 async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecision, again: boolean): Promise<EntryDecisionResult> {
   const { session, staging } = deps;
   const now = deps.now ?? Date.now;
-  const prior = await staging.decision(ref);
-  if (prior) return { status: 'decided', record: prior };
+  // An approval is the last word; an acceptance as a draft stands until it is approved.
+  const approved = await staging.decision(ref, 'approve');
+  if (approved) return { status: 'decided', record: approved };
+  const accepted = await staging.decision(ref, 'accept-draft');
+  if (accepted && decision === 'accept-draft') return { status: 'decided', record: accepted };
   if (!(await staging.received(ref))) return { status: 'refused', reason: 'That submission is not staged whole.' };
   const proposal = await staging.proposal(ref);
   if (!proposal || proposal.payloadDigest !== ref.payloadDigest)
@@ -133,30 +146,32 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
     return { status: 'refused', reason: 'That submission is not a collection entry.' };
   const brief = proposal.brief as EntryBrief;
   const body = proposal.body;
+  const pictures = proposal.attachments;
   // The owner's own brief, as issued, and a draft that keeps to it: checked when it was staged, and again here.
   if (!(await checkBriefDigest(brief))) return { status: 'refused', reason: 'The brief this submission answers is damaged.' };
   const manifest = body.attachments.map((a) => ({ attachmentId: a.attachmentId, plainBytes: a.bytes }) as AttachmentDescriptor);
   const problem = submissionProblem(brief, body, manifest);
   if (problem) return { status: 'refused', reason: problem };
-  const record = (target: EntryTarget, outcome: DecisionRecord['outcome'], decided: EntryDecision) =>
+  const record = (target: EntryTarget, outcome: DecisionRecord['outcome']) =>
     staging.putDecision({
       mailboxId: ref.mailboxId,
       submissionId: ref.submissionId,
       payloadDigest: ref.payloadDigest,
-      decision: decided,
+      decision,
       collectionId: target.collectionId,
       entryId: target.entryId,
       outcome,
       at: now()
     });
 
-  // An intent this call wrote, withdrawn when every try of it is known to have been refused (nothing saved): an apply
-  // that throws may have saved, and keeps it.
-  let intended = false;
+  // The intent this call kept, taken back when every save of it was refused outright: one that throws, or is refused
+  // in any other way, may have saved (or may yet, when the project's journal finishes it), and keeps it.
+  let own: DecisionIntent | null = null;
   let checked = false;
+  let unsure = false;
   const result = await land();
-  if (intended && result.status !== 'created' && result.status !== 'updated' && result.status !== 'unchanged')
-    await staging.withdrawIntent(ref);
+  if (own && !unsure && result.status !== 'created' && result.status !== 'updated' && result.status !== 'unchanged')
+    await staging.withdrawIntent(own);
   return result;
 
   async function land(): Promise<EntryDecisionResult> {
@@ -169,17 +184,16 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
         draft: body.draft,
         decision,
         newEntryId: editorialEntryId(ref),
-        pictures: proposal!.attachments
+        pictures,
+        accepted: !!accepted
       });
       if (plan.status === 'refused' || plan.status === 'conflict') return plan;
       if (!deps.current()) return CLOSED;
       if (plan.status === 'unchanged') {
         // The project holds what this decision asks for already (an earlier try's change, whose record was lost, or the
         // host's own): recorded as this decision, which changed nothing.
-        const kept = await record(plan.target, 'unchanged', decision);
-        return kept.outcome === 'unchanged' && kept.decision === decision
-          ? { status: 'unchanged', target: plan.target }
-          : { status: 'decided', record: kept };
+        const kept = await record(plan.target, 'unchanged');
+        return kept.outcome === 'unchanged' ? { status: 'unchanged', target: plan.target } : { status: 'decided', record: kept };
       }
       const { target } = plan;
       // A published entry stays on the website as it is: the revision is accepted, and kept here until it is approved.
@@ -196,13 +210,13 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
         return { status: 'staged', target };
       }
       if (!checked) {
-        const earlier = await staging.intent(ref);
-        if (earlier && !again) return { status: 'interrupted', target };
+        if ((await staging.intent(ref, decision)) && !again) return { status: 'interrupted', target };
         checked = true;
       }
-      // Only an intent of this call's is ever withdrawn: an earlier one may stand for a change that landed.
-      if (!intended && !(await staging.intent(ref))) {
-        await staging.putIntent({
+      if (!deps.current()) return CLOSED;
+      // Only an intent of this call's is ever taken back: an earlier one may stand for a change that landed.
+      if (!own && !(await staging.intent(ref, decision))) {
+        const kept = await staging.putIntent({
           mailboxId: ref.mailboxId,
           submissionId: ref.submissionId,
           payloadDigest: ref.payloadDigest,
@@ -212,7 +226,7 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
           mode: target.mode,
           at: now()
         });
-        intended = true;
+        if (kept.stored) own = kept.intent;
       }
       // Named as the entry is now: it may go while its pictures are promoted, and the save then says so.
       const title =
@@ -237,6 +251,7 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
           }
           promoted.set(id, made.record.id);
         }
+        if (!deps.current()) return CLOSED;
         const operations: EditOperation[] = [
           ...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation),
           plan.operation(promoted)
@@ -246,15 +261,18 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
           {
             label: decision === 'approve' ? `Approve “${title}”` : `Accept “${title}” as a draft`,
             source: 'user',
-            editorialSync: { target, assets: added.map((a) => a.id) }
+            editorialSync: { target, assets: added.map((a) => a.id) },
+            // Nothing lands once the project stops wanting it while the change waits its turn.
+            stillWanted: deps.current
           }
         );
       });
       if ('status' in landed) return landed;
       if (landed.ok) {
-        await record(target, target.mode === 'create' ? 'created' : 'updated', decision);
+        await record(target, target.mode === 'create' ? 'created' : 'updated');
         return { status: target.mode === 'create' ? 'created' : 'updated', target, revision: landed.revision, drift: plan.drift };
       }
+      if (!SAVED_NOTHING.has(landed.error?.code ?? '')) unsure = true;
       // The project moved on while the pictures were promoted: planned again against it.
       if (landed.error?.code === 'STALE_REVISION') continue;
       return { status: 'refused', reason: landed.error?.message ?? 'The proposal could not be saved.' };

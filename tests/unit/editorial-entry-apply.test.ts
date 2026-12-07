@@ -230,10 +230,26 @@ describe('deciding a new entry', () => {
     expect(Object.keys(publishedState(s.state).collections.stories.entries)).not.toContain(made.id);
     expect(records(dir, 'decisions')).toHaveLength(1);
 
-    const revision = s.revision;
-    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({
       status: 'decided',
       record: { decision: 'accept-draft', outcome: 'created', entryId: made.id }
+    });
+
+    // The host polishes the draft, then approves it: published as the host left it, the proposal not written again.
+    await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: made.id, title: 'The autumn fair' }] },
+      { label: 'Polish' }
+    );
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({
+      status: 'updated',
+      target: { entryId: made.id, mode: 'update' }
+    });
+    expect(stories(s)[made.id]).toMatchObject({ title: 'The autumn fair', draft: false, featuredImage: promoted.id });
+    expect(imported).toEqual(['photo-0.jpg']);
+    const revision = s.revision;
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({
+      status: 'decided',
+      record: { decision: 'approve', outcome: 'updated' }
     });
     expect(s.revision).toBe(revision);
   });
@@ -357,13 +373,13 @@ describe('a decision stopped part way', () => {
       [await jpeg(10)]
     );
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'created' });
-    expect(await staging.intent(ref)).toMatchObject({ decision: 'approve', mode: 'create', entryId: editorialEntryId(ref) });
+    expect(await staging.intent(ref, 'approve')).toMatchObject({ decision: 'approve', mode: 'create', entryId: editorialEntryId(ref) });
     const count = { images: images(s.state).length, entries: Object.keys(stories(s)).length, revision: s.revision };
     // The app stopped after the project was saved, before the decision was recorded.
     rmSync(join(dir, EDITORIAL_DIR, 'decisions'), { recursive: true });
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'unchanged' });
     expect({ images: images(s.state).length, entries: Object.keys(stories(s)).length, revision: s.revision }).toEqual(count);
-    expect(await staging.decision(ref)).toMatchObject({ outcome: 'unchanged', decision: 'approve' });
+    expect(await staging.decision(ref, 'approve')).toMatchObject({ outcome: 'unchanged', decision: 'approve' });
 
     const revised = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
     expect(await decideEntryProposal(deps, revised.ref, 'approve')).toMatchObject({ status: 'updated' });
@@ -399,8 +415,23 @@ describe('a decision stopped part way', () => {
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'interrupted' });
     expect(stories(s).en_plan1.draft).toBe(true);
     expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'unchanged' });
-    expect(await staging.decision(ref)).toMatchObject({ decision: 'accept-draft', outcome: 'unchanged' });
+    expect(await staging.decision(ref, 'accept-draft')).toMatchObject({ decision: 'accept-draft', outcome: 'unchanged' });
+    expect(await staging.decision(ref, 'approve')).toBeNull();
     expect(stories(s).en_plan1.draft).toBe(true);
+    // Approving it still publishes it, once the host says the stopped Approve may land.
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'interrupted' });
+    expect(await decideEntryProposal(deps, ref, 'approve', { again: true })).toMatchObject({ status: 'updated' });
+    expect(stories(s).en_plan1.draft).toBe(false);
+  });
+
+  it('publishes an entry accepted as a draft whose record was lost, when it is approved', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, null, (d) => (d.title = 'Autumn fair'));
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'created' });
+    rmSync(join(dir, EDITORIAL_DIR, 'decisions'), { recursive: true });
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'updated' });
+    expect(stories(s)[editorialEntryId(ref)].draft).toBe(false);
+    expect(await staging.decision(ref, 'approve')).toMatchObject({ outcome: 'updated' });
   });
 
   it('takes back its own intent when the entry goes while its pictures are promoted', async () => {
@@ -413,12 +444,16 @@ describe('a decision stopped part way', () => {
       [await jpeg(30)]
     );
     const importing = deps.importImage;
+    let intended: unknown = null;
     deps.importImage = async (...args) => {
+      intended = await staging.intent(ref, 'approve');
       await s.apply({ operations: [{ type: 'entry.remove', collectionId: 'stories', entryId: 'en_live1' }] }, { label: 'Remove' });
       return importing(...args);
     };
     const result = await decideEntryProposal(deps, ref, 'approve');
     expect(result).toMatchObject({ status: 'refused' });
+    // Kept while the pictures were promoted, then taken back: the save was refused, and nothing landed.
+    expect(intended).toMatchObject({ decision: 'approve', entryId: 'en_live1' });
     expect(records(dir, 'intents')).toEqual([]);
     expect(records(dir, 'decisions')).toEqual([]);
   });
@@ -428,6 +463,12 @@ describe('a decision stopped part way', () => {
     const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
     const revision = s.revision;
     deps.current = () => false;
+    expect(await decideEntryProposal(deps, ref, 'approve')).toEqual({ status: 'refused', reason: 'The project is no longer open.' });
+    expect(s.revision).toBe(revision);
+    expect(records(dir, 'intents')).toEqual([]);
+    // Closed while it was being planned: still nothing.
+    let asked = 0;
+    deps.current = () => asked++ === 0;
     expect(await decideEntryProposal(deps, ref, 'approve')).toEqual({ status: 'refused', reason: 'The project is no longer open.' });
     expect(s.revision).toBe(revision);
     expect(records(dir, 'intents')).toEqual([]);
@@ -472,7 +513,13 @@ describe('the editorial grant in a session', () => {
     const { s } = await setup();
     const grant = { target: { kind: 'entry' as const, collectionId: 'stories', entryId: 'en_live1', mode: 'update' as const }, assets: [] };
     const operations: EditOperation[] = [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Changed' }];
-    for (const opts of [{ source: 'ai' as const }, { source: 'system' as const }, {}, { source: 'user' as const, guestName: 'Guest' }]) {
+    for (const opts of [
+      { source: 'ai' as const },
+      { source: 'system' as const },
+      {},
+      { source: 'user' as const, guestName: 'Guest' },
+      { source: 'user' as const, guard: () => null }
+    ]) {
       const refused = await s.apply({ operations }, { label: 'Not the host', ...opts, editorialSync: grant });
       expect(refused.error, JSON.stringify(opts)).toMatchObject({ code: 'SCOPE_MISMATCH' });
     }

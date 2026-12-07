@@ -2050,12 +2050,16 @@ export class ProjectSession extends EventEmitter {
               error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false }
             };
           const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
-          // A sync its project stopped wanting while this waited its turn (it is closing) lands nothing.
-          if (opts.sourceSync && opts.stillWanted && !opts.stillWanted())
+          // A sync or an editorial decision its project stopped wanting while this waited its turn (it is closing) lands nothing.
+          if ((opts.sourceSync || opts.editorialSync) && opts.stillWanted && !opts.stillWanted())
             return {
               ok: false,
               revision: this.revision,
-              error: { code: 'CANCELLED', message: 'The sync was stopped.', recoverable: false }
+              error: {
+                code: 'CANCELLED',
+                message: opts.sourceSync ? 'The sync was stopped.' : 'The decision was stopped.',
+                recoverable: false
+              }
             };
           if (syncRefusal)
             return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: syncRefusal, recoverable: false } };

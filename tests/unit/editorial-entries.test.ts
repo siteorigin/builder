@@ -286,6 +286,29 @@ describe('a collection entry brief', () => {
     expect(BRIEF_SCHEMA.safeParse({ ...brief, baseSalt: toBase64Url(randomBytes(32)), baseDigest: 'A'.repeat(43) }).success).toBe(true);
   });
 
+  it('leaves out a list whose new rows would take a default no brief can show', () => {
+    const state = run(storyState(), {
+      type: 'collection.update',
+      collectionId: 'stories',
+      fields: {
+        ...storyState().collections.stories.settings.fields,
+        clips: {
+          type: 'list',
+          label: 'Clips',
+          itemLabel: 'Clip',
+          default: [],
+          fields: {
+            text: { type: 'string', label: 'Text', default: '' },
+            sound: { type: 'audio', label: 'Sound', default: { url: 'https://cdn.example/jingle.mp3' } }
+          }
+        }
+      }
+    } as EditOperation);
+    const names = entryBriefOf(state, request({ entryId: 'en_story1' })).fields.map((f) => f.name);
+    expect(names).toContain('facts');
+    expect(names).not.toContain('clips');
+  });
+
   it('refuses a collection a contributor cannot write, and an entry it does not have', () => {
     const state = storyState();
     const synced = structuredClone(state);
@@ -486,6 +509,56 @@ describe('planning a proposal', () => {
     draft.excerpt = 'x'.repeat(400);
     const plan = await planEntryProposal(state, input(brief, draft));
     expect(plan.status).toBe('refused');
+  });
+
+  it('publishes as it is what was accepted as a draft before, writing the proposal over nothing', async () => {
+    const state = storyState();
+    const brief = (await issueEntryBrief(state, request({ entryId: 'en_hidden1' }))) as EntryBrief;
+    const draft = { ...structuredClone(brief.snapshot), title: 'Open plan' } as EntryDraft;
+    // Accepted into the draft, which the host then retitled.
+    const polished = run(state, { type: 'entry.update', collectionId: 'stories', entryId: 'en_hidden1', title: 'The open plan' });
+    const plan = await planEntryProposal(polished, input(brief, draft, { accepted: true }));
+    expect(plan.status === 'apply' && plan.operation(new Map())).toEqual({
+      type: 'entry.update',
+      collectionId: 'stories',
+      entryId: 'en_hidden1',
+      draft: false
+    });
+    const live = run(polished, { type: 'entry.update', collectionId: 'stories', entryId: 'en_hidden1', draft: false });
+    expect((await planEntryProposal(live, input(brief, draft, { accepted: true }))).status).toBe('unchanged');
+
+    // A new entry this submission made already: published when approved, left as it is when accepted again.
+    const fresh = (await issueEntryBrief(state, request())) as EntryBrief;
+    const made = run(state, {
+      type: 'entry.create',
+      collectionId: 'stories',
+      entryId: 'en_0123456789abcdef0123456789abcdef',
+      title: 'Autumn fair',
+      draft: true
+    });
+    const newDraft = { ...structuredClone(fresh.snapshot), title: 'Autumn fair' } as EntryDraft;
+    expect(await planEntryProposal(made, input(fresh, newDraft))).toMatchObject({
+      status: 'apply',
+      target: { mode: 'update', entryId: 'en_0123456789abcdef0123456789abcdef' }
+    });
+    expect((await planEntryProposal(made, input(fresh, newDraft, { decision: 'accept-draft' }))).status).toBe('unchanged');
+  });
+
+  it('reads the writer’s places as the project keeps them even when another field changed since the brief', async () => {
+    const { state, brief } = await assigned();
+    const moved = run(state, { type: 'entry.update', collectionId: 'stories', entryId: 'en_story1', title: 'Spring fair' }, {
+      type: 'collection.update',
+      collectionId: 'stories',
+      fields: Object.fromEntries(Object.entries(state.collections.stories.settings.fields).filter(([k]) => k !== 'pinned'))
+    } as unknown as EditOperation);
+    const respaced = { ...structuredClone(brief.snapshot), title: ' Spring open day ', excerpt: 'What the writer saw.' } as EntryDraft;
+    const plan = await planEntryProposal(moved, input(brief, respaced));
+    expect(plan.status === 'apply' && plan.operation(new Map())).toEqual({
+      type: 'entry.update',
+      collectionId: 'stories',
+      entryId: 'en_story1',
+      excerpt: 'What the writer saw.'
+    });
   });
 
   it('refuses text the project would keep in a form no brief can show, rather than landing it unseen', async () => {

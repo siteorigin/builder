@@ -441,6 +441,8 @@ function descriptorOf(
       for (const [name, schema] of Object.entries(f.fields ?? {})) {
         const c = descriptorOf(state, name, schema, undefined, true);
         if (!c) return null;
+        // A row the writer adds takes each cell's default: one no brief can show would land unseen.
+        if (schema.default !== undefined && valueOut(c, schema.default) === LOST) return null;
         // Every recording any row plays, and no other.
         if (c.kind === 'audio')
           c.choices = [
@@ -711,6 +713,11 @@ export interface EntryProposalInput {
   newEntryId: string;
   /** The proposal's pictures as staged. */
   pictures: readonly ProposalPicture[];
+  /**
+   * The proposal was accepted as a draft into the project before: approving it now publishes the entry as it is, with
+   * whatever the host changed in it since, and writes the proposal over nothing.
+   */
+  accepted?: boolean;
 }
 
 export interface EntryTarget {
@@ -893,11 +900,22 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     }
   };
 
+  /** Approving what is in the project already (accepted as a draft before): the entry published as it is now. */
+  const publishAsIs = (entryId: string): EntryProposalPlan => {
+    const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId, mode: 'update' };
+    const e = own(c.entries, entryId);
+    if (!e) return refused('The entry the proposal was accepted into is no longer there.');
+    if (decision === 'accept-draft' || !isDraftEntry(e)) return { status: 'unchanged', target };
+    const op: Op<'entry.update'> = { type: 'entry.update', collectionId: c.settings.id, entryId, draft: false };
+    const tried = attempt(op, []);
+    if ('reason' in tried) return refused(tried.reason);
+    return { status: 'apply', target, published: false, attachments: [], drift: [], operation: () => ({ ...op }) };
+  };
+
   if (brief.mode === 'create') {
     const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId: input.newEntryId, mode: 'create' };
-    const there = own(c.entries, input.newEntryId);
-    // Made already, by an earlier decision of this very submission whose record was lost.
-    if (there) return { status: 'unchanged', target };
+    // Made already, by an earlier decision of this very submission (accepted as a draft, or one whose record was lost).
+    if (own(c.entries, input.newEntryId)) return publishAsIs(input.newEntryId);
     if (!draft.title.trim()) return refused('The submission has no title.');
     const drift = schemaDrift(paths.filter((p) => at(draft, p) !== undefined));
     if (drift) return refused(drift);
@@ -918,6 +936,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     };
   }
 
+  if (input.accepted) return publishAsIs(brief.entryId!);
   const entry = c.entries[brief.entryId!];
   const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId: entry.id, mode: 'update' };
   const base = brief.snapshot;
@@ -926,12 +945,15 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));
   // The proposal as the project would keep it (its title trimmed, its text joined up as the editor joins it): a place the
   // writer left as it was, only written another way, is no change of theirs, and never a conflict with the host's.
-  const whole = attempt(entryOperation(target, brief, draft, paths, entry, undefined, assetOf), placed(paths));
+  // A field that changed since the brief is left out (it is checked where the proposal writes it), so it cannot stop
+  // every other place being read as the project keeps it.
+  const steady = paths.filter((p) => !p.startsWith('values.') || !schemaDrift([p]));
+  const whole = attempt(entryOperation(target, brief, draft, steady, entry, undefined, assetOf), placed(steady));
   const kept = 'entry' in whole ? projectEntry(whole.entry, scope) : null;
   const keptAt = (p: string) =>
     p.startsWith('terms.') && at(draft, p) === undefined
       ? at(base, p)
-      : kept && !kept.unavailable.has(p)
+      : kept && steady.includes(p) && !kept.unavailable.has(p)
         ? at(kept.draft, p)
         : at(draft, p);
   const changed = paths.filter((p) => !same(proposedAt(p), at(base, p)) && !same(keptAt(p), at(base, p)));
