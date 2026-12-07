@@ -25,7 +25,8 @@ const ENTRY = [
   `import { PagesPanel } from ${src('renderer/src/panels/PagesPanel')};`,
   `import { NotesControl } from ${src('renderer/src/panels/NotesPopover')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { notePinPage } from ${src('renderer/src/lib/notes')};`,
+  `import { addNote, notePinPage } from ${src('renderer/src/lib/notes')};`,
+  `import { readUnsent } from ${src('renderer/src/lib/pending')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'window.mount = (state, packs) => {',
   '  registerPacks(packs);',
@@ -43,6 +44,8 @@ const ENTRY = [
   'window.so = {',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
   '  selection: () => useStore.getState().selection,',
+  '  add: (text, wholePage) => addNote(text, wholePage),',
+  '  unsent: () => readUnsent().map((u) => u.label),',
   '  layers: (layerSet) => flushSync(() => useStore.setState({ layerSet })),',
   '  layerSet: () => useStore.getState().layerSet,',
   '  notesOpen: () => useStore.getState().notesOpen,',
@@ -65,6 +68,7 @@ const BRIDGE = `
       const { text, pageId, target } = args[1];
       window.added.push(args[1]);
       notes = [{ id: 'n' + window.added.length, text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), pageId, target, resolved: false }, ...notes];
+      if (window.refuse) return { ok: false, message: 'No room for it' };
       // Held back until the test lets it answer.
       if (window.hold) return new Promise((done) => (window.release = () => done({ ok: true, notes: { notes, guestNotes: true } })));
     } else if (path === 'notes.resolve') notes = notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n));
@@ -265,6 +269,7 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await openNotes();
     expect(await where()).toBe(`Pins to ${home.title}`);
     expect(await wholePage().count()).toBe(0);
+    expect(await page.textContent('.notes-empty p:not(.notes-empty-title)')).toContain('select it first');
 
     await so('select', section);
     const onElement = (await where())!;
@@ -281,9 +286,10 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     // And back, by the same control.
     await wholePage().click();
     expect(await where()).toBe(onElement);
+    // The caret stayed in the field through both, and through a third with the note part typed.
+    await page.keyboard.type('Rethink this ');
     await wholePage().click();
-    // The caret stayed in the field through all three.
-    await page.keyboard.type('Rethink this page');
+    await page.keyboard.type('page');
     await page.keyboard.press('Enter');
     await expect.poll(added).toMatchObject([{ text: 'Rethink this page', pageId: home.id, target: null }]);
     expect(await so('selection')).toEqual(section);
@@ -300,6 +306,7 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await so('select', section);
     await openNotes();
     await wholePage().click();
+    await composer().fill('   ');
     // Closed with nothing written, there is no note to keep it for.
     await closeNotes();
     await openNotes();
@@ -320,11 +327,15 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     // The header's element is one ref on every page: chosen on one page, not on the next.
     const header: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] };
     const other = Object.values(state.pages).find((p) => p.id !== home.id && p.showHeader !== false)!;
+    expect(await so('pinPage', header, {})).toBe(home.id);
+    expect(await so('pinPage', header, { pageId: other.id })).toBe(other.id);
     await so('select', header);
     await wholePage().click();
     expect(await pressed()).toBe('true');
     await so('page', other.id);
-    await so('select', header);
+    expect(await so('selection')).toEqual(header);
+    expect(await pressed()).toBe('false');
+    await so('page', home.id);
     expect(await pressed()).toBe('false');
     expect(await composer().inputValue()).toBe('Half written');
   });
@@ -334,12 +345,46 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await openNotes();
     await wholePage().click();
     await composer().fill('Half written');
+    expect(await pressed()).toBe('true');
     await closeNotes();
     await openMore();
     await pin().click();
     await composer().waitFor();
     await expect.poll(pressed).toBe('false');
     expect(await composer().inputValue()).toBe('Half written');
+  });
+
+  it('keeps a refused note and its choice, and holds both while a pin is on its way (#4034)', async () => {
+    await so('select', section);
+    await openNotes();
+    await wholePage().click();
+    await page.evaluate('window.refuse = true');
+    await composer().fill('Try again');
+    await page.keyboard.press('Enter');
+    await expect.poll(added).toHaveLength(1);
+    await expect.poll(() => composer().getAttribute('readonly')).toBeNull();
+    expect(await composer().inputValue()).toBe('Try again');
+    expect(await pressed()).toBe('true');
+
+    await page.evaluate('window.refuse = false; window.hold = true');
+    await composer().press('Enter');
+    await expect.poll(added).toHaveLength(2);
+    await composer().press('Enter');
+    await wholePage().click({ force: true });
+    expect(await pressed()).toBe('true');
+    expect(await added()).toHaveLength(2);
+    // The copy offered back names where the note went, not what is selected by now.
+    await so('select', { ...section, nodeId: home.rootIds[2] });
+    expect(await so('unsent')).toEqual([`Note on ${home.title}`]);
+    await page.evaluate('window.release()');
+    await expect.poll(() => composer().inputValue()).toBe('');
+    expect((await added())[1].target).toBeNull();
+  });
+
+  it('pins to what is selected when the choice was made for something else (#4034)', async () => {
+    await so('select', section);
+    await so('add', 'Stale choice', 'another element');
+    expect(await added()).toMatchObject([{ target: section }]);
   });
 
   it('leaves another projectâ€™s note alone when a pin is answered late', async () => {
@@ -352,8 +397,11 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await openNotes();
     await composer().fill('For the second project');
     await page.evaluate('window.release()');
-    await page.waitForTimeout(100);
+    // Past the answer: what follows it in the sender has run by the next two frames.
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
     expect(await composer().inputValue()).toBe('For the second project');
+    await composer().fill('For the second project, still');
+    expect(await composer().inputValue()).toBe('For the second project, still');
   });
 
   it('opens nothing when the element has gone while its menu was open', async () => {

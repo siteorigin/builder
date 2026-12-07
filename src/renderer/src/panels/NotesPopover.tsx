@@ -85,6 +85,8 @@ export interface NoteDraft {
   sending: boolean;
   /** The selected element it was chosen to pin to the whole page instead of (lib/notes noteElementKey). */
   wholePage: string | null;
+  /** Where the send in flight went, which the selection may have left since. */
+  sentTo?: string | null;
 }
 
 const NO_NOTE: NoteDraft = { text: '', sending: false, wholePage: null };
@@ -157,7 +159,7 @@ export function NotesControl({ compact = false }: { compact?: boolean }) {
   )
     setNoteDraft({ wholePage: null });
   // A note being written when the live session ends is offered back to copy (see registerUnsent), open or closed.
-  const where = place?.label ?? null;
+  const where = (noteDraft.sending ? noteDraft.sentTo : place?.label) ?? null;
   const unsent = useRef({ draft: noteDraft, where });
   unsent.current = { draft: noteDraft, where };
   useEffect(
@@ -774,7 +776,7 @@ function NoteForm({
   const near = length >= NOTE_TEXT_MAX * 0.8;
   const send = async () => {
     if (locked || !usable || sending) return;
-    onDraftChange({ sending: true });
+    onDraftChange({ sending: true, sentTo: where });
     const from = document.activeElement;
     const kept = await addNote(text, wholePage);
     onDraftChange(kept ? { sending: false, text: '', wholePage: null } : { sending: false });
@@ -823,9 +825,11 @@ function NoteForm({
           <span id={`${formId}-where`} className="notes-where">
             <MapPin aria-hidden="true" />
             {where ? (
-              <span>
-                Pins to <b>{where}</b>
-              </span>
+              <Tooltip label={`Pins to ${where}`} clipped>
+                <span>
+                  Pins to <b>{where}</b>
+                </span>
+              </Tooltip>
             ) : (
               `No ${nowhere} shown`
             )}
