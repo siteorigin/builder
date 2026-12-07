@@ -57,6 +57,7 @@ const ALLOWED_EVENTS = new Set([
   'menu:history',
   'menu:paste-plain',
   'menu:open',
+  'deep-link:request',
   'input:key',
   'lifecycle:request',
   'projects:unpacking',

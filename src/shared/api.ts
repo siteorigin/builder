@@ -1,5 +1,6 @@
 import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
+import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
@@ -1106,7 +1107,14 @@ export interface ProjectTrustSummary {
 }
 
 /** A project to trust before it opens: `summary` says what it holds, when it could be read. */
-export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed' | 'unpacked'; summary?: ProjectTrustSummary };
+export type TrustRequest = {
+  dir: string;
+  name: string;
+  reason: 'new' | 'changed' | 'unpacked';
+  summary?: ProjectTrustSummary;
+  /** The page a siteorigin:// link asked to show (#4578), shown once the project is trusted and open. */
+  page?: string;
+};
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };
@@ -3457,6 +3465,12 @@ export interface BuilderApi {
     /** Encrypt every saved credential, or keep them as plain files again: how they are kept after, and why when it did not work. */
     setCredentialProtection(on: boolean): Promise<CredentialProtection & { failed?: string }>;
     openExternal(url: string): Promise<void>;
+    /**
+     * The author's answer to the siteorigin:// link asked about as `id` (#4578). Confirm opens the folder's link, or
+     * clones the repository's, and says which folder to open then; Cancel calls it off (a clone under way too) and drops
+     * every link for a few seconds; dismiss sets it aside unasked. An answer to a link no longer asked about does nothing.
+     */
+    answerDeepLink(id: number, answer: DeepLinkAnswer): Promise<DeepLinkOutcome>;
     /** Which build this is, as Help > Copy Build Details copies it, to quote in a report. */
     buildDetails(): Promise<string>;
     /** Open the folder a person installs themes in, made if it is not there yet. Resolves with why it could not be
@@ -3557,11 +3571,12 @@ export interface BuilderApi {
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
      * `dropped`: `dir` was dragged onto Welcome (#2406), so it was chosen by hand, and a folder or file that is not a
      * project is answered as one chosen in the picker is, rather than as a listed project that has gone; one Import reads
-     * as a WordPress site comes back as `wordpress`, for a new project to start from (#3698).
+     * as a WordPress site comes back as `wordpress`, for a new project to start from (#3698). `page`: the address of
+     * the page to show once it is open, from a siteorigin:// link (#4578), carried through the trust prompt.
      */
     open(
       dir?: string,
-      opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean }
+      opts?: { folder?: boolean; replaces?: string; dropped?: boolean; recent?: boolean; page?: string }
     ): Promise<{
       ok: boolean;
       message?: string;
@@ -3606,7 +3621,10 @@ export interface BuilderApi {
      * preview starts, for an open of it to take over. Only one is ever started, and only when its open would start it.
      */
     warm(dir: string | null): Promise<void>;
-    trustAndOpen(dir: string, opts?: { replaces?: string }): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
+    trustAndOpen(
+      dir: string,
+      opts?: { replaces?: string; page?: string }
+    ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }>;
     /**
      * Restore the project at `dir`, which would not open, from its saved version `version` (#3837), keeping the
      * documents it holds now aside in .siteorigin/recovery/. Nothing is opened: the caller opens it as it opens any
@@ -4803,6 +4821,8 @@ export interface BuilderApi {
   on(channel: 'menu:paste-plain', cb: () => void): () => void;
   /** F10, off macOS: open the application menu as the menu button does (#1355). */
   on(channel: 'menu:open', cb: () => void): () => void;
+  /** A siteorigin:// link to ask the author about (#4578), offered again each time the editor says it is ready until answered. */
+  on(channel: 'deep-link:request', cb: (prompt: DeepLinkPrompt) => void): () => void;
   on(
     channel: 'input:key',
     /** `repeat`: the key is held down, and this press is its repeat. */

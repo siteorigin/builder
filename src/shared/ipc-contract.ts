@@ -424,6 +424,7 @@ export const IPC = {
   'dictation:stop': ch('dictation.stop', int, oneOf('finish', 'discard')),
   'app:setSettings': ch('app.setSettings', settingsPatch),
   'app:openExternal': ch('app.openExternal', str),
+  'app:answerDeepLink': ch('app.answerDeepLink', int, oneOf('confirm', 'cancel', 'dismiss')),
   'app:buildDetails': ch('app.buildDetails'),
   'app:showThemesFolder': ch('app.showThemesFolder'),
   'app:quit': ch('app.quit'),
@@ -447,7 +448,7 @@ export const IPC = {
   'projects:open': ch(
     'projects.open',
     opt(str),
-    opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool) }))
+    opt(shape({ folder: opt(bool), replaces: opt(str), dropped: opt(bool), recent: opt(bool), page: opt(str) }))
   ),
   'projects:chooseWordPress': ch('projects.chooseWordPress'),
   'projects:chooseWebsiteFolder': ch('projects.chooseWebsiteFolder'),
@@ -456,7 +457,7 @@ export const IPC = {
   'projects:recentPicture': ch('projects.recentPicture', str),
   'projects:cancelOpen': ch('projects.cancelOpen', opt(num)),
   'projects:warm': ch('projects.warm', nullable(str)),
-  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str) }))),
+  'projects:trustAndOpen': ch('projects.trustAndOpen', str, opt(shape({ replaces: opt(str), page: opt(str) }))),
   'projects:repair': ch('projects.repair', str, str),
   'projects:close': ch('projects.close'),
   'projects:duplicate': ch('projects.duplicate', obj),

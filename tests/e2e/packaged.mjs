@@ -47,6 +47,11 @@ if (process.platform === 'darwin') {
     'the bundle declares microphone use, and no camera, audio capture or Bluetooth use'
   );
   assert.equal(plist.LSApplicationCategoryType, 'public.app-category.graphics-design', 'the bundle is in Graphics & Design');
+  // siteorigin://open links (#4578): macOS hands them to the app the bundle says takes the scheme.
+  assert.ok(
+    (plist.CFBundleURLTypes ?? []).some((t) => (t.CFBundleURLSchemes ?? []).includes('siteorigin')),
+    'the bundle declares the siteorigin:// scheme'
+  );
 }
 /**
  * The system's own programs and nothing else, and no Git among them: Windows' folders have none, and elsewhere PATH is a

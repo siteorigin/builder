@@ -220,6 +220,7 @@ import {
   watchViewMenuHolders
 } from './lib/view-menu';
 import { refusedUnderDialog } from './lib/menu-dialogs';
+import { registerLinkOpener } from './lib/deep-links';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
@@ -958,7 +959,7 @@ export function Editor() {
   // one as it is. Duplicate's Open copy uses it too. `recent`: chosen from Open Recent (#4146), so a project whose folder
   // has gone since it was listed is looked for as Welcome's Find folder… does (#217), with no error. `replaces`: that
   // missing entry, which the project found takes over.
-  const openProject = (dir?: string, opts?: { folder?: boolean; replaces?: string; recent?: boolean }) => {
+  const openProject = (dir?: string, opts?: { folder?: boolean; replaces?: string; recent?: boolean; page?: string }) => {
     if (openingProject.current) return;
     openingProject.current = true;
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
@@ -1223,6 +1224,12 @@ export function Editor() {
     // sent yet are dropped (#4058).
     window.addEventListener('input', noteInput, true);
     window.addEventListener('builder-command', onCmd);
+    // A confirmed siteorigin:// link's folder (#4578) opens as Open project opens one from here: this project stays
+    // unless the other opens, and the link's page is carried through its trust prompt.
+    const offLinks = registerLinkOpener({
+      busy: () => openingProject.current || getState().leaving,
+      open: (dir, page) => openProject(dir, page ? { page } : undefined)
+    });
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
     // Keep the native View menu's panel and mode items in sync with this editor (#2889).
@@ -1254,6 +1261,7 @@ export function Editor() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('input', noteInput, true);
       window.removeEventListener('builder-command', onCmd);
+      offLinks();
       offClosed();
       window.removeEventListener(REDESIGN_EVENT, onRedesign);
     };

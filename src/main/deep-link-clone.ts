@@ -1,0 +1,232 @@
+/**
+ * Cloning the repository a confirmed `siteorigin://open?repo=…` link names (#4578), with the computer's own Git: the
+ * bundled one speaks HTTPS only and has no clone, and a team's repository is as often reached over SSH. The address,
+ * branch and folder are the ones the parser took (shared/deep-link.ts), passed to Git as arguments of their own after
+ * `--`, never through a shell.
+ *
+ * The person's own Git and SSH settings stay in force, since a team's repository is usually private: its credential
+ * helper, its SSH keys and hosts, its proxy. Only what would let the repository run something of its own while it is
+ * cloned, before the project is ever trusted, is turned off on the command line, which takes precedence over every
+ * setting: hooks (a hooks folder named relative to the work tree would be the clone's own), the file system monitor,
+ * submodules, Git LFS's download filter, and every transport but HTTPS and SSH. Nothing is asked for (no password
+ * prompt, no SSH passphrase window), and a clone that takes longer than CLONE_TIMEOUT_MS is stopped.
+ *
+ * The clone goes into a new folder made for it, and a clone that fails, is cancelled or times out leaves nothing:
+ * the folder is removed once Git has ended. A clone that worked stays, whatever happens to the project's opening.
+ */
+import { spawn as nodeSpawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstatSync, promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, sep } from 'node:path';
+import type { DeepLinkOutcome } from '@shared/deep-link';
+import type { RepoLink } from './deep-links';
+import { endTree, type SpawnFn } from './runtime/process-tree';
+
+/** The longest a clone may take. */
+export const CLONE_TIMEOUT_MS = 10 * 60_000;
+/** The most of Git's error output kept, to say why a clone failed. */
+const MAX_STDERR = 16 * 1024;
+
+/** The Git arguments for a clone of `link` into `destination`, hooks looked for in `hooksPath` (a folder that is never there). */
+export function cloneArgs(link: Pick<RepoLink, 'repo' | 'branch'>, destination: string, hooksPath: string): string[] {
+  return [
+    '-c',
+    'core.fsmonitor=false',
+    '-c',
+    `core.hooksPath=${hooksPath}`,
+    '-c',
+    'submodule.recurse=false',
+    '-c',
+    'core.protectNTFS=true',
+    '-c',
+    'core.protectHFS=true',
+    'clone',
+    '--no-recurse-submodules',
+    // No template folder, so no hooks of the person's own templates are copied in either.
+    '--template=',
+    ...(link.branch ? ['--branch', link.branch, '--single-branch'] : []),
+    '--',
+    link.repo.url,
+    destination
+  ];
+}
+
+/**
+ * The environment Git runs in: this process's, for the person's own settings, keys and proxy, without any `GIT_`
+ * variable that would point Git at another repository or configuration, and with nothing asked for.
+ */
+export function cloneEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (v === undefined) continue;
+    // GIT_DIR, GIT_CONFIG_PARAMETERS and the like would change what is cloned and how; SSH's own command is kept.
+    if (/^GIT_/i.test(k) && !/^GIT_SSH(_COMMAND|_VARIANT)?$/i.test(k)) continue;
+    env[k] = v;
+  }
+  return {
+    ...env,
+    GIT_ALLOW_PROTOCOL: 'https:ssh',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_LFS_SKIP_SMUDGE: '1',
+    // No passphrase or password window from SSH or Git Credential Manager: a key in the agent, or nothing.
+    SSH_ASKPASS_REQUIRE: 'never',
+    GCM_INTERACTIVE: 'never'
+  };
+}
+
+/** A new folder in `parent` for a clone of `name`: `name`, then `name-2` and on, the first that is not there. */
+export function cloneDestination(parent: string, name: string, exists: (path: string) => boolean = pathExists): string {
+  for (let i = 1; i < 1000; i++) {
+    const candidate = join(parent, i === 1 ? name : `${name}-${i}`);
+    if (!exists(candidate)) return candidate;
+  }
+  return join(parent, `${name}-${randomUUID().slice(0, 8)}`);
+}
+
+/** Whether anything is at `path`: a link that leads nowhere counts. */
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+export interface CloneOptions {
+  /** The computer's Git, by its full path. */
+  git: string;
+  link: RepoLink;
+  destination: string;
+  signal: AbortSignal;
+  timeoutMs?: number;
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  spawn?: SpawnFn;
+}
+
+/** Clone `link` into `destination`, a folder that must not be there yet, and say which folder to open. */
+export async function cloneRepository(opts: CloneOptions): Promise<DeepLinkOutcome> {
+  const platform = opts.platform ?? process.platform;
+  const spawn = opts.spawn ?? (nodeSpawn as SpawnFn);
+  const { destination, link, signal } = opts;
+  if (signal.aborted) return { ok: false, canceled: true };
+  try {
+    await fs.mkdir(dirname(destination), { recursive: true });
+    // Made here, alone: a folder that appeared since the author was asked is never cloned into or removed.
+    await fs.mkdir(destination);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return {
+      ok: false,
+      message:
+        code === 'EEXIST'
+          ? `${destination} was made while you were asked, so the repository was not cloned. Open the link again.`
+          : `The folder for the repository could not be made: ${(e as Error).message}`
+    };
+  }
+  const result = await runGit(opts, platform, spawn);
+  if (!result.ok) {
+    await fs.rm(destination, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
+    return result;
+  }
+  const dir = await projectFolder(destination, link.path);
+  if (!dir)
+    return {
+      ok: false,
+      message: `The repository was cloned into ${destination}, but it has no folder ${link.path} to open.`
+    };
+  return { ok: true, dir, ...(link.page ? { page: link.page } : {}) };
+}
+
+type GitResult = { ok: true } | { ok: false; message: string; canceled?: boolean };
+
+function runGit(opts: CloneOptions, platform: NodeJS.Platform, spawn: SpawnFn): Promise<GitResult> {
+  const hooksPath = join(tmpdir(), `siteorigin-no-hooks-${randomUUID()}`);
+  return new Promise((resolve) => {
+    let stderr = '';
+    let ended: 'canceled' | 'timeout' | null = null;
+    let child: ReturnType<SpawnFn>;
+    try {
+      child = spawn(opts.git, cloneArgs(opts.link, opts.destination, hooksPath), {
+        cwd: dirname(opts.destination),
+        env: cloneEnv(opts.env ?? process.env),
+        stdio: ['ignore', 'ignore', 'pipe'],
+        shell: false,
+        windowsHide: true,
+        // Its own process group, so SSH and Git's helpers end with it (endTree).
+        detached: platform !== 'win32'
+      });
+    } catch (e) {
+      resolve({ ok: false, message: gitMissing(e) });
+      return;
+    }
+    const stop = (why: 'canceled' | 'timeout') => {
+      if (ended) return;
+      ended = why;
+      endTree(child, platform, 'SIGKILL', spawn);
+    };
+    const onAbort = () => stop('canceled');
+    opts.signal.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => stop('timeout'), opts.timeoutMs ?? CLONE_TIMEOUT_MS);
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-MAX_STDERR);
+    });
+    let settled = false;
+    const finish = (r: GitResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal.removeEventListener('abort', onAbort);
+      resolve(r);
+    };
+    child.on('error', (e) => {
+      // Never started: no process to wait for.
+      if (child.pid === undefined) finish({ ok: false, message: gitMissing(e) });
+    });
+    // Once Git and everything it started have let go of the folder.
+    child.on('close', (code) => {
+      if (ended === 'canceled') return finish({ ok: false, canceled: true, message: 'The clone was cancelled.' });
+      if (ended === 'timeout')
+        return finish({ ok: false, message: 'Cloning the repository took longer than 10 minutes, so it was stopped.' });
+      if (code === 0) return finish({ ok: true });
+      finish({ ok: false, message: failure(stderr) });
+    });
+    if (opts.signal.aborted) stop('canceled');
+  });
+}
+
+function gitMissing(e: unknown): string {
+  return (e as NodeJS.ErrnoException)?.code === 'ENOENT'
+    ? 'Git could not be started, so the repository was not cloned.'
+    : `Git could not be started: ${(e as Error)?.message ?? String(e)}`;
+}
+
+/** Why Git said it failed: its last `fatal:` or `error:` line, with anything that is not plain text taken out. */
+export function failure(stderr: string): string {
+  const lines = stderr
+    .split(/\r?\n|\r/)
+    .map((l) => l.replace(/[\p{Cc}\p{Cf}]/gu, '').trim())
+    .filter(Boolean);
+  const said = [...lines].reverse().find((l) => /^(fatal|error):/i.test(l));
+  const why = said?.replace(/^(fatal|error):\s*/i, '').slice(0, 300);
+  return why ? `The repository could not be cloned: ${why}` : 'The repository could not be cloned.';
+}
+
+/**
+ * The project's folder in the clone: `sub` walked one folder at a time, none of them a link, and its real path inside
+ * the clone's, so a link in the repository can't lead the opening to a folder elsewhere on this computer.
+ */
+export async function projectFolder(destination: string, sub: string | undefined): Promise<string | null> {
+  if (!sub) return destination;
+  let at = destination;
+  for (const part of sub.split('/')) {
+    at = join(at, part);
+    const st = await fs.lstat(at).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return null;
+  }
+  const [real, root] = await Promise.all([fs.realpath(at).catch(() => null), fs.realpath(destination).catch(() => null)]);
+  return real && root && real.startsWith(root.endsWith(sep) ? root : root + sep) ? at : null;
+}
