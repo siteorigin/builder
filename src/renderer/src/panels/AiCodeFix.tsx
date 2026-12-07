@@ -35,7 +35,8 @@ export function useAiCodeFix(code: string, alive: () => boolean, definitionId?: 
       if (!alive() || (!fix.ok && fix.cancelled) || !sameCode(now.current, from)) return;
       setAnswer({ from, fix });
     } catch {
-      if (alive() && sameCode(now.current, from)) setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
+      if (alive() && sameCode(now.current, from))
+        setAnswer({ from, fix: { ok: false, message: 'The AI could not be reached. Try again.' } });
     } finally {
       asking.current = false;
       if (alive()) setFixing(false);

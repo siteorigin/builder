@@ -1014,9 +1014,7 @@ export function ComponentSourceEditor({
             stored
           />
         )}
-        {aiFix.offer && src?.editable && (
-          <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />
-        )}
+        {aiFix.offer && src?.editable && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} />
         <span className="sr-only" role="status">
           {refusal(errors)}

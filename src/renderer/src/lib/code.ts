@@ -2,7 +2,8 @@ import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api, getState } from '../store';
 
 /** `props`: what the saved code takes from $props(), as the check read it. */
-export type SaveOutcome = { ok: true; source: string; warnings?: string[]; props?: CodePropsTaken | null } | { ok: false; problems: string[] };
+export type SaveOutcome =
+  { ok: true; source: string; warnings?: string[]; props?: CodePropsTaken | null } | { ok: false; problems: string[] };
 
 /** Said when AI features are on but no provider is set up, after the errors a save was refused on. */
 export const CONNECT_AI_ADVICE = 'Connect an AI provider in App settings to have the AI suggest fixes for problems like these.';
@@ -32,7 +33,8 @@ export async function prepareCodeForSave(
   const problems = check.diagnostics;
   if (!problems.length) return { ok: true, source, props: check.props };
   // Warnings alone are no reason to refuse: the user's code is saved exactly as written.
-  if (check.ok) return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message), props: check.props };
+  if (check.ok)
+    return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message), props: check.props };
   const s = getState();
   // With AI features off (#3385) nothing suggests setting a provider up; with one set up, Fix with AI is offered beside Save.
   const advise = s.settings?.ai?.enabled !== false && !aiCanFix();
