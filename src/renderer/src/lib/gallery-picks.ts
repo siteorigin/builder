@@ -107,6 +107,23 @@ export function togglePick(chosen: readonly string[], id: string, room: number):
 }
 
 /**
+ * The choice once imported pictures join it: after those chosen already, in the order their files were given, while the
+ * list has room. One chosen already keeps its place. `left` counts those that found no room.
+ */
+export function joinPicks(chosen: readonly string[], imported: readonly string[], room: number): { next: string[]; left: number } {
+  const fresh = [...new Set(imported)].filter((id) => !chosen.includes(id));
+  const fits = fresh.slice(0, Math.max(0, room - chosen.length));
+  return { next: [...chosen, ...fits], left: fresh.length - fits.length };
+}
+
+/** What the picker says of imported pictures its list had no room for. */
+export function leftOutNote(left: number): string {
+  return left === 1
+    ? 'The gallery has no room for one imported image, so it wasn’t chosen. It is in Assets.'
+    : `The gallery has no room for ${left} imported images, so they weren’t chosen. They are in Assets.`;
+}
+
+/**
  * The whole choice after the author changed the part of it still in Assets (`live`, now `next`). An image that left
  * Assets stays right after the nearest image before it that is still chosen (or first, with none), so if it comes
  * back (an Undo in Assets) it is where the author put it, whatever else they left out or moved meanwhile.
