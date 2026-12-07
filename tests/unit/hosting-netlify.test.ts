@@ -25,7 +25,7 @@ import {
   type ServerBuildArtifact,
   type ServerDeployRequest
 } from '../../src/main/hosting/provider';
-import { scanHere, type ModuleScanner } from '../../src/main/hosting/netlify-build';
+import type { ModuleScanner } from '../../src/main/hosting/netlify-build';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
@@ -2009,7 +2009,8 @@ describe('Netlify: full sites', () => {
 
   it('calls off reading the server code when the publish is called off, before asking Netlify for anything (#4287)', async () => {
     // A module being read when the publish is called off: its read answers with the abort (a task thread's does), or
-    // answers anyway; either way nothing more is read and nothing is sent.
+    // answers anyway, with an import that would stop the publish; either way it is called off, nothing more is read
+    // and nothing is sent.
     for (const answer of ['abort', 'loads'] as const) {
       const net = fakeNetlify();
       const controller = new AbortController();
@@ -2020,9 +2021,13 @@ describe('Netlify: full sites', () => {
         scans.push(signal);
         reading();
         return new Promise((resolve, reject) =>
-          signal!.addEventListener('abort', () => (answer === 'abort' ? reject(signal!.reason) : resolve(scanHere(bytes, signal))), {
-            once: true
-          })
+          signal!.addEventListener(
+            'abort',
+            () => (answer === 'abort' ? reject(signal!.reason) : resolve([{ spec: 'left-pad', dynamic: false }])),
+            {
+              once: true
+            }
+          )
         );
       };
       const publishing = failing(

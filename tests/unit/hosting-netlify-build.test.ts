@@ -25,6 +25,7 @@ import {
   netlifyRoute,
   netlifyRuntime
 } from '../../src/main/hosting/netlify-build';
+import { scanModule } from '../../src/main/hosting/module-loads';
 import { HostingError } from '../../src/main/hosting/provider';
 import { readZipEntries } from '../../src/main/unzip';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
@@ -274,7 +275,11 @@ describe('Netlify full site: packaging', () => {
   });
 
   it('runs from its own folder once extracted, with nothing outside it', async () => {
-    const { functions } = await netlifyPayload(netlifyArtifact(), { bootstrap: BOOT, stopped: () => undefined });
+    const twice = netlifyArtifact({
+      server: { ...SERVER, 'functions/second.mjs': SERVER[FUNCTION] },
+      entries: [FUNCTION, 'functions/second.mjs']
+    });
+    const { functions } = await netlifyPayload(twice, { bootstrap: BOOT, stopped: () => undefined });
     const dir = tmp();
     for (const [path, bytes] of Object.entries(await unzipped(functions[0]!.bytes))) {
       await fs.mkdir(dirname(join(dir, path)), { recursive: true });
@@ -468,6 +473,21 @@ describe('Netlify full site: packaging', () => {
     );
   });
 
+  it('holds a read to a number of nodes in each statement, not in the module', () => {
+    // `import './a.js';` makes two nodes, the declaration and its source; `x;` two as well.
+    const many = `import './a.js';\n${'x;\n'.repeat(1000)}`;
+    expect(scanModule(many, 2)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(scanModule("import './a.js';", 1)).toEqual({ tooLarge: true });
+    // One statement of many nodes (an export, its array and a thousand values) is too large, wherever it is.
+    const table = `import './a.js';\nexport default [${'0,'.repeat(1000)}];\n`;
+    expect(scanModule(table, 1001)).toEqual({ tooLarge: true });
+    expect(scanModule(table, 1002)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(scanModule('import {', 1001)).toEqual({ unreadable: true });
+    // Read with no hold, after one stopped short, it is read as ever.
+    expect(scanModule(table)).toEqual({ loads: [{ spec: './a.js', dynamic: false }] });
+    expect(moduleLoads('table.js', table)).toEqual([{ spec: './a.js', dynamic: false }]);
+  });
+
   it('reads each module with the scanner it is given, the call’s own signal with it', async () => {
     const controller = new AbortController();
     const scanned: string[] = [];
@@ -476,15 +496,19 @@ describe('Netlify full site: packaging', () => {
       scanned.push(bytes.toString('utf8').slice(0, 20));
       return scanHere(bytes, signal);
     };
-    const { functions } = await netlifyPayload(netlifyArtifact(), {
+    const twice = netlifyArtifact({
+      server: { ...SERVER, 'functions/second.mjs': SERVER[FUNCTION] },
+      entries: [FUNCTION, 'functions/second.mjs']
+    });
+    const { functions } = await netlifyPayload(twice, {
       bootstrap: BOOT,
       stopped: () => undefined,
       signal: controller.signal,
       scanModule
     });
-    expect(functions).toHaveLength(1);
-    // The function's module, its bundle and the bundle's chunk, each once.
-    expect(scanned).toHaveLength(3);
+    expect(functions).toHaveLength(2);
+    // Each function's module, and the bundle and its chunk they share, each once.
+    expect(scanned).toHaveLength(4);
   });
 
   it('stops between files when it is called off', async () => {

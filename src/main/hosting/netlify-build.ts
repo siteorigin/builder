@@ -25,9 +25,9 @@ import { promises as fs } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import { dirname, join, posix } from 'node:path';
 import { parse } from 'acorn';
-import { THREAD_BYTE_BUDGET, type ThreadPool } from '../thread-pool';
+import { ThreadTaskError, type ThreadPool } from '../thread-pool';
 import { zipEntries } from '../zip';
-import { scanModuleLoads, type ModuleLoad } from './module-loads';
+import { scanModuleLoads, type ModuleLoad, type ModuleScan } from './module-loads';
 import { HostingError, type DeployFile, type ServerBuildArtifact } from './provider';
 
 export type { ModuleLoad } from './module-loads';
@@ -258,27 +258,38 @@ export type ModuleScanner = (bytes: Buffer, signal: AbortSignal | undefined) => 
 export const scanHere: ModuleScanner = async (bytes) => scanModuleLoads(bytes.toString('utf8'));
 
 /**
- * The most memory reading one module takes in a task thread: its copy, the copy decoded, and a parse, which holds at
- * least one statement's tree (some 15 times that statement's source) and at most the whole module's. A module of more
- * than some 5 MB takes all the threads have, so it runs alone, its thread's heap the bound.
+ * The most memory reading one module takes in a task thread: its copy, the copy decoded (two bytes a character at
+ * most), and one statement's tree, which the thread holds to some 45 MB (thread-tasks/module-loads.ts), with room to
+ * spare. So a module of up to some 24 MB goes to a thread.
  */
-export const scanBytes = (size: number): number => Math.min(THREAD_BYTE_BUDGET, 8 * 1024 * 1024 + 24 * size);
+export const scanBytes = (size: number): number => 56 * 1024 * 1024 + 3 * size;
 
 /**
  * Each module read in a task thread of `run`'s pool (thread-client.ts), one at a time, so the main process's event
  * loop never parses a server bundle (#4287): only a copy of the module goes to the thread, never the build's own bytes.
+ * A module more than the threads can hold (some 24 MB, or a statement of more nodes than a thread's memory allows: a
+ * data table of millions of values) is read here, as it always was, so a build that publishes still does.
  */
 export function threadModuleScanner(run: ThreadPool['run']): ModuleScanner {
   return async (bytes, signal) => {
-    const output = await run<typeof import('../thread-tasks/module-loads').default>('module-loads', {
-      bytes: scanBytes(bytes.length),
-      signal,
-      prepare: () => {
-        // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
-        const source = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
-        return { value: { source }, transfer: [source] };
-      }
-    });
+    let output: ModuleScan = { tooLarge: true };
+    try {
+      output = await run<typeof import('../thread-tasks/module-loads').default>('module-loads', {
+        bytes: scanBytes(bytes.length),
+        signal,
+        prepare: () => {
+          // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
+          const source = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
+          return { value: { source }, transfer: [source] };
+        }
+      });
+    } catch (e) {
+      if (!(e instanceof ThreadTaskError) || e.code !== 'too-large') throw e;
+    }
+    if ('tooLarge' in output) {
+      signal?.throwIfAborted();
+      return scanHere(bytes, signal);
+    }
     return 'loads' in output ? output.loads : null;
   };
 }
