@@ -238,7 +238,7 @@
     color: var(--text);
     font-weight: 400;
   }
-  /* Two or three filters share the row: All, Unused and, when files are missing, Missing. */
+  /* Two to four filters share the row: All, Unused, Missing when files are, Unchecked when AI's alt text is (#4263). */
   .asset-tools .segmented.full button {
     flex: 1 1 0;
     min-width: 0;
@@ -1952,10 +1952,10 @@
     gap: 6px;
     margin-top: 8px;
   }
-  .asset-note.asset-alt-review {
+  .asset-note:is(.asset-alt-review, .asset-alt-unchecked) {
     background: var(--amber-soft);
   }
-  .asset-note.asset-alt-review > svg {
+  .asset-note:is(.asset-alt-review, .asset-alt-unchecked) > svg {
     color: var(--amber);
   }
   /* The list of places takes the note's full width too, and its rows wrap: each one is there to be read in full. */

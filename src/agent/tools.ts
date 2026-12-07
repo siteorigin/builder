@@ -45,6 +45,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, findTheme, listThemes, searchCatalogue, type CatalogueEntry, type ThemePack } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
+import { altUnchecked } from '@shared/asset-alt';
 import { sourceHash, assetUsages } from '@pipeline/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
@@ -1388,6 +1389,9 @@ function offeredOperations(
                   ? OPERATION_SCHEMAS[t].extend({ properties: OPERATION_SCHEMAS[t].shape.properties.describe(CODE_PROPERTIES_HELP) })
                   : t === 'asset.replace'
                     ? OPERATION_SCHEMAS[t].omit({ keepAlt: true, uses: true })
+                    : t === 'asset.update'
+                      ? // Whether AI's alt text is checked is the author's word, from Assets (#4263).
+                        OPERATION_SCHEMAS[t].omit({ altSuggestionUnchecked: true })
                     : t === 'instance.swapComponent'
                       ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
                         OPERATION_SCHEMAS[t].omit({ allowDrops: true })
@@ -3196,7 +3200,9 @@ export function assetSummary(a: AssetRecord) {
     height: a.height,
     ...icon,
     description: a.description,
-    altSuggestion: a.altSuggestion
+    altSuggestion: a.altSuggestion,
+    // Words AI wrote that the author has not checked yet (#4263): the author's to confirm in Assets.
+    ...(altUnchecked(a) ? { altSuggestionUnchecked: true as const } : {})
   };
 }
 
@@ -3219,7 +3225,10 @@ export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name
  */
 export const ownImageAnswer = (a: AssetRecord) => {
   const size = a.width && a.height ? ` It is ${a.width}×${a.height} pixels.` : '';
-  const alt = typeof a.altSuggestion === 'string' && a.altSuggestion.trim() ? ` Suggested alt text: "${a.altSuggestion.trim()}".` : '';
+  const alt =
+    typeof a.altSuggestion === 'string' && a.altSuggestion.trim()
+      ? ` Suggested alt text${altUnchecked(a) ? ', written by AI and not checked yet' : ''}: "${a.altSuggestion.trim()}".`
+      : '';
   return `${imageAnswer(imageRef(a))} It is my own, not one you offered.${size}${alt}`;
 };
 
@@ -4685,6 +4694,12 @@ async function runTool(
         return toolError(
           'INVALID_ARGUMENT',
           'page.update does not take translationUpToDate: only the author marks a translation up to date, from its Translation review once they have checked it. Bring the page in line with its other versions instead, or tell the user which ones changed.'
+        );
+      // Only the author, having read AI's suggested alt text for a picture, marks it checked (#4263).
+      if (ops.some((o) => o.type === 'asset.update' && o.altSuggestionUnchecked !== undefined))
+        return toolError(
+          'INVALID_ARGUMENT',
+          'asset.update does not take altSuggestionUnchecked: only the author checks AI-written alt text, in Assets. Write new alt text if asked, or tell the user which images still need theirs checked.'
         );
       // A swap keeps every piece of content or is refused, naming what has no place: content goes only by an edit that says so.
       if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined))

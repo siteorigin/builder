@@ -58,6 +58,7 @@ import {
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { altUnchecked } from '@shared/asset-alt';
 import { isValidFontAsset } from '@shared/fonts';
 import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
@@ -1043,7 +1044,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const replacingNow = useRef(false);
   const [q, setQ] = useState('');
   const [pickQ, setPickQ] = useState('');
-  const [filter, setFilter] = useState<'all' | 'unused' | 'missing'>('all');
+  const [filter, setFilter] = useState<'all' | 'unused' | 'missing' | 'unchecked'>('all');
   const [importing, setImporting] = useState(false);
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
@@ -1302,14 +1303,21 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Fonts whose file is missing, flagged on their tab as images are.
   const lostFonts = fonts.filter((a) => missingOf.get(a.id)?.original).length;
   const foundDamaged = found.filter((a) => missingOf.has(a.id));
+  // Images whose suggested alt text AI wrote and no one has checked yet (#4263), so they can be checked one after another.
+  const unchecked = assets.filter(altUnchecked);
+  const foundUnchecked = found.filter(altUnchecked);
+  // The filters' counts go under 240px, as the tabs' do, and whenever four filters share the row: they no longer fit.
+  const counted = !narrow && [unused, damaged, unchecked].filter((l) => l.length).length < 3;
   const mode = replacing
     ? 'all'
     : filter === 'unused' && unused.length
       ? 'unused'
       : filter === 'missing' && damaged.length
         ? 'missing'
-        : 'all';
-  const shown = mode === 'unused' ? foundUnused : mode === 'missing' ? foundDamaged : found;
+        : filter === 'unchecked' && unchecked.length
+          ? 'unchecked'
+          : 'all';
+  const shown = mode === 'unused' ? foundUnused : mode === 'missing' ? foundDamaged : mode === 'unchecked' ? foundUnchecked : found;
   const missingDocs = documents.filter((d) => missingOf.get(d.id)?.original).length;
   const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
   const missingAudio = recordings.filter((d) => missingOf.get(d.id)?.original).length;
@@ -1960,6 +1968,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </>
         ) : series.key && mode === 'missing' ? (
           <>No images in {series.label} have missing files.</>
+        ) : needle && mode === 'unchecked' && found.length ? (
+          <>
+            No images {series.key ? `in ${series.label} ` : ''}with alt text to check match “{query.trim()}”.
+          </>
+        ) : series.key && mode === 'unchecked' ? (
+          <>No images in {series.label} have alt text to check.</>
         ) : needle && mode === 'unused' && found.length ? (
           <>
             No unused images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.
@@ -2053,21 +2067,28 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         </Tooltip>
       </div>
       <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />
-      {!replacing && (unused.length > 0 || damaged.length > 0) && (
+      {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (
         <Segmented
           radio
           full
           label="Filter images"
           value={mode}
           onChange={setFilter}
-          // Under 240px three labels and their counts no longer fit the row: the counts go, as the tabs' do.
           options={[
-            { value: 'all' as const, label: <>All {!narrow && <span className="asset-count">{found.length}</span>}</> },
+            { value: 'all' as const, label: <>All {counted && <span className="asset-count">{found.length}</span>}</> },
             ...(unused.length
-              ? [{ value: 'unused' as const, label: <>Unused {!narrow && <span className="asset-count">{foundUnused.length}</span>}</> }]
+              ? [{ value: 'unused' as const, label: <>Unused {counted && <span className="asset-count">{foundUnused.length}</span>}</> }]
               : []),
             ...(damaged.length
-              ? [{ value: 'missing' as const, label: <>Missing {!narrow && <span className="asset-count">{foundDamaged.length}</span>}</> }]
+              ? [{ value: 'missing' as const, label: <>Missing {counted && <span className="asset-count">{foundDamaged.length}</span>}</> }]
+              : []),
+            ...(unchecked.length
+              ? [
+                  {
+                    value: 'unchecked' as const,
+                    label: <>Unchecked {counted && <span className="asset-count">{foundUnchecked.length}</span>}</>
+                  }
+                ]
               : [])
           ]}
         />
@@ -2094,10 +2115,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
-          ? `${shown.length} of ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}${series.key ? ` · ${series.label}` : ''}`
+          ? `${shown.length} of ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}${series.key ? ` · ${series.label}` : ''}`
           : mode === 'missing'
             ? `${plural(shown.length, 'image has', 'images have')} missing files`
-            : ''}
+            : mode === 'unchecked'
+              ? `${plural(shown.length, 'image has', 'images have')} AI-written alt text to check`
+              : ''}
       </p>
     </div>
   );
@@ -2398,7 +2421,15 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {/* Back goes to the grid as it was left, so it names what that grid shows. */}
           <button className="btn btn-sm btn-ghost asset-back" autoFocus onClick={back}>
             <ArrowLeft />{' '}
-            {mode === 'missing' ? 'Missing images' : mode === 'unused' ? 'Unused images' : filtering ? 'Back to results' : 'All images'}
+            {mode === 'missing'
+              ? 'Missing images'
+              : mode === 'unused'
+                ? 'Unused images'
+                : mode === 'unchecked'
+                  ? 'Unchecked images'
+                  : filtering
+                    ? 'Back to results'
+                    : 'All images'}
           </button>
         </div>
         <div className="asset-preview">
@@ -2797,15 +2828,44 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             hint="Filled in when you place it, for people who can’t see it. Say what matters, without “image of”; mark a purely decorative image where you place it."
           >
             <DraftInput
+              id="asset-alt-suggestion"
               multiline
               rows={2}
               limit={TEXT_LIMITS.altSuggestion}
               keep={`asset:${sel.id}:altSuggestion`}
               keepWhile={assetAlive(sel.id)}
+              aria-describedby={altUnchecked(sel) ? 'asset-alt-unchecked-note' : undefined}
               value={sel.altSuggestion ?? ''}
               onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestion: v }], 'Edit alt suggestion')}
             />
           </Field>
+          {/* AI's words no one has read yet (#4263): new places start with them and sharing cards publish them as they are. */}
+          {altUnchecked(sel) && (
+            <div className="asset-note asset-alt-unchecked" role="note" data-testid="asset-alt-unchecked">
+              <Sparkles aria-hidden="true" />
+              <div>
+                <span id="asset-alt-unchecked-note">
+                  <b>Written by AI, not checked yet.</b> New places start with it and sharing cards show it as it is. Change it, or
+                  confirm it if it’s right.
+                </span>
+                <div className="asset-note-actions">
+                  <button
+                    className="btn btn-sm"
+                    data-testid="asset-alt-confirm"
+                    aria-describedby="asset-alt-unchecked-note"
+                    disabled={!!snap.readOnly}
+                    onClick={() => {
+                      // The note goes once it lands: the alt text it was about keeps the focus.
+                      document.getElementById('asset-alt-suggestion')?.focus();
+                      void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestionUnchecked: false }], 'Confirm alt suggestion');
+                    }}
+                  >
+                    <Check /> Confirm
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
         <section className="asset-uses" aria-labelledby="asset-uses-title">
           <h5 id="asset-uses-title">{used ? `Used in ${plural(places.length || used, 'place', 'places')}` : 'Not used anywhere yet'}</h5>

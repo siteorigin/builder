@@ -2056,6 +2056,11 @@ export interface AssetRecord {
   copiesPending?: true;
   description?: string;
   altSuggestion?: string;
+  /**
+   * The suggested alt text was written by AI and no one has checked it yet (#4263), so a wrong guess is not published
+   * unseen. New words or the author's confirmation clear it; it is only ever on an image that has a suggestion.
+   */
+  altSuggestionUnchecked?: true;
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**
