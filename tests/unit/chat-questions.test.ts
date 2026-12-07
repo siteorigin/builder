@@ -8,7 +8,6 @@ import {
   chatBusy,
   clearRefusal,
   composerAction,
-  isClearCommand,
   imageLabels,
   isPaused,
   isStarting,
@@ -17,6 +16,7 @@ import {
   shownQuestions,
   waitingQuestion
 } from '../../src/renderer/src/lib/chatQuestions';
+import { slashCommand, slashMatches } from '../../src/renderer/src/lib/slashCommands';
 
 const t = '2026-11-20T09:00:00.000Z';
 const audience = { id: 'q_1', text: 'Who is the page for?', choices: ['New clients', 'Both equally'], answered: 'Both equally' };
@@ -84,20 +84,35 @@ describe('the question the composer answers', () => {
   });
 
   it('takes `/clear` on its own as the command, never as a message or an answer (#1356)', () => {
-    expect(isClearCommand('/clear')).toBe(true);
-    expect(isClearCommand('  /clear \n')).toBe(true);
-    expect(isClearCommand('/CLEAR')).toBe(false);
+    expect(slashCommand('/clear')).toBe('clear');
+    expect(slashCommand('  /clear \n')).toBe('clear');
+    expect(slashCommand('/CLEAR')).toBeNull();
     // Anything else that starts with `/` is an ordinary message.
-    expect(isClearCommand('/clear the footer')).toBe(false);
-    expect(isClearCommand('/clearer')).toBe(false);
-    expect(isClearCommand('clear')).toBe(false);
-    expect(isClearCommand('/help')).toBe(false);
-    expect(composerAction({ text: '/clear', waiting: false, running: false })).toBe('clear');
-    expect(composerAction({ text: ' /clear ', waiting: false, running: false })).toBe('clear');
+    expect(slashCommand('/clear the footer')).toBeNull();
+    expect(slashCommand('/clearer')).toBeNull();
+    expect(slashCommand('clear')).toBeNull();
+    expect(slashCommand('/help')).toBeNull();
+    expect(composerAction({ text: '/clear', waiting: false, running: false })).toBe('command');
+    expect(composerAction({ text: ' /clear ', waiting: false, running: false })).toBe('command');
     // Not held for after the request, nor sent as the answer to its question.
-    expect(composerAction({ text: '/clear', waiting: false, running: true })).toBe('clear');
-    expect(composerAction({ text: '/clear', waiting: true, running: true })).toBe('clear');
+    expect(composerAction({ text: '/clear', waiting: false, running: true })).toBe('command');
+    expect(composerAction({ text: '/clear', waiting: true, running: true })).toBe('command');
     expect(composerAction({ text: '/clear now', waiting: false, running: false })).toBe('send');
+  });
+
+  it('takes `/find` and `/export` the same way, and offers a command only for the start of its name (#4542)', () => {
+    for (const name of ['find', 'export'] as const) {
+      expect(slashCommand(` /${name}\n`)).toBe(name);
+      expect(slashCommand(`/${name} these notes`)).toBeNull();
+      expect(composerAction({ text: `/${name}`, waiting: false, running: false })).toBe('command');
+      expect(composerAction({ text: `/${name}`, waiting: false, running: true, queue: true })).toBe('command');
+      expect(composerAction({ text: `/${name}`, waiting: false, running: true, queue: false })).toBe('command');
+      expect(composerAction({ text: `/${name}`, waiting: true, running: true })).toBe('command');
+      expect(composerAction({ text: `/${name} these notes`, waiting: false, running: false })).toBe('send');
+    }
+    expect(slashMatches('/').map((c) => c.name)).toEqual(['clear', 'find', 'export']);
+    expect(slashMatches('/ex').map((c) => c.name)).toEqual(['export']);
+    for (const draft of ['', ' /', '/help', '/export ', '/find\n', 'a /', '/E']) expect(slashMatches(draft)).toEqual([]);
   });
 
   it('clears only when the New conversation button would, and with no request running (#1356)', () => {

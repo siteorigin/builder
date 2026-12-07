@@ -169,7 +169,6 @@ import {
   clearRefusal,
   composerAction,
   imageLabels,
-  isClearCommand,
   offeredImages,
   questionHint,
   waitingQuestion,
@@ -233,6 +232,8 @@ import {
 } from './chat/turn';
 import { sizeToFit, FOLLOW_PX, reducedMotion, markScrolled, measureQuestion, RevealContext, FindContext, type Reveal } from './chat/layout';
 import { TranscriptFindBar, isFindKey, useTranscriptFind } from './chat/TranscriptFind';
+import { SlashMenu } from './chat/SlashMenu';
+import { slashCommand, slashMatches, type SlashCommand, type SlashCommandName } from '../lib/slashCommands';
 import { transcriptMarkdown, transcriptMatcher } from './chat/transcript';
 import { widenNote, scopeOf, openFrom, boundaryOf, selectsPart, reachesSite, readOnlyAbout } from './chat/scope';
 import { ATTACHING_COPY, attachingCopyEnded, attachingCopyStarted, isAttachingCopy, putBackRequest } from './chat/putBack';
@@ -347,6 +348,10 @@ export function Chat() {
   const [mentionShut, setMentionShut] = useState<number | null>(null);
   const [mentionActive, setMentionActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
   const mentionListId = useId();
+  // The `/` menu (#4542): where it was put away with Escape or Tab, and the row it is on.
+  const [slashShut, setSlashShut] = useState<{ conversationId: string; draft: string } | null>(null);
+  const [slashActive, setSlashActive] = useState<{ key: string; i: number }>({ key: '', i: 0 });
+  const slashListId = useId();
   // A drag that ends anywhere (dropped elsewhere, or cancelled) leaves the composer unhighlighted.
   useEffect(() => {
     const done = () => {
@@ -2090,8 +2095,6 @@ export function Chat() {
 
   /** Answer the waiting question, with a choice, an offered picture or the composer's text. Each question takes one answer. */
   const answer = async (q: WaitingQuestion, value: string | ChatImageRef, typed: boolean) => {
-    // `/clear` is never an answer either, from Enter or Send answer (#1356): the chat says why it can't clear now.
-    if (typed && typeof value === 'string' && isClearCommand(value)) return void clearCommand();
     const key = `${q.runId}:${q.question.id}`;
     if ((typeof value === 'string' && !value.trim()) || answering.current === key) return;
     answering.current = key;
@@ -2165,6 +2168,8 @@ export function Chat() {
   const typedIn = useRef<string | undefined>(undefined);
   const typed = (box: HTMLTextAreaElement, input?: string) => {
     let edited = true;
+    // The `/` menu an edit leaves starts at its first row: Enter never runs a row picked out over earlier words.
+    setSlashActive({ key: '', i: 0 });
     if (asking && askingKey) setAnswerBox({ key: askingKey, text: box.value });
     else {
       // Editing the message that came back makes its next Enter a deliberate send.
@@ -2232,6 +2237,36 @@ export function Chat() {
     caretAfterPick.current = { text: after.text, caret: caretAt };
     setChatDraft(conversation.id, next.text);
     setCaret(caretAt);
+  };
+
+  /** The commands the `/` menu offers (#4542). A waiting question takes `/` as the start of an answer, so none then. */
+  const slashTyped = !asking && !waiting && conversation ? slashMatches(draft) : [];
+  // Put away, it stays away only while what it was put away over is being typed after.
+  const slashAway = !!slashShut && slashShut.conversationId === conversation?.id;
+  if (slashAway && !draft.startsWith(slashShut.draft)) setSlashShut(null);
+  const slashOpen = boxFocused && slashTyped.length > 0 && !(slashAway && draft.startsWith(slashShut.draft));
+  const slashKey = `${conversation?.id}:${draft}`;
+  const slashAt = slashActive.key === slashKey ? Math.min(slashActive.i, Math.max(0, slashTyped.length - 1)) : 0;
+  const slashOption = (i: number) => `${slashListId}-o${i}`;
+  /** Write the command's whole name in place of what was typed of it, as the box's own edit so its Undo takes it back. */
+  const completeCommand = ({ text }: SlashCommand) => {
+    if (!conversation || draft === text) return;
+    answeredAt.current = 0;
+    const ta = taRef.current;
+    if (ta && mentionBox.write(ta, { start: 0, end: mentionBox.shown.text.length, shown: text, draft: text })) {
+      ta.setSelectionRange(text.length, text.length);
+      setCaret(text.length);
+      return;
+    }
+    caretAfterPick.current = { text, caret: text.length };
+    setChatDraft(conversation.id, text);
+    setCaret(text.length);
+  };
+  const pickCommand = (row: SlashCommand | undefined) => {
+    if (!row) return;
+    completeCommand(row);
+    dictation.cancel();
+    runCommand(row.name);
   };
 
   /**
@@ -2413,8 +2448,6 @@ export function Chat() {
     }
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: { keepFocus?: boolean }): Promise<boolean> => {
-    // `/clear` never goes to the AI, from Enter or the Send button (#1356).
-    if (!context && isClearCommand(text)) return (void clearCommand(), false);
     if (!text.trim() || running || sending || !conversation) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
@@ -2601,8 +2634,6 @@ export function Chat() {
   const STOPPED = 'You stopped the request before it.';
   /** Queue what the composer holds, with its mode, target, reach, images and text files as they are now. */
   const queueDraft = () => {
-    // `/clear` is a command, from the Queue button as from Enter (#1356).
-    if (isClearCommand(draft)) return void clearCommand();
     if (!conversation || !runHere || !activeRunId || sending || !draft.trim()) return;
     if (queued) return void toast('A follow-up is already queued. Edit or cancel it to queue another.', 'info');
     if (dropping) return void toast('The dropped files are still being added. Queue your message once they show under it.', 'info');
@@ -2870,23 +2901,25 @@ export function Chat() {
     }
   }, [runKey]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The conversation open now, copied as Markdown (#4541): what was asked and answered in order, attachments by name. */
-  const copyChat = () => {
+  const copyChat = (): Promise<boolean> => {
     const c = getState().conversation;
-    if (!c?.messages.length) return;
-    void Promise.resolve()
+    if (!c?.messages.length) return Promise.resolve(false);
+    return Promise.resolve()
       .then(() => {
         const { markdown, truncated } = transcriptMarkdown(c, getState().snapshot?.history);
         return (navigator.clipboard?.writeText(markdown) ?? Promise.reject(new Error('No clipboard'))).then(() => truncated);
       })
       .then(
-        (truncated) =>
+        (truncated) => (
           toast(
             truncated
               ? 'Copied the start of the conversation as Markdown. It is too long to copy whole.'
               : 'Copied the conversation as Markdown.',
             truncated ? 'info' : 'success'
           ),
-        () => toast('Could not copy the conversation. Try again.', 'error')
+          true
+        ),
+        () => (toast('Could not copy the conversation. Try again.', 'error'), false)
       );
   };
   const openHistory = async (el: HTMLElement) => {
@@ -2963,7 +2996,7 @@ export function Chat() {
             ]
           : []),
         ...(list.length || unsent.length ? [{ separator: true }] : []),
-        ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => copyChat() }] : []),
+        ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => void copyChat() }] : []),
         ...(list.length
           ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
           : []),
@@ -3124,9 +3157,9 @@ export function Chat() {
       // images stay with it. A failed open leaves the box as it was.
       await openThread(api.ai.newConversation(), opening, () => {
         const drafts = getState().chatDrafts;
-        return { chatDrafts: isClearCommand(draftFor(drafts, from)) ? withDraft(drafts, from, '') : drafts };
+        return { chatDrafts: slashCommand(draftFor(drafts, from)) === 'clear' ? withDraft(drafts, from, '') : drafts };
       }).then(
-        (shown) => shown && focusComposer(),
+        (shown) => shown && (toast('Started a new conversation.', 'success'), focusComposer()),
         (e: Error) => stillOpen() && toast(e.message || 'Could not start a new conversation.', 'error')
       );
     } finally {
@@ -3236,6 +3269,34 @@ export function Chat() {
     </div>
   ) : null;
 
+  /**
+   * Run a built-in command typed in the composer (#4542), which never reaches the AI. Once it has done its work the
+   * command leaves the box it was typed in; when it can't, the chat says why and the text stays.
+   */
+  const runCommand = (name: SlashCommandName) => {
+    if (name === 'clear') return void clearCommand();
+    const shown = getState().conversation;
+    if (!shown) return;
+    if (!shown.messages.length)
+      return void toast(`This conversation is empty: there is nothing to ${name === 'find' ? 'search' : 'copy'} yet.`, 'info');
+    const from = shown.id;
+    const question = askingKey;
+    const ran = question ? getState().chatAnswer.text : draftFor(getState().chatDrafts, from);
+    // Only the words that ran: the author may have written on, or moved to another conversation, while they did.
+    const spent = () => {
+      if (question) setAnswerBox((b) => (b.key === question && b.text === ran ? { key: b.key, text: '' } : b));
+      else if (draftFor(getState().chatDrafts, from) === ran) setChatDraft(from, '');
+    };
+    // From the Send button too, which an emptied box disables: Find gives focus back to the message when it closes.
+    taRef.current?.focus();
+    if (name === 'export') return void copyChat().then((copied) => copied && spent());
+    openFind();
+    spent();
+    toast('Opened search for this conversation.', 'success');
+  };
+  /** The command the composer holds, which its buttons run rather than sending. */
+  const command = slashCommand(composerText);
+
   /** Send, queue or answer what the composer holds, as Enter does. */
   const submitComposer = () => {
     const action = composerAction({
@@ -3254,7 +3315,7 @@ export function Chat() {
     else if (action === 'hold')
       toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
     else if (action === 'send') void send();
-    else if (action === 'clear') void clearCommand();
+    else if (action === 'command' && command) runCommand(command);
   };
   /** Write into the message box as the author would: at the caret (after a selection), never inside a mention. */
   /** Whether dictation may write into the message box now: it is in front of the author, for this conversation. */
@@ -3344,7 +3405,8 @@ export function Chat() {
     },
     submitNow: () => {
       if (asking) return;
-      if (!configured) return void toast('Connect an AI provider to send your message.', 'info');
+      if (!configured && !slashCommand(selectChatDraft(getState())))
+        return void toast('Connect an AI provider to send your message.', 'info');
       submitComposer();
     }
   };
@@ -4096,6 +4158,16 @@ export function Chat() {
             if (document.activeElement === ta) ta.setSelectionRange(ta.value.length, ta.value.length);
           }}
         >
+          {slashOpen && (
+            <SlashMenu
+              id={slashListId}
+              rows={slashTyped}
+              active={slashAt}
+              optionId={slashOption}
+              onHover={(i) => setSlashActive({ key: slashKey, i })}
+              onPick={pickCommand}
+            />
+          )}
           {mentionOpen && mention && (
             <MentionMenu
               id={mentionListId}
@@ -4250,8 +4322,10 @@ export function Chat() {
               rows={1}
               // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
               aria-autocomplete={asking ? undefined : 'list'}
-              aria-controls={mentionOpen && mentionRows.length ? mentionListId : undefined}
-              aria-activedescendant={mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined}
+              aria-controls={slashOpen ? slashListId : mentionOpen && mentionRows.length ? mentionListId : undefined}
+              aria-activedescendant={
+                slashOpen ? slashOption(slashAt) : mentionOpen && mentionRows.length ? mentionOption(mentionAt) : undefined
+              }
               onFocus={(e) => {
                 setBoxFocused(true);
                 setCaret(e.currentTarget.selectionStart === e.currentTarget.selectionEnd ? e.currentTarget.selectionStart : null);
@@ -4331,6 +4405,35 @@ export function Chat() {
                   e.stopPropagation();
                   return;
                 }
+                // While the `/` menu is open (#4542): the arrows move through it, Enter runs the highlighted command, Tab
+                // writes its name in, and Escape puts the menu away (and nothing else).
+                if (slashOpen && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
+                  const row = slashTyped[slashAt];
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (conversation) setSlashShut({ conversationId: conversation.id, draft });
+                    return;
+                  }
+                  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey) {
+                    e.preventDefault();
+                    const n = slashTyped.length;
+                    setSlashActive({ key: slashKey, i: (slashAt + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+                    return;
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!e.repeat) pickCommand(row);
+                    return;
+                  }
+                  // A name already written in whole leaves Tab to move on from the box.
+                  if (e.key === 'Tab' && !e.shiftKey && row && draft !== row.text) {
+                    e.preventDefault();
+                    completeCommand(row);
+                    if (conversation) setSlashShut({ conversationId: conversation.id, draft: row.text });
+                    return;
+                  }
+                }
                 // While the `@` menu is open, its keys choose from it: the arrows move through its rows, Enter or Tab
                 // writes in the highlighted one, and Escape puts it away (and nothing else) until another `@`.
                 if (mentionOpen && mention && !isImeComposing(e) && !e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -4395,7 +4498,7 @@ export function Chat() {
                   e.key === 'Enter' &&
                   !isImeComposing(e) &&
                   (sendOnEnter ? !e.shiftKey : e.metaKey || e.ctrlKey) &&
-                  (configured || asking)
+                  (configured || asking || command)
                 ) {
                   e.preventDefault();
                   // A held-down Enter submits once; and the message that comes back after an answer is never sent
@@ -4588,6 +4691,7 @@ export function Chat() {
                   onClick={(e) => {
                     // The second click of a double click would land on Send once the question is answered.
                     if (e.detail > 1) return;
+                    if (command) return runCommand(command);
                     void answer(asking, answerText, true);
                     focusComposer();
                   }}
@@ -4608,10 +4712,11 @@ export function Chat() {
               >
                 <button
                   className="send-btn queue-btn"
-                  disabled={!draft.trim() || sending || waiting || dropping || !!queued}
+                  disabled={!draft.trim() || (!command && (sending || waiting || dropping || !!queued))}
                   onClick={(e) => {
                     if (e.detail > 1) return;
                     dictation.cancel();
+                    if (command) return runCommand(command);
                     queueDraft();
                   }}
                 >
@@ -4623,14 +4728,18 @@ export function Chat() {
                 <KeyRound /> Connect to send…
               </button>
             ) : (
-              <Tooltip label="Send" state={running ? 'You can send once the request in the other conversation finishes' : undefined}>
+              <Tooltip
+                label="Send"
+                state={running && !command ? 'You can send once the request in the other conversation finishes' : undefined}
+              >
                 <button
                   className="send-btn"
-                  disabled={running || !draft.trim() || sending || switching}
-                  aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
+                  disabled={!draft.trim() || switching || (!command && (running || sending))}
+                  aria-label={running && !command ? 'Send (available when the other conversation’s request finishes)' : 'Send'}
                   onClick={(e) => {
                     if (e.detail > 1) return;
                     dictation.cancel();
+                    if (command) return runCommand(command);
                     void send();
                   }}
                 >
