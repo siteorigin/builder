@@ -904,6 +904,14 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       expect(await focusedIn('button[type="submit"]')).toBe(true);
       await page.keyboard.press('Tab');
       expect(await focusedIn('input')).toBe(true);
+      await page.keyboard.press('Shift+Tab');
+      expect(await focusedIn('button[type="submit"]')).toBe(true);
+      // Escape from a button goes back to the list, as from the value, never out of the popover.
+      await page.keyboard.press('Escape');
+      await pop.getByRole('option', { name: /^Heading/ }).waitFor();
+      await pop.getByRole('option', { name: /^Heading/ }).click();
+      await value.waitFor();
+      await value.pressSequentially('Summer offers');
       await value.press('Enter');
       await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") (prop "heading" = "Summer offers") here`);
       expect(await focusedIsBox()).toBe(true);

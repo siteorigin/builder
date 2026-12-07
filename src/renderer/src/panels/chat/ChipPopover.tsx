@@ -292,8 +292,15 @@ export function ChipValue({
     <ChipShell anchor={anchor} box={box} label={label} onClose={onClose}>
       <form
         className="chip-value"
-        // Tab moves between the value and its buttons, round within the form, rather than putting it away.
+        // Escape, from the value or a button, goes back to the list. Tab moves between the value and its buttons, round
+        // within the form, rather than putting it away.
         onKeyDown={(e) => {
+          if (e.key === 'Escape' && !isImeComposing(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            onBack();
+            return;
+          }
           if (e.key !== 'Tab' || e.altKey || e.metaKey || e.ctrlKey) return;
           e.stopPropagation();
           const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')];
@@ -318,12 +325,6 @@ export function ChipValue({
           value={value}
           placeholder="Value"
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape' || isImeComposing(e)) return;
-            e.preventDefault();
-            e.stopPropagation();
-            onBack();
-          }}
         />
         <div className="chip-value-actions">
           <button type="button" className="btn btn-sm btn-ghost" onClick={onBack}>
