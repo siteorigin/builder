@@ -362,7 +362,15 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       await page.keyboard.press('Enter');
     };
     const details = async () => (await asked('completionDetails')).map((c) => c[4]);
-    const announced = () => page.locator('.cm-announced').textContent();
+    // What the editor says to a screen reader, as it says it (CodeMirror clears its live region soon after).
+    await page.evaluate(`(() => {
+      window.__said = [];
+      new MutationObserver((records) => {
+        for (const r of records)
+          for (const n of r.addedNodes) if (n.parentElement?.classList.contains('cm-announced')) window.__said.push(n.textContent);
+      }).observe(document.body, { childList: true, subtree: true });
+    })()`);
+    const said = (test: string) => page.waitForFunction(`window.__said.some((t) => ${test})`, undefined, { timeout: 15000 });
     await openFile('math.ts');
     // Checked by TypeScript: nothing wrong, and a suggestion is not a problem.
     await page.locator('.code-status', { hasText: 'No problems' }).waitFor({ timeout: 15000 });
@@ -381,6 +389,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Asked for only for the entry picked, by the name and source the list gave it.
     expect((await details()).length).toBeGreaterThan(0);
     expect((await details()).every((e) => JSON.stringify(e) === JSON.stringify({ name: 'total' }))).toBe(true);
+    await page.waitForTimeout(150);
     await page.keyboard.press('ArrowDown');
     await page.waitForFunction(`window.__calls.some((c) => c[1] === 'completionDetails' && c[4].name === 'toString')`);
     expect((await details()).at(-1)).toEqual({ name: 'toString', source: 'lib' });
@@ -426,10 +435,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     const sig = page.locator('.cm-intel-signature');
     await sig.locator('.cm-intel-param', { hasText: 'a: number' }).waitFor();
     expect(await sig.textContent()).toContain('Adds two numbers.');
-    expect(await announced()).toContain('Parameter 1 of 2: a: number');
+    await said(`t === 'add(a: number, b: number): number. Parameter 1 of 2: a: number.'`);
     await page.keyboard.type('1,');
     await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
     expect(await sig.textContent()).toContain('The second number.');
+    await said(`t === 'Parameter 2 of 2: b: number.'`);
     // Escape puts it away, spent on that; the next comma brings it back, and closing the call puts it away again.
     await page.keyboard.press('Escape');
     await sig.waitFor({ state: 'detached' });
@@ -445,6 +455,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Control+Shift+Space');
     await sig.locator('.cm-intel-param', { hasText: 'b: number' }).waitFor();
+    // Asked for again while it shows: said again in full.
+    await page.evaluate('window.__said = []');
+    await page.keyboard.press('Control+Shift+Space');
+    await said(`t === 'add(a: number, b: number): number. Parameter 2 of 2: b: number.'`);
     await page.keyboard.press('Escape');
     await sig.waitFor({ state: 'detached' });
     await page.keyboard.press('End');
@@ -509,10 +523,18 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press('F1');
     await tip.waitFor();
     expect(await tip.textContent()).toBe('const total: 1The total so far.');
-    expect(await announced()).toContain('const total: 1');
+    await said(`t === 'const total: 1. The total so far.'`);
     await page.keyboard.press('Escape');
     await tip.waitFor({ state: 'detached' });
     expect(await leaving()).toBe(0);
+    // An answer still on its way when Escape is pressed opens nothing.
+    await page.evaluate(`window.__holdIntel = (q) => q.kind === 'hover'`);
+    await page.keyboard.press('F1');
+    await page.waitForFunction('window.__held.length > 0', undefined, { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await page.evaluate('window.__holdIntel = null; window.__releaseIntel()');
+    await page.waitForTimeout(400);
+    expect(await tip.count()).toBe(0);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+End' : 'Control+End');
 
     // A type error and a warning, each marked over exactly what it is about, counted, and walked with F8 and Shift+F8.

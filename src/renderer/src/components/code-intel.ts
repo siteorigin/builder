@@ -328,8 +328,11 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
       /** Whether signature help is wanted: from a typed `(` or `,` until it closes. */
       open = false;
       asked = 0;
-      /** The parameter last told to a screen reader, so moving within it says nothing more. */
+      /** The parameter, and the signature, last told to a screen reader: moving within them says nothing more. */
       said = '';
+      saidLabel = '';
+      /** Asked for from the keyboard: the answer is said in full, even when it is what is on screen already. */
+      explicit = false;
       timer: ReturnType<typeof setTimeout> | undefined;
       gone = false;
       constructor(readonly view: EditorView) {}
@@ -341,6 +344,7 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         if (put || (was && !now && !u.transactions.some((tr) => tr.effects.some((e) => e.is(showSignature))))) this.close();
         if (u.transactions.some((tr) => tr.effects.some((e) => e.is(askSignature)))) {
           this.open = true;
+          this.explicit = true;
           this.schedule(0);
         } else if (u.transactions.some((tr) => typed(tr, '(,'))) {
           this.open = true;
@@ -352,7 +356,9 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
       }
       close() {
         this.open = false;
+        this.explicit = false;
         this.said = '';
+        this.saidLabel = '';
         this.asked++;
         clearTimeout(this.timer);
       }
@@ -362,6 +368,8 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
       }
       async ask() {
         const id = ++this.asked;
+        const explicit = this.explicit;
+        this.explicit = false;
         const { state } = this.view;
         const head = state.selection.main.head;
         const got = await answer(ask(), { kind: 'signature', text: state.doc.toString(), offset: head });
@@ -375,11 +383,14 @@ function signatureHelp(ask: () => CodeIntelAsker | undefined): Extension {
         }
         const from = Math.min(signature.span.start, head);
         const to = Math.max(signature.span.start + signature.span.length, head);
-        const opening = !this.view.state.field(signatureField);
-        const said = signatureSaid(signature, opening);
+        // Opening, asked for, or another call or overload: the signature and its parameter. Otherwise only a new parameter.
+        const label = activeParameter(signature).item.label;
+        const whole = explicit || !this.view.state.field(signatureField) || label !== this.saidLabel;
         const parameter = signatureSaid(signature, false);
-        const tell = opening || parameter !== this.said;
+        const said = signatureSaid(signature, whole);
+        const tell = whole || parameter !== this.said;
         this.said = parameter;
+        this.saidLabel = label;
         this.view.dispatch({
           effects: [showSignature.of({ pos: head, from, to, signature }), ...(tell && said ? [EditorView.announce.of(said)] : [])]
         });
@@ -425,22 +436,51 @@ const infoField = StateField.define<Tooltip | null>({
   provide: (f) => showTooltip.from(f)
 });
 
-/** F1: shows and says the type and documentation of the name at the caret, or says there is none. */
-function typeAtCaret(view: EditorView, ask: () => CodeIntelAsker | undefined): boolean {
-  const { state } = view;
-  const head = state.selection.main.head;
-  void answer(ask(), { kind: 'hover', text: state.doc.toString(), offset: head }).then((got) => {
-    if (!view.dom.isConnected || view.state.doc !== state.doc || view.state.selection.main.head !== head) return;
-    if (!got?.hover) return view.dispatch({ effects: EditorView.announce.of('No type to show at the caret.') });
-    const { display, documentation } = got.hover;
-    view.dispatch({
-      effects: [
-        showInfo.of({ pos: head, display, documentation }),
-        EditorView.announce.of([display, documentation].filter(Boolean).join('. '))
-      ]
-    });
-  });
-  return true;
+/**
+ * F1: shows and says the type and documentation of the name at the caret, or says there is none. An answer comes only
+ * for the question last asked, and not once the text or the caret has moved, Escape was pressed or the editor lost focus.
+ */
+function caretInfo(ask: () => CodeIntelAsker | undefined): Extension {
+  const asker = ViewPlugin.fromClass(
+    class {
+      asked = 0;
+      gone = false;
+      constructor(readonly view: EditorView) {}
+      update(u: ViewUpdate) {
+        if (u.docChanged || u.selectionSet || u.transactions.some((tr) => tr.effects.some((e) => e.is(dismiss)))) this.asked++;
+      }
+      async ask() {
+        const id = ++this.asked;
+        const { state } = this.view;
+        const head = state.selection.main.head;
+        const got = await answer(ask(), { kind: 'hover', text: state.doc.toString(), offset: head });
+        if (this.gone || id !== this.asked) return;
+        if (!got?.hover) {
+          this.view.dispatch({ effects: [showInfo.of(null), EditorView.announce.of('No type to show at the caret.')] });
+          return;
+        }
+        const { display, documentation } = got.hover;
+        const said = [display, documentation].filter(Boolean).join('. ');
+        this.view.dispatch({ effects: [showInfo.of({ pos: head, display, documentation }), EditorView.announce.of(said)] });
+      }
+      destroy() {
+        this.gone = true;
+      }
+    }
+  );
+  return [
+    infoField,
+    asker,
+    keymap.of([{ key: 'F1', preventDefault: true, run: (view) => (void view.plugin(asker)?.ask(), true) }]),
+    EditorView.domEventHandlers({
+      blur: (_e, view) => {
+        const plugin = view.plugin(asker);
+        if (plugin) plugin.asked++;
+        if (view.state.field(infoField, false)) view.dispatch({ effects: showInfo.of(null) });
+        return false;
+      }
+    })
+  ];
 }
 
 // --- The editor's part -----------------------------------------------------------------------------------------------
@@ -455,14 +495,11 @@ export function codeIntel(ask: () => CodeIntelAsker | undefined): Extension {
     autocompletion({ override: [completionSource(ask)], defaultKeymap: false }),
     // The list's own keys but Escape, which the editor's Escape handles in its order (dismissCompletion).
     Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Escape'))),
-    // What the pointer shows, from the keyboard: signature help where the caret is, and the type at the caret.
-    keymap.of([
-      { key: 'Ctrl-Shift-Space', run: (view) => (view.dispatch({ effects: askSignature.of(null) }), true) },
-      { key: 'F1', preventDefault: true, run: (view) => typeAtCaret(view, ask) }
-    ]),
+    // What the pointer shows, from the keyboard: signature help where the caret is (and F1, the type at the caret).
+    keymap.of([{ key: 'Ctrl-Shift-Space', run: (view) => (view.dispatch({ effects: askSignature.of(null) }), true) }]),
     hover(ask, quiet),
     signatureHelp(ask),
-    infoField
+    caretInfo(ask)
   ];
 }
 

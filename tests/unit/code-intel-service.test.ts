@@ -95,8 +95,13 @@ describe('code intelligence service', () => {
     const answer = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/o.ts', text, offset: text.length });
     const beta = answer.kind === 'completions' ? answer.completions?.entries.find((e) => e.name === 'beta') : undefined;
     // Only the name goes in: the comma is left to be typed, and TypeScript's check points at it.
-    expect(beta).toMatchObject({ name: 'beta', kind: 'property' });
+    expect(beta).toMatchObject({ name: 'beta', kind: 'property', source: 'ObjectLiteralMemberWithComma/' });
     expect(beta?.insertText).toBeUndefined();
+    // Its details as for any other entry.
+    const entry = { name: 'beta', source: beta!.source };
+    expect(svc.answer({ dir }, { kind: 'completionDetails', file: 'src/lib/o.ts', text, offset: text.length, entry })).toMatchObject({
+      details: { display: expect.stringContaining('beta: number') }
+    });
   });
 
   it('says where each parameter is in a signature’s line, past brackets in the types before it (#4628)', () => {
@@ -143,9 +148,10 @@ describe('code intelligence service', () => {
     write('src/lib/many.ts', text);
     const saved = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/many.ts', offset: text.length });
     expect(saved.kind === 'completions' && saved.completions?.entries[0].name).toBe('zzTarget');
-    // A list that fits is whole, and says nothing of a cut.
-    const few = 'const zzTarget = 1;\nzzT';
+    // A list that fits (an object's own members, not every global) is whole, and says nothing of a cut.
+    const few = 'const o = { zzTarget: 1 };\no.zzT';
     const whole = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/many.ts', text: few, offset: few.length });
+    expect(whole.kind === 'completions' && whole.completions?.entries.map((e) => e.name)).toEqual(['zzTarget']);
     expect(whole.kind === 'completions' && whole.completions).not.toHaveProperty('truncated');
   });
 

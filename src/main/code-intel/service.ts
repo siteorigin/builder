@@ -564,7 +564,10 @@ function completionDetails(
   if (!entry) return null;
   let details: TS.CompletionEntryDetails | undefined;
   try {
-    details = ls.getCompletionEntryDetails(name, offset, entry.name, undefined, entry.source, COMPLETION_PREFERENCES, undefined);
+    // Formatting settings, though nothing is written with them: TypeScript builds an entry's action (the comma before a
+    // property) as it gives the details, and cannot without them.
+    const format = ts.getDefaultFormatCodeSettings();
+    details = ls.getCompletionEntryDetails(name, offset, entry.name, format, entry.source, COMPLETION_PREFERENCES, undefined);
   } catch {
     // An entry from a list the text has moved on from: some of TypeScript's sources (`SwitchCases/`) take the place
     // asked about to be the one they were offered at, and throw when it is not. Nothing to show, and nothing broken.

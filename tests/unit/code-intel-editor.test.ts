@@ -26,6 +26,7 @@ describe('the code editor’s TypeScript diagnostics', () => {
     // Past the end (the text grew shorter since): kept inside it.
     expect(intelFindings(doc, [diag({ start: 20, length: 50 })])[0]).toMatchObject({ from: 20, to: doc.length });
     expect(intelFindings(doc, [diag({ start: 500, length: 2 })])[0]).toMatchObject({ from: doc.length, to: doc.length });
+    expect(intelFindings(doc, [diag({ start: -5, length: 7 })])[0]).toMatchObject({ from: 0, to: 2 });
     // A point (a missing bracket at the end, or a missing comma inside) stays a point.
     expect(intelFindings(doc, [diag({ start: doc.length, length: 0 })])[0]).toMatchObject({ from: doc.length, to: doc.length });
     expect(intelFindings(doc, [diag({ start: 3, length: 0 })])[0]).toMatchObject({ from: 3, to: 3 });
@@ -38,6 +39,7 @@ describe('the code editor’s TypeScript diagnostics', () => {
 
   it('puts a problem with the whole file at its start, and leaves suggestions and messages out', () => {
     expect(intelFindings(doc, [diag(null, 'warning')])).toEqual([{ from: 0, to: 0, message: 'm', severity: 'warning' }]);
+    expect(intelFindings(doc, [diag(null)])).toEqual([{ from: 0, to: 0, message: 'm', severity: 'error' }]);
     expect(intelFindings(doc, [diag({ start: 0, length: 5 }, 'suggestion'), diag({ start: 0, length: 5 }, 'message')])).toEqual([]);
   });
 });
@@ -70,6 +72,8 @@ describe('the code editor’s signature help', () => {
     expect(activeParameter(sig(0, false, 1)).item.label).toBe('f(): void');
     expect(activeParameter(sig(0, false, 7)).item.label).toBe('f(): void');
     expect(activeParameter(sig(0, false, -1)).item.label).toBe('f(a: number, ...b: string[]): void');
+    // Before the first argument TypeScript can place: none is picked out.
+    expect(activeParameter(sig(-1, true)).parameter).toBeUndefined();
   });
 });
 
@@ -79,5 +83,6 @@ describe('the code editor’s completions', () => {
     expect(completionDetail({ kind: 'method', kindModifiers: 'public,deprecated' })).toBe('method, deprecated');
     expect(completionDetail({ kind: 'const', kindModifiers: 'export' })).toBe('const');
     expect(completionDetail({ kind: 'function', kindModifiers: 'deprecated' })).toBe('function, deprecated');
+    expect(completionDetail({ kind: 'function', kindModifiers: 'undeprecated' })).toBe('function');
   });
 });

@@ -141,8 +141,8 @@ describe('the code workspace in the controller', () => {
     // An entry TypeScript named no source for goes through without one.
     await c.codeIntel(opening, { ...details, entry: { name: 'value' } });
     expect(asked[4].query).toEqual({ ...q, kind: 'completionDetails', entry: { name: 'value' } });
-    const bad = [undefined, null, 'read', { name: '' }, { name: 3 }, { name: 'x'.repeat(2000) }, { name: 'read', source: 4 }];
-    for (const entry of [...bad, { name: 'read', source: 'x'.repeat(2000) }])
+    const bad = [undefined, null, 'read', { name: '' }, { name: 3 }, { name: 'x'.repeat(1025) }, { name: 'read', source: 4 }];
+    for (const entry of [...bad, { name: 'read', source: 'x'.repeat(1025) }])
       expect(await c.codeIntel(opening, { ...details, entry } as unknown as CodeIntelQuery)).toMatchObject({
         ok: false,
         reason: 'refused'
