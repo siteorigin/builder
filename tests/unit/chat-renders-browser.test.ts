@@ -607,7 +607,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Tab writes the name in and puts the menu away, running nothing.
     await box.press('Tab');
     expect(await box.inputValue()).toBe('/find');
-    expect(await box.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Message');
     expect(await menu.count()).toBe(0);
     expect(await page.locator('.chat-find').count()).toBe(0);
     // Escape puts it away for as long as the command is being typed; a fresh `/` brings it back.
