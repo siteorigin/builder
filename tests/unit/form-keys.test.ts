@@ -367,7 +367,10 @@ describe('keys stay distinct and stable through edits', () => {
 
   it('makes the key of a signup form field from its first label too (issue #4130)', () => {
     const signup = structuredClone(getTheme('foundation').components.find((c) => c.componentId === 'block.signup')!);
-    const { s: s0, nodeId } = withForm([{ id: 'e', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }], signup);
+    const { s: s0, nodeId } = withForm(
+      [{ id: 'e', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }],
+      signup
+    );
     const s1 = edit(s0, nodeId, { type: 'instance.listInsert' });
     const added = fieldsOf(s1, nodeId).at(-1)!;
     expect(added).toMatchObject({ label: 'Field', name: 'field' });
