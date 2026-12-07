@@ -14,6 +14,7 @@ import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shel
 import { englishLanguageName } from '@shared/shell-languages';
 import { pageLanguage } from '@shared/languages';
 import { pagesShowing } from '@shared/page-shell';
+import { resolveRedirects } from '@shared/redirects';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -122,6 +123,22 @@ export function renameLabels(state: ProjectState, pageId: string, from: string |
       op: { type: 'page.update', pageId, navLabel: '' }
     });
   return out;
+}
+
+/**
+ * What a rename's offer says about the page's address, `was` being the one it had when it was renamed. Once the page
+ * has moved, the old address is named only while a kept redirect takes visitors from it to the page, which a draft has
+ * none of; otherwise nothing is said. It says what the project keeps, not what links do now: that waits for a publish,
+ * and a holding page in Maintenance mode has no redirects.
+ */
+export function renameAddressNote(state: ProjectState, pageId: string, was: string): string | null {
+  const page = state.pages[pageId];
+  if (!page) return null;
+  if (page.route === was) return `The address stays ${was}, so links already shared keep working.`;
+  const draft = page.draft === true && pageId !== state.site.homePageId;
+  const from = was.toLowerCase();
+  if (draft || !resolveRedirects(state, 'website').live.some((r) => r.from.toLowerCase() === from && r.page?.id === pageId)) return null;
+  return `The address is now ${page.route}, with a redirect kept from ${was}.`;
 }
 
 /** The header menu's page links, reordered to follow the Pages panel. */

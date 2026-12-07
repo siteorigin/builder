@@ -13,7 +13,7 @@ import { shellMenu } from '@engine/tree';
 import { installComponent, makeInstance } from '@engine/install';
 import { pageHeadings } from '@generator/checks';
 import { ProjectSession } from '../../src/main/project/session';
-import { footerCopyPlan, headerOrderPlan, inHeaderMenu, renameLabels } from '../../src/renderer/src/lib/page-navigation';
+import { footerCopyPlan, headerOrderPlan, inHeaderMenu, renameAddressNote, renameLabels } from '../../src/renderer/src/lib/page-navigation';
 
 /**
  * Foundation's sections under another theme's name, with the page introduction and centered hero designed in the
@@ -58,6 +58,51 @@ function lookbook(edit: (s: ProjectState, id: string) => EditOperation[] = () =>
   s = apply(s, [{ type: 'page.update', pageId: id, title: 'Portfolio' }]).state;
   return { s, id };
 }
+
+describe('what a rename’s offer says about the address (#4235)', () => {
+  const move = (s: ProjectState, id: string, route: string) => apply(s, [{ type: 'page.update', pageId: id, route }]).state;
+  const exported = (s: ProjectState, id: string): ProjectState => ({ ...s, published: { pages: { '/lookbook/': id }, entries: {} } });
+  const stays = 'The address stays /lookbook/, so links already shared keep working.';
+  const leads = 'The address is now /portfolio/, with a redirect kept from /lookbook/.';
+
+  it('says the address stays while it has not changed', () => {
+    const { s, id } = lookbook();
+    expect(renameAddressNote(s, id, '/lookbook/')).toBe(stays);
+    expect(renameAddressNote(move(move(s, id, '/portfolio/'), id, '/lookbook/'), id, '/lookbook/')).toBe(stays);
+  });
+
+  it('says nothing once an address nobody was given has changed', () => {
+    const { s, id } = lookbook();
+    expect(renameAddressNote(move(s, id, '/portfolio/'), id, '/lookbook/')).toBeNull();
+  });
+
+  it('names the old address only while a redirect is kept from it to the page', () => {
+    const { s, id } = lookbook();
+    const moved = move(exported(s, id), id, '/portfolio/');
+    expect(renameAddressNote(moved, id, '/lookbook/')).toBe(leads);
+    // The author removed the redirect and stopped keeping the address.
+    const dropped = apply(moved, [{ type: 'redirect.remove', from: '/lookbook/' }]).state;
+    expect(renameAddressNote(dropped, id, '/lookbook/')).toBeNull();
+    // A redirect to the page from another address, or from this one to somewhere else, is not one kept for the move.
+    const elsewhere = apply(dropped, [{ type: 'redirect.add', from: '/older/', pageId: id }]).state;
+    expect(renameAddressNote(elsewhere, id, '/lookbook/')).toBeNull();
+    const other = apply(dropped, [{ type: 'redirect.add', from: '/lookbook/', pageId: pageId(dropped, 'About') }]).state;
+    expect(renameAddressNote(other, id, '/lookbook/')).toBeNull();
+    // One the author added counts, on a site never exported.
+    const added = apply(move(s, id, '/portfolio/'), [{ type: 'redirect.add', from: '/lookbook/', pageId: id }]).state;
+    expect(added.published).toBeUndefined();
+    expect(renameAddressNote(added, id, '/lookbook/')).toBe(leads);
+    // A draft's old address takes visitors nowhere.
+    const draft = apply(moved, [{ type: 'page.update', pageId: id, draft: true }]).state;
+    expect(renameAddressNote(draft, id, '/lookbook/')).toBeNull();
+    // A draft started at the old address holds nothing on the website until it is published.
+    const behind = apply(moved, [{ type: 'page.create', title: 'Next', route: '/lookbook/', layoutId: 'intro', draft: true }]).state;
+    expect(renameAddressNote(behind, id, '/lookbook/')).toBe(leads);
+    // Another page took the old address.
+    const taken = apply(moved, [{ type: 'page.create', title: 'Archive', route: '/lookbook/', layoutId: 'intro' }]).state;
+    expect(renameAddressNote(taken, id, '/lookbook/')).toBeNull();
+  });
+});
 
 describe('labels a page rename leaves behind', () => {
   it('offers the page heading and the header link that still say the old name, and changes only them', () => {
