@@ -15,6 +15,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://seo-archive.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 const KEY = 'archive:journal:tags:news';
+/** What the website lists on the archive's page, and in what order: the first line of its status card. */
+const LISTS = '.seo-doc-status > p.seo-finding:first-child';
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -140,12 +142,12 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
 
   it('notes collection order when entryOrder applies and newest first otherwise (#2835)', async () => {
     const unorderedIndex = await open(withJournal, null, 'archive:journal');
-    expect(await unorderedIndex.locator('.seo-note').innerText()).toContain('newest first.');
+    expect(await unorderedIndex.locator(LISTS).innerText()).toContain('newest first.');
     const ordered = run(withJournal, { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation);
     const orderedIndex = await open(ordered, null, 'archive:journal');
-    expect(await orderedIndex.locator('.seo-note').innerText()).toContain('in collection order.');
+    expect(await orderedIndex.locator(LISTS).innerText()).toContain('in collection order.');
     const orderedTag = await open(ordered, { taxonomy: 'tags', id: 'news' }, KEY);
-    expect(await orderedTag.locator('.seo-note').innerText()).toContain('in collection order.');
+    expect(await orderedTag.locator(LISTS).innerText()).toContain('in collection order.');
   });
 
   it('names the field and direction when the index sorts by a field (#3116)', async () => {
@@ -154,8 +156,8 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
       { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation,
       { type: 'collection.update', collectionId: 'journal', archiveSort: { field: 'title', direction: 'desc' } } as EditOperation
     );
-    expect(await (await open(sorted, null, 'archive:journal')).locator('.seo-note').innerText()).toContain('by “Title”, descending.');
-    expect(await (await open(sorted, { taxonomy: 'tags', id: 'news' }, KEY)).locator('.seo-note').innerText()).toContain(
+    expect(await (await open(sorted, null, 'archive:journal')).locator(LISTS).innerText()).toContain('by “Title”, descending.');
+    expect(await (await open(sorted, { taxonomy: 'tags', id: 'news' }, KEY)).locator(LISTS).innerText()).toContain(
       'by “Title”, descending.'
     );
   });
