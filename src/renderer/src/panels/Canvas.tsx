@@ -3584,7 +3584,7 @@ export function Canvas() {
   // How far the wait has got, over the outline or the picture standing in for the page (#4403): the start's steps as
   // its process reports them, then the page opening, its first screen under the picture included.
   const progress = startupProgress(firstWait, runtime.state === 'starting' ? runtime.steps : undefined);
-  // The status bar says the preview is starting while the picture stands in, which has no loading sign of its own.
+  // The status bar says the preview is starting while the picture stands in, as its progress on the canvas does.
   useLayoutEffect(() => {
     if (getState().keptPageShown !== keptShown) setState({ keptPageShown: keptShown });
   }, [keptShown]);

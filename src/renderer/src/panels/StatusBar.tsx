@@ -316,7 +316,8 @@ export function StatusBar() {
   );
   // While the canvas outlines the project's first page, the preview's line says it is starting, then its page opening.
   const openingPage = useStore((s) => s.openingPage);
-  // The page as it last rendered stands in for it instead (#1766): it has no sign of its own, so the line says so.
+  // The page as it last rendered stands in for it instead (#1766): the line says the preview is starting until it takes
+  // over, as the canvas's progress over the picture does (#4403).
   const keptPageShown = useStore((s) => s.keptPageShown);
   // The project's findings with the starter's sample contact details not kept on purpose, as Project health lists them.
   const diagnostics = useStore((s) => healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples));
