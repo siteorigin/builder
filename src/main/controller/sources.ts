@@ -568,17 +568,17 @@ export class SourceCoordinator {
     if (until !== undefined)
       return { ok: false, code: 'cooldown', cooldownUntil: until, message: syncCooldownMessage(name, (until - now) / 1000) };
     this.syncsAsked.add(key);
-    let asked: number | null = null;
+    const asked = { source: false };
+    let r: SourceSyncResult;
     try {
-      const r = await this.syncBound(sourceId, opening, undefined, undefined, () => {
-        asked = Date.now() + this.syncCooldownMs;
-      });
-      return asked === null ? shownResult(r) : { ...shownResult(r), cooldownUntil: asked };
+      r = await this.syncBound(sourceId, opening, undefined, undefined, () => (asked.source = true));
     } finally {
-      // However the sync ended, a thrown error too, once it asked the source.
+      // Counted from when the sync ended, however it ended (a thrown error too), once it asked the source.
       this.syncsAsked.delete(key);
-      if (asked !== null) this.syncCooldowns.set(key, asked);
+      if (asked.source) this.syncCooldowns.set(key, Date.now() + this.syncCooldownMs);
     }
+    const next = asked.source ? this.syncCooldowns.get(key) : undefined;
+    return next === undefined ? shownResult(r) : { ...shownResult(r), cooldownUntil: next };
   }
 
   /** How long a sync from the editor that asked its source holds the next one back (#4558); tests make it shorter. */

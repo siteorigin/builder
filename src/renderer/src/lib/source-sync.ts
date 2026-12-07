@@ -36,9 +36,10 @@ export function useSyncCooldown(sourceId: string | undefined): number {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Each tick lands as a whole second runs out, so the last ends as the cooldown does.
+    // One reading of the clock decides both what shows and whether to tick again, so it never stops on a second left.
     const tick = () => {
-      setSeconds(left());
       const rest = until - Date.now();
+      setSeconds(Math.max(0, Math.ceil(rest / 1000)));
       if (rest > 0) timer = setTimeout(tick, rest % 1000 || 1000);
     };
     tick();
