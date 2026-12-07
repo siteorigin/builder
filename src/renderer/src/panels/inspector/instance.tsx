@@ -30,6 +30,7 @@ import type {
 } from '@shared/types';
 import { isBinding, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
 import { isMapContract, mapFieldNotes, MAP_PLACE_PROPS, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { isEmbedContract, embedFieldNotes } from '@shared/embed';
@@ -335,8 +336,11 @@ export function InstanceInspector({
   if (!def) return null;
   const title = node.name ?? def.name;
   const shell = owner.kind === 'shell';
-  // An axis with one option is not a choice. Every kind of component offers its axes, code components included.
-  const axes = axesOf(def).filter(([, a]) => Object.keys(a.options).length > 1);
+  // An axis with one option is not a choice. Every kind of component offers its axes, code components included, but
+  // not one that changes nothing as the placement stands (a Section's Content position while it is as tall as its
+  // content, #4067), which keeps its value for when it does.
+  const hiddenAxes = sectionHiddenAxes(def, node);
+  const axes = axesOf(def).filter(([id, a]) => Object.keys(a.options).length > 1 && !hiddenAxes.includes(id));
   const selectedAxes = selectedVariants(def, node.variants);
   const uses = instancesOf(state, def.id).length;
   const partIds = def.kind === 'managed' ? Object.keys(def.parts).filter((p) => p !== 'root') : [];
