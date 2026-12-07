@@ -103,12 +103,24 @@ describe('moving a header menu link with its submenu (#4084)', () => {
     const menu = headerMenu(s)!;
     delete menu.node.props.links;
     // A design of its own whose menu has a submenu, on a copy, so the catalogue's own stays as it is.
-    const items = rows('One', 'Two', '-Three', 'Four').map((it) => ({ ...it, link: { type: 'url', target: `https://example.com/${it.id}` } }));
+    const items = rows('One', 'Two', '-Three', 'Four').map((it) => ({
+      ...it,
+      link: { type: 'url', target: `https://example.com/${it.id}` }
+    }));
     const def = s.components[menu.node.definitionId];
     s.components[def.id] = { ...def, properties: { ...def.properties, links: { ...menu.schema, default: items } } };
     const plan = planRowMove(items, true, 1, 0)!;
     expect(plan.with).toEqual(['Three']);
-    const r = applyOperations(s, moveOperations(header, menu.node.id, 'links', items.map((x) => x.id), plan));
+    const r = applyOperations(
+      s,
+      moveOperations(
+        header,
+        menu.node.id,
+        'links',
+        items.map((x) => x.id),
+        plan
+      )
+    );
     expect(shown(menuOf(r.state).map((x) => ({ ...x, id: x.label as string })))).toEqual(['Two', '  Three', 'One', 'Four']);
   });
 });

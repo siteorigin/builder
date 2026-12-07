@@ -137,12 +137,7 @@ export function moveSteps(items: ReadonlyArray<unknown>, groups: boolean): Array
  * `index` is the row's new place. A link that takes a submenu along (moveRuns) lands only between two top-level links'
  * groups, so it never splits another link's submenu: dropped inside one, at its nearer edge. Null for no move.
  */
-export function dropSlot(
-  items: ReadonlyArray<unknown>,
-  groups: boolean,
-  from: number,
-  at: number
-): { at: number; index: number } | null {
+export function dropSlot(items: ReadonlyArray<unknown>, groups: boolean, from: number, at: number): { at: number; index: number } | null {
   const runs = moveRuns(items, groups);
   const run = runs[from];
   if (!run || at < 0 || at > items.length) return null;
@@ -195,7 +190,11 @@ export function planRowMove(
  * at `index`, in the list whose rows are `order` now: moving up the first row goes first, moving down the last, so each
  * move finds the rows it has not moved yet where they were.
  */
-export function runMoves(order: ReadonlyArray<string>, rows: ReadonlyArray<string>, index: number): Array<{ itemId: string; index: number }> {
+export function runMoves(
+  order: ReadonlyArray<string>,
+  rows: ReadonlyArray<string>,
+  index: number
+): Array<{ itemId: string; index: number }> {
   const steps = rows.map((itemId, k) => ({ itemId, index: index + k }));
   const from = order.indexOf(rows[0]);
   return from >= 0 && index > from ? steps.reverse() : steps;
@@ -215,12 +214,23 @@ export function moveOperations(
   move: { itemId: string; index: number; with?: readonly string[]; top?: readonly string[] }
 ): EditOperation[] {
   return [
-    ...(move.top ?? []).map(
-      (itemId): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop, itemId, field: 'sub', value: false })
-    ),
-    ...runMoves(order, [move.itemId, ...(move.with ?? [])], move.index).map(
-      (m): EditOperation => ({ type: 'instance.listMove', owner, nodeId, prop, itemId: m.itemId, index: m.index })
-    )
+    ...(move.top ?? []).map((itemId): EditOperation => ({
+      type: 'instance.setProp',
+      owner,
+      nodeId,
+      prop,
+      itemId,
+      field: 'sub',
+      value: false
+    })),
+    ...runMoves(order, [move.itemId, ...(move.with ?? [])], move.index).map((m): EditOperation => ({
+      type: 'instance.listMove',
+      owner,
+      nodeId,
+      prop,
+      itemId: m.itemId,
+      index: m.index
+    }))
   ];
 }
 

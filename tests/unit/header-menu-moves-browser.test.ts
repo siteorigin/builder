@@ -103,7 +103,13 @@ function project(): { s: ProjectState; nodeId: string } {
     link: { type: 'url', target: `https://example.com/${id}` },
     sub
   });
-  menu.node.props.links = [link('home', 'Home'), link('contact', 'Contact'), link('services', 'Services'), link('web', 'Web', true), link('about', 'About')];
+  menu.node.props.links = [
+    link('home', 'Home'),
+    link('contact', 'Contact'),
+    link('services', 'Services'),
+    link('web', 'Web', true),
+    link('about', 'About')
+  ];
   return { s, nodeId: menu.node.id };
 }
 
@@ -182,9 +188,7 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   });
 
   it('drops a link dragged into a submenu after that submenu, never inside it', async () => {
-    await page
-      .locator('#list-head-contact')
-      .dragTo(page.locator('#list-head-web'), { targetPosition: { x: 20, y: 2 } });
+    await page.locator('#list-head-contact').dragTo(page.locator('#list-head-web'), { targetPosition: { x: 20, y: 2 } });
     await expect.poll(menu).toEqual(['Home', 'Services', '  Web', 'Contact', 'About']);
   });
 

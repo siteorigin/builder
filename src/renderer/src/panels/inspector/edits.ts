@@ -135,8 +135,7 @@ export function applyListOp(
   // Planned on the rows of one revision (a menu link with its submenu): refused once the project has moved on, so a
   // change that lands first (a link added under it) is never left behind or split off.
   if (op.kind === 'move') return applyOps(moveOps(owner, nodeId, prop, op), named, undefined, op.revision);
-  if (op.kind === 'insert' && op.revision !== undefined)
-    return applyOps([listOps(owner, nodeId, prop, op)], named, undefined, op.revision);
+  if (op.kind === 'insert' && op.revision !== undefined) return applyOps([listOps(owner, nodeId, prop, op)], named, undefined, op.revision);
   return applyWith(
     op.kind === 'field' ? op.edit : undefined,
     [listOps(owner, nodeId, prop, op)],
