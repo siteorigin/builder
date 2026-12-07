@@ -719,7 +719,7 @@ for (const id of ['en_hours01', 'en_spring01'])
 await win.getByTestId('template-strip').getByRole('button', { name: /^Done/ }).click();
 await eventually(async () => assert.equal(await win.getByTestId('template-strip').count(), 0, 'Done closes the layout'), 10000);
 
-step('#397: a post feed on Home, the blog index in pages of two, category and author archives, and a post backdated');
+step('#397: a post feed on Home, the blog index in pages of two, category archives, and a post backdated');
 // A third post, the newest, with a picture; then the posts sorted into categories and the index set to two a page.
 // #4333: an author from the project's directory credited on two published posts and the draft, beside the name
 // written out on Opening hours, which gets no archive.
