@@ -221,7 +221,10 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       const ctl = new AbortController();
       const at = { provider: null as ProviderId | null };
       running.set(ctl, at);
+      // A provider whose key is being removed as this is asked for never counts as still there, even once the removal
+      // is saved: what this description reads of it (Settings, read next) may be from before.
       const revokedAt = new Map(revoked);
+      for (const [provider, n] of removing) if (n > 0) revokedAt.set(provider, -1);
       if (requestId !== undefined) byRequest.set(requestId, ctl);
       const stop = () => ctl.abort();
       if (opts.signal?.aborted) ctl.abort();

@@ -2698,14 +2698,14 @@ function registerIpc() {
     if (typeof r.requestId !== 'string' || !r.requestId || r.requestId.length > 200)
       return { ok: false, reason: 'failed', message: 'A description needs an ID of its own.' };
     const session = controller.session;
-    if (!session || typeof r.opening !== 'string' || r.opening !== controller.openingKey)
+    if (!session || controller.quitting || typeof r.opening !== 'string' || r.opening !== controller.openingKey)
       return { ok: false, reason: 'cancelled', message: 'The project was closed before the image could be described.' };
     const target = describeTarget(session.state, session.dir, request);
     if (typeof target === 'string') return { ok: false, reason: 'image', message: target };
     const opening = r.opening;
     return imageDescriber.describe(target, {
       requestId: r.requestId,
-      current: () => controller.session === session && controller.openingKey === opening
+      current: () => !controller.quitting && controller.session === session && controller.openingKey === opening
     });
   });
   handle('ai:cancelDescribeImage', (requestId: unknown) => typeof requestId === 'string' && imageDescriber.cancel(requestId));
@@ -3797,6 +3797,8 @@ app.on('before-quit', (e) => {
       // A new project still being made is called off and removed first, so quitting leaves no half-made folder, and
       // no project being opened replaces the one closed for it.
       controller.quitting = true;
+      // Nothing more is sent for a project going away: a picture being described goes no further.
+      imageDescriber.stopAll();
       await controller.stopCreating();
       // A copy of the project under way finishes, or removes what it made, before the project closes.
       await controller.settleDuplicates();

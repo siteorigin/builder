@@ -663,6 +663,8 @@ describe('stopping a description', () => {
     reading.resolve();
     expect(await stale).toMatchObject({ ok: false, reason: 'cancelled' });
     expect(before.log.filter((l) => l.startsWith('local:'))).toEqual([]);
+    // One asked for after it reads Settings afresh, and goes ahead with what they say.
+    expect(await withdrawn.describe(target)).toMatchObject({ ok: true, by: { provider: 'local' } });
   });
 
   it('opens no local server with a key that is being removed, nor sends to one after', async () => {
@@ -686,5 +688,23 @@ describe('stopping a description', () => {
     copying.resolve(COPY);
     expect(await asked).toMatchObject({ ok: false, reason: 'cancelled' });
     expect([early.local.sent.length, local.sent.length]).toEqual([0, 1]);
+    // Reading Settings when a removal starts and ends: what it read may hold the old key, so it opens nothing.
+    for (const removalStarts of ['before it is asked for', 'while it reads Settings'] as const) {
+      const reading = deferred<void>();
+      const slow = deps({ facts: async () => (await reading.promise, { facts: facts(remote), local: 'as read' }) }, remote);
+      const describer = createImageDescriber(slow.d);
+      let release = removalStarts === 'before it is asked for' ? describer.removingKey('local') : null;
+      const asked = describer.describe(target);
+      await tick();
+      release ??= describer.removingKey('local');
+      release();
+      reading.resolve();
+      expect(await asked, removalStarts).toMatchObject({ ok: false, reason: 'cancelled' });
+      expect(
+        slow.log.filter((l) => l.startsWith('local:')),
+        removalStarts
+      ).toEqual([]);
+      expect(slow.local.sent, removalStarts).toHaveLength(0);
+    }
   });
 });

@@ -124,7 +124,9 @@ describe('a model’s copy of a library image', () => {
     const almost = await sharp(samples, { raw: { width: 40, height: 20, channels: 4 } })
       .png()
       .toBuffer();
-    expect((await renderModelCopy(almost, 'image/png')).mime).toBe('image/png');
+    const kept = await renderModelCopy(almost, 'image/png');
+    expect(kept.mime).toBe('image/png');
+    expect(await pixel(kept.data, 39, 19)).toEqual({ r: 255, g: 255, b: 255, a: 128 });
   });
 
   it(
@@ -161,6 +163,35 @@ describe('a model’s copy of a library image', () => {
     const side = big.ok ? big.model!.width : 0;
     expect(side).toBeGreaterThanOrEqual(1000);
     expect(side).toBeLessThanOrEqual(1024);
+    // In points, as a design tool writes them: the same.
+    const points = await renderModelCopy(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="24pt" height="12pt" viewBox="0 0 24 12"><rect width="24" height="12"/></svg>'
+      ),
+      'image/svg+xml'
+    );
+    expect([points.width, points.height]).toEqual([1024, 512]);
+    // Larger than the copy, and too large to read at twice its size: drawn small instead.
+    const poster = await renderModelCopy(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="6000" height="3000"><rect width="6000" height="3000" fill="#00f"/></svg>'
+      ),
+      'image/svg+xml'
+    );
+    expect([poster.width, poster.height]).toEqual([1024, 512]);
+    // A side in pixels beside one in inches: the shape a browser gives it (40 × 24 CSS pixels), filled to its edges.
+    const mixed = await renderModelCopy(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40px" height="0.25in" viewBox="0 0 160 96"><rect width="160" height="96" fill="#f00"/></svg>'
+      ),
+      'image/svg+xml'
+    );
+    expect(mixed.width / mixed.height).toBeCloseTo(40 / 24, 1);
+    for (const [x, y] of [
+      [1, 1],
+      [mixed.width - 2, mixed.height - 2]
+    ])
+      expect((await pixel(mixed.data, x, y)).r).toBeGreaterThan(240);
     // Markup the cleaner refuses is no picture to describe.
     const broken = '<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY x "y"></svg>';
     const bad = project({ 'bad.svg': broken });
@@ -303,6 +334,18 @@ describe('the media client’s model copy', () => {
     late.abort();
     workers[0].reply({ id: workers[0].sent[2].id, ok: false, error: 'x', unreadable: true, changed: true });
     expect(await fourth).toEqual({ ok: false, unreadable: false });
+    // Nor is a copy made for it.
+    const lateCopy = new AbortController();
+    const fifth = client.modelCopy('/p/static/assets/e.jpg', '/p/static/assets', 'image/jpeg', 'mno', undefined, lateCopy.signal);
+    await new Promise((r) => setImmediate(r));
+    lateCopy.abort();
+    workers[0].reply({
+      id: workers[0].sent[3].id,
+      ok: true,
+      variants: [],
+      model: { data: new Uint8Array([3]), mime: 'image/jpeg', width: 1, height: 1 }
+    });
+    expect(await fifth).toEqual({ ok: false, unreadable: false });
     client.stop();
   });
 });

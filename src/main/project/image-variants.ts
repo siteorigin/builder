@@ -359,18 +359,23 @@ export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL
   if (mime === 'image/svg+xml') {
     buf = Buffer.from(sanitizeSvg(buf));
     const svg = buf;
-    const edgeAt = async (d: number) => {
+    const sizeAt = async (d: number) => {
       const meta = await sharp(svg, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', density: d }).metadata();
-      return Math.max(meta.width ?? 0, meta.height ?? 0);
+      return { width: meta.width ?? 0, height: meta.height ?? 0 };
     };
-    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp. An
-    // SVG sized in pixels grows with the density, one sized in physical units (inches, centimetres) with its square, so
-    // how it grows is measured first. librsvg takes no more than 2400.
-    const edge = await edgeAt(72);
-    if (edge > 0) {
-      const grown = await edgeAt(144);
-      const power = grown > edge ? Math.log2(grown / edge) : 1;
-      density = Math.min(2400, Math.max(1, 72 * (maxEdge / edge) ** (1 / power)));
+    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp. A side
+    // sized in pixels (or by the viewBox alone) grows with the density, one in physical units (inches, points) with its
+    // square, so a second reading says which: toward the copy's size, never past the pixel limit the first kept to.
+    const own = await sizeAt(72);
+    if (own.width > 0 && own.height > 0) {
+      const probe = Math.max(own.width, own.height) > maxEdge ? 36 : 144;
+      const other = await sizeAt(probe);
+      const power = (a: number, b: number) => (b > 0 && Math.log(b / a) / Math.log(probe / 72) > 1.5 ? 2 : 1);
+      const pw = power(own.width, other.width);
+      const ph = power(own.height, other.height);
+      // A side of each kind has the shape a browser draws only at 96 dpi (96 pixels to the inch): drawn there, and
+      // scaled after. librsvg takes no more than 2400.
+      density = pw === ph ? Math.min(2400, Math.max(1, 72 * (maxEdge / Math.max(own.width, own.height)) ** (1 / pw))) : 96;
     }
   }
   const open = () =>
