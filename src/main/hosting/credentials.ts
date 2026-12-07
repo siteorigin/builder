@@ -399,7 +399,10 @@ export function createHostingCredentialStore(
     inDoubt.set(c.id, doubt);
     const settleLate = (to: RenewableAuth | null | undefined) => {
       const kept = locked(async () => {
-        if (to !== undefined) pending.set(c.id, { from: c.auth, to });
+        // Never over what another sign-in kept under the same ID has pending (#4428): one forgotten while its renewal
+        // was given up on, then connected again, is another grant, whose rotation not yet written must not be lost.
+        const was = pending.get(c.id);
+        if (to !== undefined && (!was || sameAuth(was.from, c.auth))) pending.set(c.id, { from: c.auth, to });
         await load();
       });
       // The app quits only once a rotated sign-in is written; a renewal that brought nothing holds up no one.

@@ -7157,6 +7157,32 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
+    it('finds its site again, with the dialog still open, once the same account is disconnected and connected again (#4428)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      await open({
+        setup: `window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];`
+      });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await change();
+      await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
+      await host().getByRole('button', { name: 'Disconnect' }).click();
+      await answerDisconnect(page, 'Disconnect');
+      await expect
+        .poll(() => page.getByTestId('publish-target').innerText())
+        .toContain('Connect Cloudflare below to publish to this site.');
+      // The same token again: the main process gives it the connection the target names, and the card shows it.
+      await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
+      await host().getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      const said = await page.getByTestId('publish-target').innerText();
+      expect(said).not.toContain('no longer connected');
+      expect(said).toContain('Publishes to studio-site on Cloudflare');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
+      // Its own site, marked as the one it publishes to, with nothing offered to replace it.
+      await expect.poll(() => row('studio-site.pages.dev').textContent()).toContain('Publishing here');
+      expect(await row('studio-site.pages.dev').getByRole('button', { name: SITE_ACTION, includeHidden: true }).count()).toBe(0);
+    });
+
     it('offers to allow what a browser sign-in lacks when a publish needs it, and keeps Publish available rather than held as refused (#2637)', async () => {
       const ID = 'hc_0f0123456789abcdef012345';
       await open({

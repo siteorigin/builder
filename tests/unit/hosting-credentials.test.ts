@@ -781,6 +781,36 @@ describe('the hosting credential store', () => {
     expect((await store.connect('cloudflare', 'Studio', fresh, { accounts: ['acc-a'], reach: ['acc-a'] })).id).toBe(cf.id);
   });
 
+  it('never lets a renewal of a sign-in forgotten meanwhile undo the rotation another sign-in under its ID could not write yet (#4428)', async () => {
+    const R2 = { access: 'cfat_second_1a2b3c4d5e6f7a8b', refresh: 'cfrt_second_9z8y7x6w5v4u3t2s' };
+    const R3 = { accessToken: 'cfat_third_0p9o8i7u6y5t4r3e', refreshToken: 'cfrt_third_2w3e4r5t6y7u8i9o', expiresAt: T0 + HOUR };
+    let late!: (r: HostingRenewal) => void;
+    const { asked, store } = storeWith(
+      (refreshToken) =>
+        refreshToken === CF_REFRESH
+          ? new Promise((resolve) => (late = resolve))
+          : refreshToken === R2.refresh && !asked.slice(0, -1).includes(R2.refresh)
+            ? Promise.resolve(R3)
+            : Promise.reject(new HostingRenewalRefused('invalid_grant')),
+      { renewTimeoutMs: 30 }
+    );
+    // The first sign-in's renewal is given up on, and the sign-in forgotten while it may still answer.
+    const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1), { accounts: ['acc-a'], reach: ['acc-a'] });
+    expect(await store.access(first.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not renew/) });
+    await store.forget(first.id);
+    // Signed in again, under the same ID: its renewal rotates the refresh token, which can't be written at once.
+    const second = { ...cloudflare(T0 - 1), accessToken: R2.access, refreshToken: R2.refresh };
+    expect((await store.connect('cloudflare', 'Studio', second, { accounts: ['acc-a'], reach: ['acc-a'] })).id).toBe(first.id);
+    writes.fail = 1;
+    expect(await store.access(first.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not be saved/) });
+    // The first sign-in's renewal answers at last: what it brings is not this sign-in's, and the rotation is kept.
+    late({ accessToken: 'cfat_late_5t6y7u8i9o0p1a2s', refreshToken: 'cfrt_late_3d4f5g6h7j8k9l0z', expiresAt: T0 + HOUR });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The rotation is written, and its token handed out, without the host being asked with the refresh token it rotated.
+    expect(await store.access(first.id)).toMatchObject({ ok: true, token: R3.accessToken });
+    expect(asked).toEqual([CF_REFRESH, R2.refresh]);
+  });
+
   it('reads what a connection reaches, and what was forgotten, only as kept (#4428)', async () => {
     const { file, store } = storeWith();
     const entry = { id: 'hc_0123456789abcdef01234567', provider: 'vercel', accountName: 'Greg', auth: { kind: 'token', token: VERCEL } };

@@ -4,7 +4,7 @@
  * Each host's panel (Cloudflare, Netlify, Vercel) shows them above its own controls, and lists, makes and chooses
  * sites with the account chosen here, so a site chosen names that account's connection.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
   accountLabels,
@@ -26,7 +26,10 @@ export interface HostAccount {
   /** The account the host's controls work with: the one chosen, else the project's target's, else the latest. */
   account: HostingConnectedAccount | undefined;
   choose(id: string): void;
-  /** An account disconnected here: never shown or used again, though the host's connection is not read again yet. */
+  /**
+   * An account disconnected here: not shown or used until the host's connection is read again without it, or it is
+   * chosen again, connected once more under the same ID (#4428).
+   */
   forget(id: string): void;
   /** Connect another account is open: the host's token form shows, though an account is connected. */
   adding: boolean;
@@ -38,10 +41,22 @@ export function useHostAccount(connection: HostingConnection, binding: Pick<Host
   const [chosen, setChosen] = useState('');
   const [adding, setAdding] = useState(false);
   const [gone, setGone] = useState<readonly string[]>([]);
+  // Read back without one disconnected here, the connection says it is gone: one connected again later under the same
+  // ID (#4428) is shown once more.
+  const listed = connection.accounts.map((a) => a.id).join(' ');
+  useEffect(() => {
+    const ids = listed.split(' ');
+    if (gone.some((id) => !ids.includes(id))) setGone((g) => g.filter((id) => ids.includes(id)));
+  }, [listed, gone]);
   const accounts = connection.accounts.filter((a) => !gone.includes(a.id));
   const shown = { accounts };
   const account = connectedAccount(shown, chosen || undefined) ?? connectedAccount(shown, binding?.connectionId) ?? accounts.at(-1);
-  return { accounts, account, choose: setChosen, forget: (id) => setGone((g) => [...g, id]), adding: adding && !!account, setAdding };
+  const choose = (id: string) => {
+    setChosen(id);
+    // Chosen once it is connected again: shown, before the connection is read again.
+    if (id) setGone((g) => (g.includes(id) ? g.filter((x) => x !== id) : g));
+  };
+  return { accounts, account, choose, forget: (id) => setGone((g) => [...g, id]), adding: adding && !!account, setAdding };
 }
 
 interface Props {
