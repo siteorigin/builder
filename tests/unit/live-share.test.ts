@@ -29,6 +29,7 @@ interface StoreModule {
     toasts: Array<{ text: string; kind: string }>;
     snapshot: ProjectSnapshot | null;
     shareOpen: boolean;
+    shareStartFailure: string | null;
   };
   setState(patch: Record<string, unknown>): void;
   StoreViewContext: import('react').Context<unknown>;
@@ -115,6 +116,7 @@ afterEach(() => {
     toasts: [],
     snapshot: null,
     shareOpen: false,
+    shareStartFailure: null,
     pageId: null,
     templateMode: null,
     definitionMode: null,
@@ -278,17 +280,63 @@ describe('starting', () => {
     expect(calls.copied).toEqual([]);
   });
 
-  it('says why a start failed', async () => {
-    store.setState({ snapshot: snap('/sites/acme#1') });
+  it('says why a start failed in Share while it is open, and clears it as the next start begins (#4207)', async () => {
+    store.setState({ snapshot: snap('/sites/acme#1'), shareOpen: true });
     answerStart = async () => ({ ok: false, message: 'The live session relay at http://x could not be reached.' });
     expect(await live.startLive('30m')).toBe(false);
-    expect(store.getState().toasts.at(-1)).toMatchObject({
-      kind: 'error',
-      text: 'The live session relay at http://x could not be reached.'
-    });
+    expect(store.getState().shareStartFailure).toBe('The live session relay at http://x could not be reached.');
+    expect(store.getState().toasts).toEqual([]);
+    let answer!: (r: LiveStartResult) => void;
+    answerStart = () => new Promise((r) => (answer = r));
+    const again = live.startLive('30m');
+    expect(store.getState().shareStartFailure).toBeNull();
+    answer({ ok: false, message: 'The relay could not read a message from SiteOrigin Builder.' });
+    expect(await again).toBe(false);
+    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Builder.');
     answerStart = () => Promise.reject(new Error('IPC gone'));
     expect(await live.startLive('30m')).toBe(false);
-    expect(store.getState().toasts.at(-1)).toMatchObject({ kind: 'error', text: 'The live session could not start: IPC gone' });
+    expect(store.getState().shareStartFailure).toBe('The live session could not start: IPC gone');
+    expect(store.getState().toasts).toEqual([]);
+  });
+
+  it('says nothing of a start a later one has overtaken', async () => {
+    store.setState({ snapshot: snap('/sites/acme#1'), shareOpen: true });
+    const answers: Array<(r: LiveStartResult) => void> = [];
+    answerStart = () => new Promise((r) => answers.push(r));
+    const first = live.startLive('30m');
+    const second = live.startLive('2h');
+    answers[0]({ ok: false, message: 'The live session was stopped before it started.' });
+    expect(await first).toBe(false);
+    expect(store.getState().shareStartFailure).toBeNull();
+    answers[1]({ ok: false, message: 'The relay could not read a message from SiteOrigin Builder.' });
+    expect(await second).toBe(false);
+    expect(store.getState().shareStartFailure).toBe('The relay could not read a message from SiteOrigin Builder.');
+    expect(store.getState().toasts).toEqual([]);
+  });
+
+  it('says why a start failed as a toast once Share has closed', async () => {
+    store.setState({ snapshot: snap('/sites/acme#1'), shareOpen: true });
+    let answer!: (r: LiveStartResult) => void;
+    answerStart = () => new Promise((r) => (answer = r));
+    const started = live.startLive('30m');
+    store.setState({ shareOpen: false });
+    answer({ ok: false, message: 'The live session relay at http://x could not be reached.' });
+    expect(await started).toBe(false);
+    expect(store.getState().toasts).toEqual([
+      expect.objectContaining({ kind: 'error', text: 'The live session relay at http://x could not be reached.' })
+    ]);
+    expect(store.getState().shareStartFailure).toBeNull();
+    store.setState({ shareOpen: true, toasts: [] });
+    let fail!: (e: Error) => void;
+    answerStart = () => new Promise((_, reject) => (fail = reject));
+    const rejected = live.startLive('30m');
+    store.setState({ shareOpen: false });
+    fail(new Error('IPC gone'));
+    expect(await rejected).toBe(false);
+    expect(store.getState().toasts).toEqual([
+      expect.objectContaining({ kind: 'error', text: 'The live session could not start: IPC gone' })
+    ]);
+    expect(store.getState().shareStartFailure).toBeNull();
   });
 
   it('says nothing of a start that failed after its project closed', async () => {

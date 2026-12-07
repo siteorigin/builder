@@ -211,6 +211,8 @@ function SharePopover({
       openMenus.count--;
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('pointerdown', pointer, true);
+      // A start's failure was said here: it goes as Share does.
+      setState({ shareStartFailure: null });
     };
   }, []);
   // A press anywhere else puts it away and goes where it was meant to; the Share button toggles it itself.
@@ -339,6 +341,7 @@ async function askFrom(button: HTMLElement | null, ask: () => Promise<boolean | 
 function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | null> }) {
   const [duration, setDuration] = useState<SessionDuration>('2h');
   const [starting, setStarting] = useState(false);
+  const failure = useStore((s) => s.shareStartFailure);
   const labelId = useId();
   const hintId = useId();
   // A session started now ends then: read again as each minute turns, so it is never an earlier minute's answer.
@@ -399,6 +402,12 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           Client review pages…
         </button>
       </p>
+      {failure && (
+        <p className="share-error" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <span>{failure}</span>
+        </p>
+      )}
     </div>
   );
 }

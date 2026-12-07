@@ -4,7 +4,8 @@ import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
-import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
+import { protocolErrorMessage, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
@@ -240,14 +241,40 @@ describe('starting', () => {
     }
   });
 
-  it('fails a start the relay refuses, with the relay’s reason', async () => {
+  it('fails a start the relay refuses, in words for the author rather than the relay’s', async () => {
     const h = host();
     const starting = h.manager.start({ opening: '/sites/acme#1', duration: '2h' });
     const socket = await until(() => h.sockets[0], 'the host socket');
     socket.open();
-    socket.receive({ type: 'protocol:error', code: 'WRONG_STATE', message: 'The connection was not set up in time.' });
-    socket.drop(LIVE_CLOSE_CODES.HANDSHAKE_TIMEOUT);
-    expect(await starting).toEqual({ ok: false, message: 'The connection was not set up in time.' });
+    socket.receive({ type: 'protocol:error', code: 'INVALID_FRAME', message: 'publicKey: Invalid input' });
+    socket.drop(LIVE_CLOSE_CODES.POLICY);
+    expect(await starting).toEqual({ ok: false, message: protocolErrorMessage({ code: 'INVALID_FRAME', message: '' }) });
+    expect(h.manager.state).toEqual({ phase: 'idle', lastError: 'The relay could not read a message from SiteOrigin Builder.' });
+  });
+
+  it('fails a start against a relay on another protocol version with which side to update, never the schema’s text (#4207)', async () => {
+    const cases = [
+      { relay: LIVE_PROTOCOL_VERSION - 1, says: 'Try again later, once the relay has been updated.' },
+      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Builder, then try again.' }
+    ];
+    for (const { relay, says } of cases) {
+      const h = host();
+      const starting = h.manager.start({ opening: '/sites/acme#1', duration: '2h' });
+      const socket = await until(() => h.sockets[0], 'the host socket');
+      socket.open();
+      expect(sentOf(socket, 'room:create')).toMatchObject({ version: LIVE_PROTOCOL_VERSION });
+      // An earlier refusal gives way to the mismatch, which is what the author can act on.
+      socket.receive({ type: 'protocol:error', code: 'WRONG_STATE', message: 'Open the room with room:create first.' });
+      // The relay refuses the handshake, and the start ends then, whether or not its close follows.
+      socket.receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: `version: Invalid input: expected ${relay}` });
+      const result = await starting;
+      expect(result).toEqual({ ok: false, message: expect.stringContaining(says) });
+      expect((result as { message: string }).message).not.toMatch(/Invalid input|expected \d/);
+      expect(socket.closedWith).not.toBeNull();
+      expect(h.manager.state).toEqual({ phase: 'idle', lastError: (result as { message: string }).message });
+      await wait(40);
+      expect(h.sockets.length).toBe(1);
+    }
   });
 });
 
@@ -260,10 +287,10 @@ describe('running the room', () => {
     expect(h.manager.state).toMatchObject({
       phase: 'active',
       locked: false,
-      lastError: 'No guest with that ID is in the room.',
+      lastError: 'The relay could not do that at this point in the live session.',
       expiresAt: state.expiresAt
     });
-    expect(h.states.at(-1)).toMatchObject({ lastError: 'No guest with that ID is in the room.' });
+    expect(h.states.at(-1)).toMatchObject({ lastError: 'The relay could not do that at this point in the live session.' });
   });
 
   it('never lets a second extension end the session sooner than the first asked for', async () => {
@@ -474,6 +501,25 @@ describe('taking the room back', () => {
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: 'The relay did not accept this computer as the live session’s host.' });
     await wait(40);
     expect(h.sockets.length).toBe(2);
+  });
+
+  it('ends the session when the relay it reconnects to has moved to another protocol version', async () => {
+    for (const [relay, says] of [
+      [LIVE_PROTOCOL_VERSION + 1, 'Update SiteOrigin Builder, then try again.'],
+      [LIVE_PROTOCOL_VERSION - 1, 'Try again later, once the relay has been updated.']
+    ] as const) {
+      const h = host();
+      const { socket } = await opened(h);
+      socket.drop(1006);
+      const again = await until(() => h.sockets[1], 'a reconnect');
+      again.open();
+      expect(sentOf(again, 'host:reconnect')).toBeTruthy();
+      again.receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage(relay) });
+      expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining(says) });
+      expect(again.closedWith).not.toBeNull();
+      await wait(40);
+      expect(h.sockets.length).toBe(2);
+    }
   });
 
   it('keeps trying for as long as the relay keeps the room for it, and stops then, even part way through a reconnect', async () => {

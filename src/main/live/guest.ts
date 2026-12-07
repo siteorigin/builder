@@ -13,6 +13,7 @@ import type {
 } from '@shared/api';
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
+import { protocolErrorMessage } from '@shared/live/protocol-error';
 import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
 import {
   encodeFrame,
@@ -688,6 +689,10 @@ export class LiveGuestManager {
         return this.armActivity(join);
       }
       case 'protocol:error': {
+        // A relay on another protocol version turns away every join (#4207): end with which side to update, before the
+        // close it sends could be read as a link or a connection at fault.
+        if (frame.code === 'UNSUPPORTED_VERSION' && !frame.requestId && !join.placed)
+          return this.end(join, 'refused', true, protocolErrorMessage(frame));
         if (frame.code === 'AUTH_FAILED' && join.resumeToken) join.refusal = 'resume';
         else if (frame.code === 'ROOM_FULL') join.refusal = 'full';
         const call = frame.requestId ? join.calls.get(frame.requestId) : undefined;
@@ -702,7 +707,7 @@ export class LiveGuestManager {
                 : frame.code === 'FORBIDDEN'
                   ? 'PERMISSION_DENIED'
                   : 'INTERNAL';
-          call.resolve({ ok: false, error: { code, message: frame.message, recoverable: code === 'BUSY' } });
+          call.resolve({ ok: false, error: { code, message: protocolErrorMessage(frame), recoverable: code === 'BUSY' } });
         }
         return;
       }
@@ -1476,16 +1481,16 @@ export class LiveGuestManager {
 
   /**
    * End this join, whichever way: the socket, the preview and every timer go, every call waiting is answered, and the
-   * editor is told why. Safe to call more than once.
+   * editor is told why: `message`, or what `reason` always says. Safe to call more than once.
    */
-  private end(join: Join, reason: RemoteEnding, publish = true): void {
+  private end(join: Join, reason: RemoteEnding, publish = true, message = ENDING_MESSAGES[reason]): void {
     if (join.ended) return;
     join.ended = true;
     this.closeSocket(join);
     for (const timer of [join.retryTimer, join.presenceTimer, join.busyTimer, join.endingTimer, join.activityTimer, join.notesTimer])
       if (timer) clearTimeout(timer);
     join.retryTimer = join.presenceTimer = join.busyTimer = join.endingTimer = join.activityTimer = join.notesTimer = null;
-    this.failCalls(join, reason === 'left' ? 'You left the live session.' : ENDING_MESSAGES[reason]);
+    this.failCalls(join, reason === 'left' ? 'You left the live session.' : message);
     join.preview.abort?.abort();
     join.preview.queued = null;
     const server = join.preview.server;
@@ -1495,8 +1500,8 @@ export class LiveGuestManager {
     const joined = join.joined;
     join.joined = null;
     if (this.current === join) this.current = null;
-    this.lastEnded = { reason, message: ENDING_MESSAGES[reason] };
-    joined?.({ ok: false, message: ENDING_MESSAGES[reason] });
+    this.lastEnded = { reason, message };
+    joined?.({ ok: false, message });
     if (publish) this.publish();
   }
 

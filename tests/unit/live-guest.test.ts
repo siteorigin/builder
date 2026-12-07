@@ -7,7 +7,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteAi, RemoteState } from '../../src/shared/api';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
-import type { GuestRole } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, type GuestRole } from '../../src/shared/live/limits';
+import { unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { createStarterState } from '../../src/catalogue/starters';
 import { ENDING_MESSAGES, LiveGuestManager, type LiveGuestTimings, type RemotePreviewAccess } from '../../src/main/live/guest';
@@ -201,6 +202,52 @@ describe('joining', () => {
     // Nothing of the host's editor is asked for before the host lets the guest in.
     expect(g.socket().sent.filter((f) => f.type === 'rpc:request')).toHaveLength(0);
     expect(await g.manager.join({ inviteLink: INVITE, displayName: 'Other' })).toMatchObject({ ok: false });
+  });
+
+  it('is turned away by a relay on another protocol version with which side to update, never the schema’s text (#4207)', async () => {
+    const cases = [
+      { relay: LIVE_PROTOCOL_VERSION - 1, says: 'Try again later, once the relay has been updated.' },
+      { relay: LIVE_PROTOCOL_VERSION + 1, says: 'Update SiteOrigin Builder, then try again.' },
+      { relay: null, says: 'Check for an update to SiteOrigin Builder, or try again later.' }
+    ];
+    for (const { relay, says } of cases) {
+      const g = guest();
+      const joined = g.manager.join({ inviteLink: INVITE, displayName: 'Sarah' });
+      await until(() => g.sockets.length, 'the socket');
+      g.socket().open();
+      g.socket().receive({
+        type: 'protocol:error',
+        code: 'UNSUPPORTED_VERSION',
+        message: relay === null ? 'version: something else entirely' : `version: Invalid input: expected ${relay}`
+      });
+      // The guest lets the socket go at once; the relay's close that follows changes nothing.
+      expect(g.socket().closedWith).not.toBeNull();
+      g.socket().drop(LIVE_CLOSE_CODES.POLICY);
+      const result = await joined;
+      expect(result).toEqual({ ok: false, message: expect.stringContaining(says) });
+      const message = (result as { message: string }).message;
+      expect(message).not.toMatch(/Invalid input|something else|link|connection/);
+      expect(g.manager.state).toEqual({ phase: 'idle', ended: { reason: 'refused', message } });
+      expect(g.sockets).toHaveLength(1);
+    }
+  });
+
+  it('is turned away when the relay it comes back to has moved to another protocol version', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().drop(1006);
+    await until(() => g.sockets.length === 2, 'the reconnect');
+    g.sockets[1].open();
+    expect(g.sockets[1].last('guest:join')).toMatchObject({ resumeToken: 'resume-token-0123456789abcd' });
+    g.sockets[1].receive({
+      type: 'protocol:error',
+      code: 'UNSUPPORTED_VERSION',
+      message: unsupportedVersionMessage(LIVE_PROTOCOL_VERSION + 1)
+    });
+    expect(g.manager.state).toEqual({
+      phase: 'idle',
+      ended: { reason: 'refused', message: expect.stringContaining('Update SiteOrigin Builder') }
+    });
   });
 
   it('is let in: the ticket is redeemed on the room’s preview origin, the preview is reachable, and the host’s project arrives', async () => {
@@ -464,6 +511,39 @@ describe('editing the host’s project', () => {
       result: { revision: 4, results: [{}] }
     });
     expect(await result).toEqual({ ok: true, revision: 4, results: [{}] });
+  });
+
+  it('answers an edit the relay refuses in words for the author, and stays in the room', async () => {
+    const g = guest();
+    const joinId = await inRoom(g);
+    // Refusals tied to the edit's request, as the relay could send them: each answers that edit alone.
+    const cases = [
+      ['FORBIDDEN', 'PERMISSION_DENIED', 'The relay did not allow that in this live session.'],
+      ['RATE_LIMITED', 'BUSY', 'Too many requests reached the relay. Wait a moment, then try again.'],
+      ['INVALID_FRAME', 'INTERNAL', 'The relay could not read a message from SiteOrigin Builder.'],
+      [
+        'UNSUPPORTED_VERSION',
+        'INTERNAL',
+        'The live session relay and this copy of SiteOrigin Builder run different versions of live sessions. Check for an update to SiteOrigin Builder, or try again later.'
+      ]
+    ] as const;
+    for (const [relayCode, code, message] of cases) {
+      const result = g.manager.apply(joinId, {
+        operations: [{ type: 'page.update', pageId: state.site.homePageId, title: 'Welcome' }],
+        expectedRevision: 3,
+        label: 'Rename page'
+      });
+      const ask = g.socket().last('rpc:request')!;
+      expect(ask).toMatchObject({ method: 'project.apply' });
+      g.socket().receive({
+        type: 'protocol:error',
+        code: relayCode,
+        message: 'args.0.operations: Invalid input',
+        requestId: ask.requestId
+      });
+      expect(await result).toEqual({ ok: false, error: { code, message, recoverable: code === 'BUSY' } });
+      expect(g.manager.state.phase).toBe('admitted');
+    }
   });
 
   it('refuses a viewer’s edit here, and every edit once the host makes the guest a viewer', async () => {
