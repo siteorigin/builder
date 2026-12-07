@@ -386,7 +386,7 @@ export async function renderPreviews(
 ): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
   registerPacks([pack]);
   // The theme's own look of everything, then the looks its kits show in New project once per style variation.
-  const sheets = kitSheetCases(pack);
+  const sheets = kitSheetCases(pack).filter((c) => pack.components.some((d) => d.componentId === c.componentId));
   const projects = [
     withFixedIds(() => previewProject(pack)),
     ...(sheets.length ? (pack.styleVariations ?? []) : []).map((v) => withFixedIds(() => previewProject(pack, { variation: v.id, only: sheets })))
