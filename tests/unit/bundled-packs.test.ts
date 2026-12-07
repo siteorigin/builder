@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, previewFiles, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { findTheme } from '@catalogue/index';
@@ -100,12 +100,10 @@ async function stage(theme: AuthoredPack, dir: string): Promise<StagedRelease> {
   const likeDir = join(ROOT, LOCKED_RELEASES.find((r) => r.id === like.id)!.dir, like.id);
   const { pack, files } = buildPack(theme);
   const own = like.id === theme.id;
-  const previewFiles = Object.values(like.previews ?? {}).flatMap((p) => [
-    p.default,
-    ...Object.values(p.variants ?? {}).flatMap((o) => Object.values(o))
-  ]);
+  // Every thumbnail, those drawn in a style variation too (#4053).
+  const thumbs = Object.values(like.previews ?? {}).flatMap(previewFiles);
   const mediaFiles = own ? (like.media ?? []).map((m) => m.file) : [];
-  const bytes = new Map([...previewFiles, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
+  const bytes = new Map([...thumbs, ...mediaFiles].map((f) => [f, readFileSync(join(likeDir, f))]));
   const staged = join(dir, STAGING, pack.id);
   const digest = writeRelease(
     staged,
