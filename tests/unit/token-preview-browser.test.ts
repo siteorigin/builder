@@ -141,6 +141,27 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     await inFrame(`doc.head.insertBefore(doc.getElementById('tokens'), doc.head.firstChild);`);
   });
 
+  it('keeps a newer change after an older one when a stylesheet is put between them and the saved one', async () => {
+    await show('a', 1, [ROOT([['--so-color-brand', RED]])]);
+    await inFrame(`const s = doc.createElement('style'); s.id = 'between'; doc.getElementById('tokens').after(s);`);
+    await show('b', 1, [ROOT([['--so-color-brand', GREEN]])]);
+    expect(await css('b', 'color')).toBe(GREEN);
+    await inFrame(`doc.getElementById('between').remove();`);
+  });
+
+  it('takes a control’s earlier dark change along when its newer save settles on a light page', async () => {
+    await show('d', 1, DARK([['--so-color-brand', RED]]));
+    await send('tokenPreview', { id: 'd', seq: 1, handoff: revision + 1 });
+    await show('d', 2, DARK([['--so-color-brand', GREEN]]));
+    await send('tokenPreview', { id: 'd', seq: 2, handoff: revision + 2 });
+    await send('revision', { revision: revision + 2 });
+    await saved(SAVED(BLUE, GREEN));
+    await settle();
+    expect(await shown()).toBe(0);
+    await inFrame(`doc.documentElement.setAttribute('data-so-theme', 'dark');`);
+    expect(await css('b', 'color')).toBe(GREEN);
+  });
+
   it('checks the save against the saved token stylesheet alone, not another sheet saying the same', async () => {
     await show('d', 1, DARK([['--so-color-brand', GREEN]]));
     await inFrame(

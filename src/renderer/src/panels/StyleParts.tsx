@@ -129,7 +129,9 @@ export function StyleParts({
             value={site ? paint(site.id) : written}
             label={`${label} custom color`}
             propId="color"
-            onPreview={(next) => (picked.current = next)}
+            onPreview={(next) => {
+              picked.current = next;
+            }}
             // False for a pick another change has already taken along, or replaced.
             onPick={(next) => (picked.current === next ? edit({ color: next }) : false)}
           />

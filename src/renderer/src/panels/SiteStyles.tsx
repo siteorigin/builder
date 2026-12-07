@@ -1259,8 +1259,9 @@ export function SiteStyles() {
   const palette: PaletteScheme = measuringScheme(undefined, dual, previewScheme, deviceDark) ?? 'light';
   // Each palette has its own colour fields: a colour typed in one and shown on the canvas goes with them when the
   // other is shown (the other fields stay); everything typed goes with the panel.
-  const colorIdSet = useMemo(() => new Set(tokens.filter((t) => t.group === 'color').map((t) => t.id)), [tokens]);
-  useEffect(() => () => endTypedPreviews((id) => colorIdSet.has(id)), [palette]); // eslint-disable-line react-hooks/exhaustive-deps
+  const colorIds = useRef(new Set<string>());
+  colorIds.current = new Set(tokens.filter((t) => t.group === 'color').map((t) => t.id));
+  useEffect(() => () => endTypedPreviews((id) => colorIds.current.has(id)), [palette]);
   useEffect(() => () => endTypedPreviews(), []);
   const darkTokens = useMemo(
     () => (snap ? effectiveTokens(snap.state, 'dark') : []),

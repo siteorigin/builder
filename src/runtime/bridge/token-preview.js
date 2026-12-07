@@ -110,7 +110,9 @@ function keepPlaced() {
   const saved = [...document.querySelectorAll(SAVED_SHEET)].pop();
   if (!saved) return;
   const els = [...document.querySelectorAll('style[data-so-token-preview]')];
-  if (els.every((el) => saved.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+  // Right after it and together: a stylesheet put between them would leave a newer change before an older one.
+  let at = saved;
+  if (els.every((el) => (at = at.nextElementSibling) === el)) return;
   saved.after(...els);
 }
 
@@ -226,7 +228,12 @@ function settleTokens(p) {
       }
       // The stylesheets say the same and the page shows the same: the change goes. Otherwise something beyond the
       // saved sheet differs, and the change waits out its time rather than read the page again every frame.
-      if (same) drop(p);
+      if (same) {
+        drop(p);
+        // The control's earlier changes are behind this save: one kept for a palette the page doesn't show would come
+        // back over it when the page next shows that palette.
+        for (const q of [...tokensShown.values()]) if (q.id === p.id && q.seq < p.seq) drop(q);
+      }
       return;
     }
   }
