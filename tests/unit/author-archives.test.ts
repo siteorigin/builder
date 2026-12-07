@@ -549,13 +549,31 @@ describe("an author's archive's old addresses", () => {
     const tuned = run(exported(blog()), rename('ana-ruiz'), {
       type: 'redirect.update',
       from: '/blog/author/ana/',
-      to: '/blog/author/ana-ruiz/?view=list',
+      to: '/blog/author/ana-ruiz/?view=list#posts',
       temporary: true
     } as EditOperation);
     expect(run(tuned, move('/journal/')).site.redirects?.find((r) => r.from === '/blog/author/ana/')).toMatchObject({
-      to: '/journal/author/ana-ruiz/?view=list',
+      to: '/journal/author/ana-ruiz/?view=list#posts',
       temporary: true
     });
+  });
+
+  it('never lead on through a rule of the author’s own at the new address, nor loop through a former prefix', () => {
+    const move = (route: string) => ({ type: 'collection.update', collectionId: 'posts', route }) as EditOperation;
+    const archive = (on: boolean) =>
+      ({ type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: on } }) as EditOperation;
+    const outside = run(exported(blog()), archive(false), {
+      type: 'redirect.add',
+      from: '/journal/author/ana/',
+      to: 'https://elsewhere.example/'
+    } as EditOperation);
+    expect(sent(run(outside, move('/journal/')))['/blog/author/ana/']).toBeUndefined();
+    const away = run(exported(blog()), move('/journal/'), archive(false), {
+      type: 'redirect.add',
+      from: '/journal/author/ana-ruiz/',
+      to: '/blog/author/ana/'
+    } as EditOperation);
+    expect(validateState(run(away, rename('ana-ruiz'))).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
   });
 
   it('leave a loop of no author address alone', () => {

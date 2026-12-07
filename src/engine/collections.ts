@@ -567,9 +567,11 @@ function keepArchiveAddresses(
     // archive of theirs there (author pages off, their entries drafts) the address was waiting for it, not removed.
     const started = visited?.has(archiveAddressKey(collectionId, authorArchiveRoute(from, author.slug, 1)));
     if (started && !visited!.has(archiveAddressKey(collectionId, route))) continue;
-    // Never on to other content at the new address while the archive is not there; an old address there leads on.
+    // Never on to other content at the new address while the archive is not there: only an old address the collection
+    // keeps there leads on, to its own archive.
     const held = after.has(to.toLowerCase()) ? undefined : (destination ??= routeIndex(state))(to, { collectionId });
-    if ((held && held.kind !== 'redirect') || others.has(to.toLowerCase())) continue;
+    const ownAlias = held?.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId;
+    if ((held && !ownAlias) || others.has(to.toLowerCase())) continue;
     // An old address kept there before keeps how it was sent on (temporary, a query, a section).
     const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
     const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
@@ -617,7 +619,11 @@ const isKeptAlias = (r: SiteRedirect | undefined): r is KeptAlias =>
 function breakAliasLoops(state: ProjectState, list: SiteRedirect[], prefer: ReadonlyArray<(r: KeptAlias) => boolean>): SiteRedirect[] {
   const inAuthorFolder = (r: KeptAlias) => {
     const prefix = Object.hasOwn(state.collections, r.archiveOf) ? state.collections[r.archiveOf].settings.route : undefined;
-    return typeof prefix === 'string' && prefix !== '/' && authorArchiveTail(prefix, r.from) !== null;
+    return (
+      typeof prefix === 'string' &&
+      prefix !== '/' &&
+      (authorArchiveTail(prefix, r.from) !== null || authorArchiveTail(prefix, splitRedirectTarget(r.to).path) !== null)
+    );
   };
   const next = new Map<string, string>();
   const ours = new Map<string, KeptAlias>();
