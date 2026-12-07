@@ -190,7 +190,9 @@
     gap: 6px;
   }
   .ss-variation {
+    position: relative;
     display: grid;
+    align-content: start;
     gap: 4px;
     padding: 4px;
     border: 0;
@@ -233,6 +235,45 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     padding: 0 2px;
+  }
+  /* The look in use is marked as Font pairings mark theirs: a ring and a check, never the fill alone. */
+  .ss-variation[aria-pressed='true'],
+  .ss-variation[aria-pressed='true']:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  /* The look the site is on: choosing it again does nothing. */
+  .ss-variation[data-current] {
+    cursor: default;
+  }
+  .ss-variation-mark {
+    position: absolute;
+    top: 8px;
+    inset-inline-end: 8px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow: 0 0 0 1.5px var(--surface-2);
+  }
+  .ss-variation-mark svg {
+    width: 11px;
+    height: 11px;
+    stroke-width: 3;
+  }
+  /* The look the site started from, since changed: said in words under its name. */
+  .ss-variation-note {
+    padding: 0 2px;
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  @media (forced-colors: active) {
+    .ss-variation[aria-pressed='true']:not(:focus-visible) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   .ss-scope svg {
     width: 13px;

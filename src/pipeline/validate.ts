@@ -2,6 +2,7 @@ import type { ExportNote } from '@shared/api';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
+import { recordedVariation } from '@shared/style-variation';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
@@ -3433,6 +3434,12 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
         message: `The site style "${id}" refers to "${ref}", which is not a ${want} style.`
       });
   }
+  if (state.tokens.variation !== undefined && !recordedVariation(state.tokens))
+    out.push({
+      severity: 'warning',
+      code: 'TOKEN_MISSING',
+      message: "The style variation recorded in tokens.json is not one, so Site styles counts the site's changes from its theme."
+    });
   // The dark palette's colours: the generated stylesheet leaves out one it cannot use, so each is said here.
   const dark = state.tokens.darkOverrides;
   if (dark !== undefined && (!dark || typeof dark !== 'object' || Array.isArray(dark)))

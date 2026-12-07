@@ -233,6 +233,8 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   }
   state.site.themeId = theme.id;
   state.themeLock.theme = themeLockEntry(theme);
+  // A variation is the old theme's: its values are kept as the site's own over the new theme, with nothing to start from.
+  delete state.tokens.variation;
   for (const c of untouched) {
     c.settings.template = defaultLayout(state, c.settings);
     installLayoutComponents(state, c.settings.template);

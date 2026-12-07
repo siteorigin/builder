@@ -1334,10 +1334,13 @@ export const OPERATION_SCHEMAS = {
       variationId: z
         .string()
         .max(80)
-        .describe("One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design.")
+        .nullable()
+        .describe(
+          "One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design. null: the theme's own look."
+        )
     })
     .describe(
-      "Apply one of the theme's style variations to the site's styles. The site's own overrides of the tokens it sets are replaced."
+      "Apply one of the theme's style variations to the site's styles, or (variationId null) go back to the theme's own look. The site's own overrides of the tokens any variation sets are replaced; its other overrides are kept."
     ),
   'node.remove': z.object({ type: z.literal('node.remove'), owner, nodeId: z.string() }),
   'node.removeKeepContent': z
@@ -1797,7 +1800,7 @@ export const OPERATION_SCHEMAS = {
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
     .describe(
-      "Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site's own motion style is removed, so it follows its theme's again."
+      "Put every theme style back to its theme value in one step, leaving any style variation applied before. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site's own motion style is removed, so it follows its theme's again."
     ),
   'token.create': z.object({
     type: z.literal('token.create'),

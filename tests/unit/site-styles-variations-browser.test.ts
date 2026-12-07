@@ -1,0 +1,174 @@
+/**
+ * Site styles' style variations in a real browser (#4064): the look the site's values match is marked as Font pairings
+ * mark theirs, the theme's own look is offered beside the variations, and a variation's own values are not counted as
+ * the author's changes.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+// The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
+import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://site-variations.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  `import ${src('renderer/src/styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { SiteStyles } from ${src('renderer/src/panels/SiteStyles')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks(window.__packs);',
+  'let revision = 0;',
+  'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
+  "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
+].join('\n');
+
+/** The preload bridge: every call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => {
+      if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
+      if (path === 'app.info') return Promise.resolve({ dev: false });
+      return Promise.resolve(undefined);
+    }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'site-variations',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Site styles did not bundle');
+  const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
+  return { script: chunk.code, styles };
+}
+
+/** A new site as New project makes it, with the variation chosen there. */
+const created = (variation?: string): ProjectState => createStarterState('blank', 'Test Studio', false, 'foundation', variation);
+const edit = (state: ProjectState, ops: EditOperation[]) => applyOperations(state, ops).state;
+
+describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 400, height: 900 }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(10_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const call = (fn: 'mount' | 'show', state: ProjectState) => page.evaluate(`window.${fn}(${JSON.stringify(state)})`);
+  const group = () => page.getByRole('group', { name: 'Style variations' });
+  const tile = (name: string) => group().getByRole('button', { name: new RegExp(`^${name}`) });
+  /** The tiles marked as in use, by name. */
+  const pressed = () => group().locator('button[aria-pressed="true"] .ss-variation-name').allTextContents();
+  const changes = () => page.locator('.ss-changes-row strong');
+
+  it('marks the variation chosen in New project as in use, with nothing counted as changed', async () => {
+    await call('mount', created('terracotta'));
+    await expect.poll(pressed).toEqual(['Terracotta']);
+    expect(await tile('Terracotta').locator('.ss-variation-mark svg').isVisible()).toBe(true);
+    expect(await group().locator('.ss-variation-mark').count()).toBe(1);
+    expect(await tile('Night').getAttribute('aria-pressed')).toBe('false');
+    expect(await changes().count()).toBe(0);
+  });
+
+  it('offers the theme’s own look first, in use on a site that starts from it', async () => {
+    await call('mount', created());
+    await expect.poll(() => group().locator('.ss-variation-name').first().textContent()).toBe('Foundation default');
+    expect(await pressed()).toEqual(['Foundation default']);
+  });
+
+  it('says a variation changed since rather than in use, and counts only the author’s change', async () => {
+    const state = edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }]);
+    await call('mount', state);
+    await expect.poll(pressed).toEqual([]);
+    expect(await tile('Terracotta').locator('.ss-variation-note').textContent()).toBe('Changed');
+    expect(await changes().textContent()).toBe('1 changed');
+    await page.getByRole('button', { name: 'Review' }).click();
+    const brand = page.locator('.ss-review li', { has: page.getByRole('button', { name: /^Brand/ }) });
+    await expect.poll(() => brand.locator('.ss-review-was').textContent()).toMatch(/^ instead of Terracotta’s /);
+    expect(await brand.locator('.reset-dot').getAttribute('aria-label')).toMatch(/^Set Brand.* back to Terracotta's #9a4521$/i);
+  });
+
+  it('counts a variation’s style put back to the theme’s since as a change', async () => {
+    // As the assistant's reset of a style does: the theme's value, not the variation's.
+    await call('mount', edit(created('terracotta'), [{ type: 'token.set', tokenId: 'color.brand', value: null }]));
+    await expect.poll(() => changes().textContent()).toBe('1 changed');
+    expect(await pressed()).toEqual([]);
+  });
+
+  it('marks the theme’s own look again once the site is back to it, and the next variation once applied', async () => {
+    const terracotta = created('terracotta');
+    await call('mount', terracotta);
+    await expect.poll(pressed).toEqual(['Terracotta']);
+    await call('show', edit(terracotta, [{ type: 'theme.applyVariation', variationId: null }]));
+    await expect.poll(pressed).toEqual(['Foundation default']);
+    await call('show', edit(terracotta, [{ type: 'theme.applyVariation', variationId: 'night' }]));
+    await expect.poll(pressed).toEqual(['Night']);
+  });
+});

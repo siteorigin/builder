@@ -16,11 +16,13 @@ import type {
   OwnerRef,
   PageDoc,
   ProjectState,
-  PropSchema
+  PropSchema,
+  TokenValue
 } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
 import { fillSiteName } from '@shared/site-name';
+import { recordedVariation } from '@shared/style-variation';
 import { withStartTree } from '@shared/start-styles';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
@@ -401,14 +403,26 @@ export function kitMedia(pack: ThemePack, kit: SiteKit): string[] {
   return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts]);
 }
 
-/** Apply a style variation: its token values become the site's, over the theme's. */
-export function applyVariation(state: ProjectState, pack: ThemePack, variationId: string): void {
-  const v = findVariation(pack, variationId);
+/**
+ * Apply a style variation: its token values become the site's, over the theme's, and the site's styles record it as
+ * the look they start from (`TokensDoc.variation`). `null` takes the site back to the theme's own look: every token a
+ * variation sets goes back to the theme's value, and the record goes. Overrides of tokens no variation sets are kept.
+ */
+export function applyVariation(state: ProjectState, pack: ThemePack, variationId: string | null): void {
+  const v = variationId === null ? null : findVariation(pack, variationId);
   // A variation is a whole look, not a change to the last one: every token any of the theme's variations sets goes back
-  // to the theme's own value first, so one variation after another never leaves the first one's colours behind.
+  // to the theme's own value first, so one variation after another never leaves the first one's colours behind. The
+  // recorded one's tokens too, for a variation a newer release of the theme no longer has.
+  const before = recordedVariation(state.tokens)?.tokens ?? {};
   for (const other of pack.styleVariations ?? []) for (const id of Object.keys(other.tokens)) delete state.tokens.overrides[id];
+  for (const id of Object.keys(before)) delete state.tokens.overrides[id];
+  delete state.tokens.variation;
+  if (!v) return;
+  const tokens: Record<string, TokenValue> = {};
   for (const [id, value] of Object.entries(v.tokens)) {
     if (!pack.tokens.some((t) => t.id === id)) continue;
     state.tokens.overrides[id] = clone(value);
+    tokens[id] = clone(value);
   }
+  state.tokens.variation = { id: v.id, name: v.name, tokens };
 }

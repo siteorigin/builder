@@ -1205,6 +1205,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         );
       }
       case 'theme.applyVariation': {
+        if (op.variationId === null)
+          return plain(
+            op,
+            `Put the site's styles back to the ${quoted(findTheme(after.site.themeId)?.name ?? after.site.themeId)} theme's own look`
+          );
         const v = findTheme(after.site.themeId)?.styleVariations?.find((x) => x.id === op.variationId);
         return plain(op, `Applied the ${quoted(v?.name ?? op.variationId)} style variation`);
       }
