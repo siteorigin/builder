@@ -197,7 +197,7 @@ function InstalledDetails({
   );
 }
 
-type Search =
+type SearchState =
   | { state: 'idle' }
   | { state: 'loading' }
   | { state: 'done'; hits: PackageSearchHit[] }
@@ -224,7 +224,7 @@ function AddPackage({
   onAdd: (spec: string) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState('');
-  const [search, setSearch] = useState<Search>({ state: 'idle' });
+  const [search, setSearch] = useState<SearchState>({ state: 'idle' });
   const [lookups, setLookups] = useState<Record<string, Lookup>>({});
   const [asks, setAsks] = useState(0);
   const [spec, setSpec] = useState('');
