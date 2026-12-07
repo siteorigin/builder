@@ -35,6 +35,8 @@ const ENTRY = [
   'window.framed = () => { const r = useStore.getState().framedPart; return r ? { ref: r, key: framedKey(r) } : null; };',
   'window.store = (patch) => flushSync(() => useStore.setState(patch));',
   'window.styleState = () => useStore.getState().styleState;',
+  // The part the Inspector asks the canvas to mark, and what is selected (#4179).
+  'window.marked = () => { const s = useStore.getState(); return { stylePart: s.stylePart, selection: s.selection }; };',
   "const root = createRoot(document.getElementById('root'));",
   'window.show = (state, patch, snap) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', dir: '/project', revision: 1, state, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], ...snap }, pageId: state.site.homePageId, selection: null, leftTab: null, mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
@@ -342,6 +344,45 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
       .click();
     await page.waitForFunction(focusedIn, 'aspectRatio');
     expect(await page.evaluate(() => (globalThis as unknown as { styleState: () => unknown }).styleState())).toBeNull();
+  });
+
+  it('has the canvas mark the part chosen in Style → Part, follow the menu, and let go of it (#4179)', async () => {
+    const marked = () =>
+      page.evaluate(() =>
+        (
+          globalThis as unknown as {
+            marked: () => { stylePart: { selection: ElementRef; part: string } | null; selection: ElementRef | null };
+          }
+        ).marked()
+      );
+    await show(section, state, 'style');
+    await open('style');
+    const style = page.locator('[data-section="style"]');
+    // The whole section marks nothing of its own.
+    expect((await marked()).stylePart).toBeNull();
+    await style.getByLabel('Part', { exact: true }).selectOption('action');
+    // The section stays selected, its Content where it was: only the part is marked.
+    expect(await marked()).toEqual({ stylePart: { selection: section, part: 'action' }, selection: section });
+    expect(await sections()).toContain('content');
+    await style.getByLabel('Part', { exact: true }).selectOption('heading');
+    expect((await marked()).stylePart).toEqual({ selection: section, part: 'heading' });
+    await style.getByLabel('Part', { exact: true }).selectOption('root');
+    expect((await marked()).stylePart).toBeNull();
+    // Leaving the selection lets go of the mark.
+    await style.getByLabel('Part', { exact: true }).selectOption('action');
+    expect((await marked()).stylePart?.part).toBe('action');
+    await store({ selection: null });
+    expect((await marked()).stylePart).toBeNull();
+  });
+
+  it('lets go of the part when Content mode hides Style (#4179)', async () => {
+    const markedPart = () => page.evaluate(() => (globalThis as unknown as { marked: () => { stylePart: unknown } }).marked().stylePart);
+    await show(section, state, 'style');
+    await open('style');
+    await page.locator('[data-section="style"]').getByLabel('Part', { exact: true }).selectOption('action');
+    expect(await markedPart()).not.toBeNull();
+    await show(section, { ...state, manifest: { ...state.manifest, editingMode: 'content' } }, 'content');
+    expect(await markedPart()).toBeNull();
   });
 
   it('offers no way to framing where the design can’t be changed, nor with no picture to frame', async () => {

@@ -32,6 +32,11 @@ export const bridge = {
   mode: 'edit',
   revision: 0,
   selected: null, // descriptor
+  /**
+   * The part of the selected code placement the Inspector's Style edits (#4179), or null for the whole placement: every
+   * element of it is measured with the selection and reported as `stylePart`, for the editor to mark apart from it.
+   */
+  selectedPart: null,
   hovered: null,
   // The empty slots of the selected placement the editor draws Add buttons in (#657): measured with each outline.
   trackedSlots: [],

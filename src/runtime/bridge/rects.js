@@ -114,6 +114,17 @@ export function sendRects() {
         : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
+  // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179), in every
+  // row a collection loop shows the placement in, since its style reaches them all. A copy hidden at this width has no box.
+  const stylePart =
+    bridge.mode === 'edit' && bridge.selected && bridge.selectedPart
+      ? {
+          part: bridge.selectedPart,
+          boxes: findAll({ ...bridge.selected, part: bridge.selectedPart, partItem: '', items: '' })
+            .map(rectOf)
+            .filter(Boolean)
+        }
+      : null;
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
   const report = {
@@ -126,6 +137,7 @@ export function sendRects() {
     spacing,
     slots,
     marks,
+    ...(stylePart ? { stylePart } : {}),
     empty: emptyArea(),
     headers,
     viewport: { width: innerWidth, height: innerHeight, scrollY },

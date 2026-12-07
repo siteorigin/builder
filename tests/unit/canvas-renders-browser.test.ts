@@ -50,6 +50,9 @@ const ENTRY = [
   '  frame: (ref) => flushSync(() => useStore.setState({ framedPart: ref })),',
   '  framed: (ref) => framedRatio(getOverlay(), framedKey(ref)),',
   '  framedKey: (ref) => framedKey(ref),',
+  // The part a placement's Style → Part edits, as its Inspector marks it (#4179).
+  '  stylePart: (v) => flushSync(() => useStore.setState({ stylePart: v })),',
+  '  dock: (open) => flushSync(() => useStore.setState({ dockOpen: open })),',
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  unmount: () => flushSync(() => root.unmount())',
@@ -401,5 +404,89 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await so('frame', null);
     await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
     expect(((await tracks()).at(-1)!.payload.marks as unknown[]).length).toBe(0);
+  });
+  it('marks every element of the part a placement’s Style edits, apart from its selection, from a report for that part alone (#4179)', async () => {
+    const home = state.pages[state.site.homePageId];
+    const heroId = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && state.components[n.definitionId]?.name === 'Split hero'
+    )!.id;
+    const hero: ElementRef = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: heroId };
+    const so = (name: string, arg: unknown) =>
+      page.evaluate(([n, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => void> }).so[n as string](a), [
+        name,
+        arg
+      ] as const);
+    let seen = (await tracks()).length;
+    await select(hero);
+    const selected = await tracked('selected', seen);
+    seen = (await tracks()).length;
+    await so('stylePart', { selection: hero, part: 'action' });
+    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
+    const sent = (await tracks()).at(-1)!.payload as { selected: Desc; part?: string };
+    // The placement is still what is selected; the part is measured with it.
+    expect(sent).toMatchObject({ selected, part: 'action' });
+    const report = (part: string, boxes: Box[]) =>
+      send('rects', {
+        hovered: [],
+        selected: [{ x: 0, y: 0, width: 800, height: 400 }],
+        revealed: [],
+        headers: [],
+        hoveredDesc: null,
+        selectedDesc: selected,
+        stylePart: { part, boxes }
+      });
+    const marks = page.locator('.ov-style-part');
+    await report('action', [
+      { x: 40, y: 300, width: 120, height: 40 },
+      { x: 40, y: 600, width: 120, height: 40 }
+    ]);
+    await expect.poll(() => marks.count()).toBe(2);
+    expect(await page.locator('.ov-selected').count()).toBe(1);
+    // A late report for another part than the one now chosen marks nothing.
+    await report('heading', [{ x: 40, y: 100, width: 600, height: 60 }]);
+    await expect.poll(() => marks.count()).toBe(0);
+    await report('action', [
+      { x: 40, y: 300, width: 120, height: 40 },
+      { x: 40, y: 620, width: 120, height: 40 }
+    ]);
+    await expect.poll(() => marks.count()).toBe(2);
+    // Each where the page measured it.
+    const tops = await marks.evaluateAll((els) => els.map((el) => parseFloat((el as unknown as { style: { top: string } }).style.top)));
+    expect(tops[1] - tops[0]).toBe(320);
+    // A report that measured no part (the page has let go of it) leaves none marked.
+    await send('rects', {
+      hovered: [],
+      selected: [{ x: 0, y: 0, width: 800, height: 400 }],
+      revealed: [],
+      headers: [],
+      hoveredDesc: null,
+      selectedDesc: selected
+    });
+    await expect.poll(() => marks.count()).toBe(0);
+    await report('action', [{ x: 40, y: 300, width: 120, height: 40 }]);
+    await expect.poll(() => marks.count()).toBe(1);
+    const lastPart = async () => (await tracks()).at(-1)!.payload.part;
+    // With the Inspector closed, the page is asked to measure no part, and none is marked.
+    await so('dock', false);
+    await expect.poll(lastPart).toBeUndefined();
+    await expect.poll(() => marks.count()).toBe(0);
+    await so('dock', true);
+    await expect.poll(lastPart).toBe('action');
+    // Another placement selected while the hero's Inspector still names its part: the part is the hero's, not the new
+    // selection's, so nothing is measured, and a late report for the hero marks nothing.
+    const other = refs.find((r) => r.nodeId !== heroId)!;
+    seen = (await tracks()).length;
+    await select(other);
+    await tracked('selected', seen);
+    expect(await lastPart()).toBeUndefined();
+    await report('action', [{ x: 40, y: 300, width: 120, height: 40 }]);
+    await page.waitForTimeout(200);
+    expect(await marks.count()).toBe(0);
+    await select(hero);
+    await expect.poll(lastPart).toBe('action');
+    // The whole placement chosen again: nothing measured, nothing marked.
+    await so('stylePart', null);
+    await expect.poll(lastPart).toBeUndefined();
+    await expect.poll(() => marks.count()).toBe(0);
   });
 });

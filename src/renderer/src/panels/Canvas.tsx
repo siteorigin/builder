@@ -48,9 +48,11 @@ import {
   setState,
   setViewport,
   stepHistory,
+  stylePartKey,
   toast,
   useStore,
   type OverlayState,
+  type State,
   type Rect
 } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
@@ -199,6 +201,15 @@ export { showEditedPage, stepVisitor, visitAddress } from './canvas/navigation';
 export { SelectionChip } from './canvas/SelectionChrome';
 
 setShownPageReturn(showEditedPage);
+
+/**
+ * The part of the selected code placement its Style → Part edits, for the page to mark apart from the selection's
+ * outline (#4179): only while editing with the Inspector showing that selection. Its Content stays where it is.
+ */
+function shownStylePart(s: State): string | null {
+  const sp = s.stylePart;
+  return sp && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect' && sameRef(sp.selection, s.selection) ? sp.part : null;
+}
 
 export function Canvas() {
   // Each render of the canvas, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
@@ -588,6 +599,8 @@ export function Canvas() {
   const peerMarksKey = JSON.stringify(peerMarks.marks.map((m) => [m.key, m.ref, m.point]));
   /** The part whose picture is framed while its placement is selected (the store's `framedPart`), measured with them. */
   const framed = useStore((s) => (s.framedPart ? framedKey(s.framedPart) : null));
+  /** The part of the selection its Style edits, when the page is to mark it (see shownStylePart). */
+  const stylePartShown = useStore((s) => shownStylePart(s));
   /** Each one's box as the page last measured it, by key (the overlay's `marks`), as JSON. */
   const markBoxesSeen = useRef('{}');
   // What the page last measured is the overlay's, which outlives the canvas: a canvas that opens starts from nothing
@@ -1719,8 +1732,10 @@ export function Canvas() {
     const st = s.snapshot?.state;
     if (!st) return;
     // With timing marks on, the page times its measuring too (the `canvas` scenario).
+    const part = shownStylePart(s);
     post('track', {
       selected: descFor(s.selection),
+      ...(part ? { part } : {}),
       hovered: descFor(getOverlay().hover, hoverPlacement.current),
       slots: trackedSlots(),
       // The part whose picture is framed first, so the page's limit on marks only ever leaves out a live one.
@@ -1792,7 +1807,7 @@ export function Canvas() {
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown]); // eslint-disable-line react-hooks/exhaustive-deps
   // The hover changes many times a second, and the canvas is not drawn again for it (#3885): CanvasChrome draws it, and
   // what else follows it follows it here, once the update that changed it is done.
   const readyNow = useRef(ready);
@@ -3927,7 +3942,7 @@ export function Canvas() {
    * again for each change without the rest of the canvas (#3885). Bound again on each render of the canvas, so it
    * reads that render's state.
    */
-  const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea }: OverlayState) => {
+  const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea, stylePart }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else.
     // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
     const spaceFor =
@@ -3980,6 +3995,17 @@ export function Canvas() {
     // revealed, without a second outline.
     const selShown = rects.selected.some((r) => r.y + r.height > 0 && r.y < frameH);
     const revBoxes = mode === 'edit' && !staleFrame && !(selection?.itemPath?.length && selShown) ? rects.revealed.map(toBox) : [];
+    // The part the Inspector's Style edits, each element of it: drawn only from a report measured for this selection
+    // and this part, so a late one for the last never marks the wrong thing (#4179).
+    const partBoxes =
+      mode === 'edit' &&
+      !stylesOpen &&
+      !staleFrame &&
+      stylePartShown &&
+      stylePart &&
+      stylePart.key === stylePartKey(descFor(selection), stylePartShown)
+        ? stylePart.boxes.map(toBox)
+        : [];
     const hovering = hover && !sameRef(hover, selection) && !reorder && !dragging && !menu.isOpen;
     const firstSel = selBoxes[0];
     // What the page draws of the selection's outline while it scrolls: the plain outline only, as drawn below (no repeated
@@ -4253,6 +4279,10 @@ export function Canvas() {
                     style={{ ...b, clipPath: headerClip(selHeaders, b) }}
                   />
                 ))}
+              {/* Over the selection's ring, so a part as large as the placement (its container) still shows apart from it. */}
+              {partBoxes.map((b, i) => (
+                <div key={`p${i}`} className="ov-box ov-style-part" style={{ ...b, clipPath: headerClip(selHeaders, b) }} />
+              ))}
               {placedAdds.map(({ p, box, at }) => {
                 const label = pointLabel(p);
                 return (
