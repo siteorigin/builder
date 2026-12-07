@@ -6,6 +6,7 @@
  * fixed order before its lock goes. Conflicts and saved copies, duplicates, the project's packages and website tools,
  * and the workspace state kept for each opening are here too, since each is held to the opening it began in.
  */
+import { pruneChatScreenshots } from '../chat-screenshots';
 import { app, dialog, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
@@ -2039,6 +2040,10 @@ export class ProjectLifecycle {
     this.locatedChecks.clear();
     this.localDirty = false;
     session.keepSamples(workspace.keptSampleContent, workspace.sampleFixtures);
+    // Canvas screenshots no conversation or unsent message names any more go (#4538): those removed before they were
+    // sent, and those of deleted conversations. Never in a project open read-only, which must stay untouched.
+    if (!session.readOnly)
+      void pruneChatScreenshots((...parts) => session.local(...parts), workspace.chatScreenshots).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).
     if (this.context.live.running) void this.context.live.end();
     // A project of this computer's is open now: the editor shows it, not another computer's (#766).
@@ -4550,7 +4555,7 @@ export class ProjectLifecycle {
    */
   forgetConversation(id: string, key: string): () => void {
     if (!this.context.session || !key || this.workspaceKey !== key) return () => undefined;
-    const { chatDrafts, chatImages, chatTextFiles, chatConversation, chatSiteGrants } = this.localState;
+    const { chatDrafts, chatImages, chatTextFiles, chatScreenshots, chatConversation, chatSiteGrants } = this.localState;
     const patch: LocalWorkspaceState = {};
     const back: LocalWorkspaceState = {};
     if (chatDrafts && Object.hasOwn(chatDrafts, id)) {
@@ -4564,6 +4569,10 @@ export class ProjectLifecycle {
     if (chatTextFiles && Object.hasOwn(chatTextFiles, id)) {
       patch.chatTextFiles = Object.fromEntries(Object.entries(chatTextFiles).filter(([k]) => k !== id));
       back.chatTextFiles = { [id]: chatTextFiles[id] };
+    }
+    if (chatScreenshots && Object.hasOwn(chatScreenshots, id)) {
+      patch.chatScreenshots = Object.fromEntries(Object.entries(chatScreenshots).filter(([k]) => k !== id));
+      back.chatScreenshots = { [id]: chatScreenshots[id] };
     }
     if (chatSiteGrants && Object.hasOwn(chatSiteGrants, id)) {
       patch.chatSiteGrants = Object.fromEntries(Object.entries(chatSiteGrants).filter(([k]) => k !== id)) as Record<string, true>;
@@ -4581,6 +4590,7 @@ export class ProjectLifecycle {
           ...(back.chatDrafts ? { chatDrafts: { ...now.chatDrafts, ...back.chatDrafts } } : {}),
           ...(back.chatImages ? { chatImages: { ...now.chatImages, ...back.chatImages } } : {}),
           ...(back.chatTextFiles ? { chatTextFiles: { ...now.chatTextFiles, ...back.chatTextFiles } } : {}),
+          ...(back.chatScreenshots ? { chatScreenshots: { ...now.chatScreenshots, ...back.chatScreenshots } } : {}),
           ...(back.chatSiteGrants ? { chatSiteGrants: { ...now.chatSiteGrants, ...back.chatSiteGrants } } : {}),
           // Only while no other conversation has been opened since.
           ...(back.chatConversation && now.chatConversation === undefined ? { chatConversation: back.chatConversation } : {})

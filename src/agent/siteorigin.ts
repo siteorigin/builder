@@ -319,7 +319,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
     }
     // The tier's model reads text only: a picture the message shows is refused before a session is asked for (#4261),
     // never sent as its text alone.
-    if (req.items.some((it) => it.kind === 'user' && it.image)) {
+    if (req.items.some((it) => it.kind === 'user' && it.images?.length)) {
       yield { type: 'error', code: 'invalid_request', message: noVisionMessage('siteorigin', req.model), noVision: true };
       return;
     }

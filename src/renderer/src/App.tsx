@@ -22,7 +22,18 @@ import {
   useStore,
   whenThemesReady
 } from './store';
-import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
+import {
+  cleanDrafts,
+  cleanGrants,
+  cleanImages,
+  cleanScreenshots,
+  cleanTextFiles,
+  moveDraft,
+  moveImages,
+  moveScreenshots,
+  moveTextFiles,
+  restorePlan
+} from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
@@ -220,6 +231,8 @@ export function App() {
           chatDrafts: {},
           chatImages: {},
           chatTextFiles: {},
+          chatScreenshots: {},
+          regionCapture: null,
           chatCopiedComponent: {},
           chatAnswer: { key: '', text: '' },
           chatSiteGrants: {},
@@ -535,6 +548,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
+    chatScreenshots: cleanScreenshots(local.chatScreenshots),
+    regionCapture: null,
     // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
     chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },
@@ -658,7 +673,15 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     const { active, list } = await api.ai.conversations();
     if (!current()) return;
     const saved = list.map((c) => c.id);
-    const plan = restorePlan(remembered, active.id, saved, getState().chatDrafts, getState().chatImages, getState().chatTextFiles);
+    const plan = restorePlan(
+      remembered,
+      active.id,
+      saved,
+      getState().chatDrafts,
+      getState().chatImages,
+      getState().chatTextFiles,
+      getState().chatScreenshots
+    );
     let conversation = active;
     if (!current()) return;
     if (plan.kind === 'open') conversation = await api.ai.openConversation(plan.id).catch(() => active);
@@ -677,6 +700,7 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
             chatDrafts: moveDraft(s.chatDrafts, plan.from, id),
             chatImages: moveImages(s.chatImages, plan.from, id),
             chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id),
+            chatScreenshots: moveScreenshots(s.chatScreenshots, plan.from, id),
             chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id)
           }
         : {};

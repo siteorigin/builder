@@ -1,3 +1,4 @@
+import type { ChatScreenshot, ScreenshotCaptureRequest } from './chat-screenshots';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
 import type { DraftCopy } from './draft-copies';
@@ -846,6 +847,8 @@ export interface LocalWorkspaceState {
   chatImages?: Record<string, string[]>;
   /** Text files attached to those unsent messages (#1925), keyed the same way: kept whole, since nothing else holds them. */
   chatTextFiles?: Record<string, ChatTextFile[]>;
+  /** Canvas screenshots attached to those unsent messages (#4538), keyed the same way; their pictures are in the chat folder. */
+  chatScreenshots?: Record<string, ChatScreenshot[]>;
   /** The AI conversations in which the author allowed the whole site, by ID (#1412): they keep it when reopened. */
   chatSiteGrants?: Record<string, true>;
   /** The AI conversation that was open, shown again (with its draft) when the project reopens. */
@@ -1550,6 +1553,12 @@ export interface ChatContext {
    * AI is given their names and text like the message's own words; they are never imported into Assets or exported.
    */
   textFiles?: ChatTextFile[];
+  /**
+   * Regions of the canvas the author captured for the AI (#4538), in the order attached, each with the page, width and
+   * region it shows. The pictures are kept in the project's private chat folder, never in Assets or exports; the AI is
+   * shown them with this request alone, and told only what they showed after.
+   */
+  screenshots?: ChatScreenshot[];
   /**
    * The items the message names with `@` (#1999), each once, as its `@[Name](kind:ids)` tokens name them
    * (shared/chat-mentions): the AI is told their IDs and current names, so it never guesses between items that share a
@@ -4115,6 +4124,14 @@ export interface BuilderApi {
      * other one can't be. Null when nothing was chosen.
      */
     chooseTextFiles(): Promise<{ files: Array<{ name: string; text: string }>; refused: string[] } | null>;
+    /**
+     * Capture a region of the editor window for an AI message (#4538): the picture is taken as the window shows it now,
+     * kept in the project's private chat folder under a new ID, and described by what the editor says it shows.
+     * `workspaceKey` is the opening it is for; main refuses any other, and a project open read-only.
+     */
+    captureScreenshot(request: ScreenshotCaptureRequest, workspaceKey: string): Promise<{ ok: true; screenshot: ChatScreenshot } | { ok: false; message: string }>;
+    /** A screenshot's picture as a data URL, for its chip and preview; null when its file is gone. */
+    screenshot(screenshot: Pick<ChatScreenshot, 'id' | 'mediaType'>, workspaceKey: string): Promise<string | null>;
     /**
      * Save a copy of file `fileId`, which a turn of conversation `conversationId` made (#1926), where the author
      * chooses: the chooser offers its name in Documents. `workspaceKey` is the opening of the project it was made in;

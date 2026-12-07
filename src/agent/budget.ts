@@ -43,7 +43,9 @@ export function imageTokens(img: { width: number; height: number }): number {
 }
 
 function itemTokens(item: CanonicalItem): number {
-  if (item.kind === 'user') return estimateTokens(item.text);
+  // A picture of unknown size is counted as the largest a screenshot is kept at (#4538).
+  if (item.kind === 'user')
+    return estimateTokens(item.text) + (item.images ?? []).reduce((n, img) => n + imageTokens({ width: img.width ?? 1600, height: img.height ?? 1600 }), 0);
   if (item.kind === 'tool_result') return estimateTokens(item.content) + 8 + (item.image ? imageTokens(item.image) : 0);
   // Replayed provider data (reasoning included) is what is really sent for this turn.
   if (item.providerData !== undefined) return estimateTokens(JSON.stringify(item.providerData));

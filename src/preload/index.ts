@@ -344,6 +344,8 @@ const api: BuilderApi = {
     clearHistory: invoke('ai:clearHistory'),
     send: invoke('ai:send'),
     chooseTextFiles: invoke('ai:chooseTextFiles'),
+    captureScreenshot: invoke('ai:captureScreenshot'),
+    screenshot: invoke('ai:screenshot'),
     saveGeneratedFile: invoke('ai:saveGeneratedFile'),
     stop: invoke('ai:stop'),
     answer: invoke('ai:answer'),

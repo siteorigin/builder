@@ -5,6 +5,7 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
+import type { ChatScreenshot } from '@shared/chat-screenshots';
 import {
   CHAT_EDIT_SCOPES,
   type ChatContext,
@@ -310,6 +311,9 @@ const mentionsOf = (mentions: ChatMention[] | undefined) => (mentions?.length ? 
 const copiedOf = (copied: ChatCopiedComponent | null | undefined) =>
   copied ? { copiedComponent: { definitionId: copied.definitionId, label: copied.label } } : {};
 
+/** The canvas screenshots the author captured (#4538), what each shows: their pictures stay in the chat folder. */
+const shotsOf = (shots: ChatScreenshot[] | undefined) => (shots?.length ? { screenshots: structuredClone(shots) } : {});
+
 export function chatContextFor(
   state: ProjectState,
   scope: ComposerScope,
@@ -318,6 +322,7 @@ export function chatContextFor(
     viewport: number;
     assetIds?: string[];
     textFiles?: ChatTextFile[];
+    screenshots?: ChatScreenshot[];
     mentions?: ChatMention[];
     copiedComponent?: ChatCopiedComponent | null;
     ask?: boolean;
@@ -349,6 +354,7 @@ export function chatContextFor(
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...shotsOf(opts.screenshots),
       ...mentionsOf(opts.mentions),
       ...copiedOf(opts.copiedComponent),
       ...(opts.ask ? { mode: 'ask' as const } : {})
@@ -367,6 +373,7 @@ export function chatContextFor(
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...shotsOf(opts.screenshots),
       ...mentionsOf(opts.mentions),
       ...copiedOf(opts.copiedComponent),
       ...(opts.ask ? { mode: 'ask' as const } : {})
@@ -392,6 +399,7 @@ export function chatContextFor(
     ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
     // Text files go whole (#1925): nothing else holds them.
     ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+    ...shotsOf(opts.screenshots),
     // What the message names with `@` (#1999), by ID: about, never what it may change.
     ...mentionsOf(opts.mentions),
     ...copiedOf(opts.copiedComponent),

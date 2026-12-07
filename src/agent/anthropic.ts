@@ -74,10 +74,13 @@ export class AnthropicAdapter implements AgentModelAdapter {
     const messages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
     for (const it of req.items) {
       if (it.kind === 'user') {
-        // A picture the message shows (#4261) leads it, then its text, as Anthropic advises; streamTurn refuses one this
-        // model can't see.
+        // The pictures the message shows (#4261, #4538) lead it, in order, then its text, as Anthropic advises;
+        // streamTurn refuses them for a model that can't see.
         const blocks = [
-          ...(it.image && sees ? [{ type: 'image', source: { type: 'base64', media_type: it.image.mediaType, data: it.image.data } }] : []),
+          ...(sees ? (it.images ?? []) : []).map((img) => ({
+            type: 'image',
+            source: { type: 'base64', media_type: img.mediaType, data: img.data }
+          })),
           { type: 'text', text: it.text }
         ];
         const last = messages[messages.length - 1];
@@ -116,7 +119,7 @@ export class AnthropicAdapter implements AgentModelAdapter {
 
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
     // A picture the message shows is refused, never sent as its text alone, to a model the app can't tell sees it (#4261).
-    if (req.items.some((it) => it.kind === 'user' && it.image) && !modelSees('anthropic', req.model)) {
+    if (req.items.some((it) => it.kind === 'user' && it.images?.length) && !modelSees('anthropic', req.model)) {
       yield { type: 'error', code: 'invalid_request', message: noVisionMessage('anthropic', req.model), noVision: true };
       return;
     }

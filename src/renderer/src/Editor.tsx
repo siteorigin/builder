@@ -24,6 +24,8 @@ import {
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { DialogHandoff, openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
+import { RegionCapture } from './components/RegionCapture';
+import { cancelRegionCapture, startRegionCapture } from './lib/canvas-capture';
 import {
   api,
   applyOps,
@@ -305,6 +307,13 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // Find and replace in the site's content. Never over another dialog, which could hold an unsaved draft.
   if (mod && shift && key.toLowerCase() === 'f') {
     if (!s.modal && !openDialogs.length && s.snapshot) setState({ modal: { kind: 'find' } });
+    return true;
+  }
+  // A canvas screenshot for the AI (#4538): a region of the page, dragged out over the window. Pressed again while the
+  // selector is open it closes it; it never opens over a dialog or menu, which keeps the keyboard.
+  if (mod && shift && key.toLowerCase() === 's') {
+    if (s.regionCapture) cancelRegionCapture();
+    else if (!openDialogs.length && !openMenus.count) startRegionCapture();
     return true;
   }
   if (mod && key.toLowerCase() === 's') {
@@ -1764,6 +1773,7 @@ export function Editor() {
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'handover' && modal.opening === opening && <HandoverCard />}
       {modal?.kind === 'cmdk' && <CommandMenu />}
+      <RegionCapture />
       {modal?.kind === 'find' && <FindReplaceModal initial={modal.query} sample={modal.sample} replace={modal.replace} />}
       {modal?.kind === 'source' && <SourceModal definitionId={modal.definitionId} />}
       {modal?.kind === 'code-workspace' && <CodeWorkspace start={modal.file ? { kind: 'file', path: modal.file } : undefined} />}

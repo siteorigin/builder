@@ -83,15 +83,15 @@ export class OpenAIAdapter implements AgentModelAdapter {
     const input: unknown[] = [];
     for (const it of req.items) {
       if (it.kind === 'user')
-        // A picture the message shows (#4261) follows its text, as OpenAI's own examples send one; streamTurn refuses one
-        // this model can't see.
+        // The pictures the message shows (#4261, #4538) follow its text, in order, as OpenAI's own examples send them;
+        // streamTurn refuses them for a model that can't see.
         input.push({
           role: 'user',
           content:
-            it.image && sees
+            it.images?.length && sees
               ? [
                   { type: 'input_text', text: it.text },
-                  { type: 'input_image', image_url: `data:${it.image.mediaType};base64,${it.image.data}`, detail: 'auto' }
+                  ...it.images.map((img) => ({ type: 'input_image', image_url: `data:${img.mediaType};base64,${img.data}`, detail: 'auto' }))
                 ]
               : it.text
         });
@@ -178,7 +178,7 @@ export class OpenAIAdapter implements AgentModelAdapter {
 
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal, note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> {
     // A picture the message shows is refused, never sent as its text alone, to a model the app can't tell sees it (#4261).
-    if (req.items.some((it) => it.kind === 'user' && it.image) && !modelSees('openai', req.model)) {
+    if (req.items.some((it) => it.kind === 'user' && it.images?.length) && !modelSees('openai', req.model)) {
       yield { type: 'error', code: 'invalid_request', message: noVisionMessage('openai', req.model), noVision: true };
       return;
     }

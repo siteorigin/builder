@@ -11,6 +11,8 @@ import { chatBusy, isPaused, offeredImages, shownQuestions, type WaitingQuestion
 import { perfCount } from '../../lib/perf';
 import { Tooltip } from '../../components/Tooltip';
 import { CopiedComponentChip, ImageChips, TextFileChips } from '../../components/ChatImages';
+import { ScreenshotChips } from '../../components/ScreenshotChips';
+import { readScreenshots } from '@shared/chat-screenshots';
 import { captionOf } from './scope';
 import { MentionedText } from './Mentions';
 import { Steps } from './TurnParts';
@@ -30,6 +32,7 @@ export const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatM
   const repeated = !!caption && caption === captionOf(previous, state) && requestTarget(m) === requestTarget(previous);
   const images = Array.isArray(m.images) ? m.images.filter((i) => typeof i?.assetId === 'string' && typeof i.name === 'string') : [];
   const files = Array.isArray(m.context?.textFiles) ? m.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
+  const shots = readScreenshots(m.context?.screenshots);
   const guest = typeof m.guest?.name === 'string' ? m.guest.name : null;
   return (
     <div className={`msg-user${guest ? ' from-guest' : ''}`} data-message-id={m.id}>
@@ -40,6 +43,7 @@ export const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatM
       {typeof m.text === 'string' ? <MentionedText text={m.text} /> : ''}
       {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {files.length > 0 && <TextFileChips files={files} label="Attached text files" />}
+      {shots.length > 0 && <ScreenshotChips shots={shots} label="Attached screenshots" />}
       {m.context?.copiedComponent && typeof m.context.copiedComponent.label === 'string' && (
         <CopiedComponentChip copy={m.context.copiedComponent} />
       )}

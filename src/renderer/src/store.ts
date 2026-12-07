@@ -83,6 +83,7 @@ import {
   withDraft,
   type ChatDrafts,
   type ChatImages,
+  type ChatScreenshots,
   type ChatTextFiles
 } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
@@ -883,6 +884,13 @@ export interface State {
   chatImages: ChatImages;
   /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
   chatTextFiles: ChatTextFiles;
+  /** Canvas screenshots attached to those unsent messages (#4538), what each shows (see lib/chatDrafts). */
+  chatScreenshots: ChatScreenshots;
+  /**
+   * The canvas region being chosen for a screenshot (#4538), for the conversation and opening it was asked in: the
+   * selector covers the window until it is taken or cancelled.
+   */
+  regionCapture: { conversationId: string; workspaceKey: string } | null;
   /** The copied component attached to each conversation's unsent message (#3476), by conversation ID. Never saved. */
   chatCopiedComponent: Record<string, ChatCopiedComponent>;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
@@ -1155,6 +1163,8 @@ const live = create<State>((set) => ({
   chatDrafts: {},
   chatImages: {},
   chatTextFiles: {},
+  chatScreenshots: {},
+  regionCapture: null,
   chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
@@ -2362,14 +2372,22 @@ export function attachToChat(opening: string, assetId: string) {
 export function persistChatState(s: State, prev: State) {
   // A queued follow-up is saved as part of its conversation's draft (#1998): closed or reloaded before it is sent, it
   // comes back in the box.
-  const was = keptWithQueue(prev.chatDrafts, prev.chatImages, prev.chatTextFiles, prev.chatQueue, prev.snapshot?.workspaceKey);
-  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey);
+  const was = keptWithQueue(
+    prev.chatDrafts,
+    prev.chatImages,
+    prev.chatTextFiles,
+    prev.chatQueue,
+    prev.snapshot?.workspaceKey,
+    prev.chatScreenshots
+  );
+  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey, s.chatScreenshots);
   const out = chatStatePatch(
     {
       key: prev.snapshot?.workspaceKey ?? null,
       drafts: was.drafts,
       images: was.images,
       files: was.files,
+      shots: was.shots,
       conversationId: prev.conversation?.id ?? null,
       grants: prev.chatSiteGrants
     },
@@ -2378,6 +2396,7 @@ export function persistChatState(s: State, prev: State) {
       drafts: now.drafts,
       images: now.images,
       files: now.files,
+      shots: now.shots,
       conversationId: s.conversation?.id ?? null,
       grants: s.chatSiteGrants
     }

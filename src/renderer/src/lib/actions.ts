@@ -116,7 +116,7 @@ import {
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
 import { heldItems, keptByUngroup, removalKey } from './delete-content';
-import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
+import { draftFor, imagesFor, screenshotsFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
@@ -2093,6 +2093,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
     draftFor(s.chatDrafts, conversation.id).trim() ||
     imagesFor(s.chatImages, conversation.id).length ||
     textFilesFor(s.chatTextFiles, conversation.id).length ||
+    screenshotsFor(s.chatScreenshots, conversation.id).length ||
     attachedCopyFor(s.chatCopiedComponent, conversation.id) ||
     draftPending(conversation.id)
   ) {
