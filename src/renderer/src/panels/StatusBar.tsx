@@ -306,12 +306,9 @@ const crumbClass = (c: Crumb & { def?: boolean }) =>
  * Of the path after its first item, how many of the last items fit beside the first and the `…` button in `room`
  * pixels; every one of them (`Infinity`) when the whole path fits unfolded. `widths` are the items' natural widths in
  * order, `more` the `…` button's and `gap` the space between items. The selection's parent folds last, and only when
- * the selection alone fits beside the first item; when nothing fits, the path folds to the selection (if that is
- * narrower than the whole path) and the stylesheet's ellipses take the rest.
+ * the selection alone fits beside the first item; when nothing fits, the path folds to the selection if the ancestors
+ * that would fold are wider than the `…` button, and the stylesheet's ellipses take the rest.
  */
-/** The least room, in pixels, the narrowest fold leaves the selection's own item: a few letters of its name. */
-const PATH_MIN_SELECTION = 40;
-
 export function pathFit(widths: number[], more: number, gap: number, room: number): number {
   const span = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + gap * Math.max(0, ws.length - 1);
   const folded = (keep: number) => span([widths[0], more, ...widths.slice(-keep)]);
@@ -319,10 +316,10 @@ export function pathFit(widths: number[], more: number, gap: number, room: numbe
   const fits = (w: number) => w <= room + 0.05;
   if (fits(span(widths))) return Infinity;
   for (let keep = widths.length - 2; keep >= 1; keep--) if (fits(folded(keep))) return keep;
-  // Nothing fits. Fold to the selection only when that is narrower than the whole path (a short ancestor can be
-  // narrower than the `…` button that would hold it) and the first item and the button, which never shrink as far as
-  // the ancestors do, leave the selection a few letters; otherwise every item gives way to the ellipses together.
-  return widths.length > 2 && folded(1) < span(widths) && widths[0] + more + 2 * gap + PATH_MIN_SELECTION <= room ? 1 : Infinity;
+  // Nothing fits. The ancestors shrink and the `…` button does not, so fold to the selection only when the ancestors it
+  // holds are wider than the button itself: a short parent squeezes better than the button that would replace it, and
+  // a long run of ancestors is better reached through the menu than drawn on top of each other.
+  return widths.length > 2 && span(widths) - folded(1) >= more ? 1 : Infinity;
 }
 
 /**

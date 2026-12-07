@@ -318,12 +318,11 @@ describe.skipIf(!browserInstalled)('Status bar selection path (#4075)', { timeou
     expect(await fit([40, 60, 60, 80], 30, 216)).toBe(2);
     // Then the selection alone beside the first.
     expect(await fit([40, 60, 60, 80], 30, 215)).toBe(1);
-    // Nothing fits: fold to the selection when that is narrower than the whole path and leaves it some room…
-    expect(await fit([40, 20, 80], 15, 110)).toBe(1);
-    // …never when the fold is no narrower,
-    expect(await fit([40, 20, 80], 35, 110)).toBe(Infinity);
-    expect(await fit([40, 20, 80], 20, 110)).toBe(Infinity);
-    // nor when the first item and the `…` button would leave the selection next to nothing.
+    // Nothing fits: fold to the selection when the ancestors it holds are wider than the `…` button…
+    expect(await fit([40, 60, 80], 15, 110)).toBe(1);
+    expect(await fit([120, ...Array(10).fill(60), 200], 41, 180)).toBe(1);
+    // …never when a short ancestor squeezes better than the button that would replace it.
+    expect(await fit([40, 20, 80], 15, 110)).toBe(Infinity);
     expect(await fit([60, 44, 200], 41, 70)).toBe(Infinity);
   });
 
