@@ -795,6 +795,12 @@ export interface State {
   /** The part of the selected element that `styleState` styles, when not its whole self (a code component's part). */
   styleStatePart: string | null;
   /**
+   * A style property whose control the Style section focuses once it shows (#4605): where a provenance row went, in
+   * this layer or another one opened for it. Cleared once focused; a request no Style section takes within a couple of
+   * seconds (its row is not offered there) is let go.
+   */
+  styleFocus: { prop: string; at: number } | null;
+  /**
    * A part whose picture's focus is chosen while its placement is selected (the placement's Style → Part, #4219): the
    * canvas measures where it shows (see framedRatio), since the box it outlines is the whole placement's. Never saved.
    */
@@ -1227,6 +1233,7 @@ const live = create<State>((set) => ({
   styleScope: 'base',
   styleState: null,
   styleStatePart: null,
+  styleFocus: null,
   framedPart: null,
   stylePart: null,
   revealedItem: null,

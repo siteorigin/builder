@@ -1278,6 +1278,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           }
           break;
         }
+        case 'computedMeasured': {
+          const w = measureWaiters.current.get(String(p.requestId));
+          if (w) {
+            measureWaiters.current.delete(String(p.requestId));
+            w(unmeasured ? null : p.values);
+          }
+          break;
+        }
         case 'pointed': {
           const w = measureWaiters.current.get(String(p.requestId));
           if (w) {

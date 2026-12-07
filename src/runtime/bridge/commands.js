@@ -54,6 +54,7 @@ import { closeLinkEditor, linkChecked } from './link-editor.js';
 import { atWidth, firstScreenShown, picturesHeld, settled } from './layout.js';
 import { inspect } from './inspect.js';
 import { surroundingsOf } from './surroundings.js';
+import { computedOf } from './computed.js';
 import { FORCE_STATES, setForced } from './forced-states.js';
 import { startReplay, stopReplay } from './replay.js';
 import { reportHistory } from './reporting.js';
@@ -497,6 +498,23 @@ export function installCommands() {
         send(
           'surroundingsMeasured',
           surround ? { requestId: m.payload.requestId, surround } : { requestId: m.payload.requestId, unmeasured: true }
+        );
+        break;
+      }
+      // What the browser computes for some CSS properties of an element, for the Style provenance popover (#4605): from
+      // this page only, so one asked of a page this frame has since left is answered as unmeasured.
+      case 'measureComputed': {
+        let values = null;
+        if (!leftBehind(m)) {
+          try {
+            values = computedOf(m.payload.desc, m.payload.names);
+          } catch {
+            values = null;
+          }
+        }
+        send(
+          'computedMeasured',
+          values ? { requestId: m.payload.requestId, values } : { requestId: m.payload.requestId, unmeasured: true }
         );
         break;
       }

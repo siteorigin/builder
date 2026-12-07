@@ -411,6 +411,35 @@
     line-height: 1.35;
     color: var(--text-3);
   }
+  .style-source-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* The source indicator (#4605): opens every rule behind the value, in cascade order. Quiet, in the source's own type. */
+  .style-source .style-provenance {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: -4px;
+    padding: 1px 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-3);
+    font: inherit;
+    cursor: pointer;
+  }
+  .style-source .style-provenance:hover,
+  .style-source .style-provenance[aria-expanded='true'] {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .style-source .style-provenance svg {
+    width: 12px;
+    height: 12px;
+  }
   .style-source .previewed {
     display: grid;
     grid-template-columns: 12px minmax(0, 1fr);

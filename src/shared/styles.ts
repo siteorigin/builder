@@ -2819,6 +2819,8 @@ export interface StyleLayer {
    * later block wins whatever the media or container query. Read where a container width is in play (styleWinnerInRange).
    */
   block?: number;
+  /** The look of a component's design this layer holds (see `designLayers`), when it is one: for naming it to authors. */
+  look?: { axis: string; variant: string };
 }
 
 const CASCADE_SIZES = ['phone', 'tablet', 'desktop'] as const;
@@ -3034,7 +3036,7 @@ const SHORTHANDS: Record<string, string[]> = {
 };
 
 /** The CSS properties one style property's declarations set (custom properties left out). */
-function cssNames(prop: string, value: StyleValue): string[] {
+export function cssNames(prop: string, value: StyleValue): string[] {
   // A background image paints through these, written by the generator alone.
   if (prop === 'backgroundImage')
     return isBackgroundImageValue(value) ? ['background-image', 'background-size', 'background-position', 'background-repeat'] : [];

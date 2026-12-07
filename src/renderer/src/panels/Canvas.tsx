@@ -1,5 +1,6 @@
 import './Canvas.css';
 import { registerCanvasSurface } from '../lib/canvas-capture';
+import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, trackedPins } from '../lib/comment-pins';
 import { CommentPinBar, CommentPinLayer } from '../components/CommentPins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1157,6 +1158,32 @@ export function Canvas() {
             postNow.current('pointAt', { requestId, x, y, pin: true });
           })
       }),
+    []
+  );
+  // What the browser computes for the selected element, for the Style provenance popover (#4605): asked of the page
+  // the frame shows now, and null when it has no answer within a second.
+  const descForNow = useRef(descFor);
+  descForNow.current = descFor;
+  useEffect(
+    () =>
+      provideComputedStyle(
+        (names) =>
+          new Promise((resolve) => {
+            const desc = descForNow.current(getState().selection);
+            if (!desc || !frameRef.current) return resolve(null);
+            const requestId = Math.random().toString(36).slice(2);
+            const timer = setTimeout(() => {
+              measureWaiters.current.delete(requestId);
+              resolve(null);
+            }, 1000);
+            measureWaiters.current.set(requestId, (raw) => {
+              measureWaiters.current.delete(requestId);
+              clearTimeout(timer);
+              resolve(computedValues(raw));
+            });
+            postNow.current('measureComputed', { requestId, desc, names });
+          })
+      ),
     []
   );
 
