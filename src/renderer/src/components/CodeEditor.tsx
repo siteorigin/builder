@@ -256,13 +256,14 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const MOD = api.platform === 'darwin' ? '⌘' : 'Ctrl+';
 
 /** Line wrapping is remembered per kind of view: generated source reads best wrapped, code being written does not. */
-const wrapKey = (readOnly: boolean) => `code-wrap:${readOnly ? 'view' : 'edit'}`;
-function savedWrap(readOnly: boolean): boolean {
+const wrapKey = (readOnly: boolean, scope?: string) => `code-wrap:${scope ?? (readOnly ? 'view' : 'edit')}`;
+function savedWrap(readOnly: boolean, scope?: string): boolean {
+  const fallback = readOnly || !!scope;
   try {
-    const v = localStorage.getItem(wrapKey(readOnly));
-    return v === null ? readOnly : v === '1';
+    const v = localStorage.getItem(wrapKey(readOnly, scope));
+    return v === null ? fallback : v === '1';
   } catch {
-    return readOnly;
+    return fallback;
   }
 }
 
@@ -309,7 +310,8 @@ export function CodeEditor({
   check,
   checkKey = '',
   checked = language === 'svelte' || !!check,
-  inDialog = true
+  inDialog = true,
+  wrapScope
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -347,6 +349,11 @@ export function CodeEditor({
   checked?: boolean;
   /** Whether a dialog holds the editor, for the hint to say that a second Escape closes it. */
   inDialog?: boolean;
+  /**
+   * Gives the editor its own saved wrap preference, wrapped by default, in place of the one every editor of its kind
+   * shares: for an editor in a narrow column, where unwrapped lines run off the edge (#4123).
+   */
+  wrapScope?: string;
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
   const live = !readOnly && checked;
@@ -379,7 +386,7 @@ export function CodeEditor({
   const [leaving, setLeaving] = useState(false);
   const [checking, setCheckingState] = useState(live);
   const [lint, setLint] = useState<Lint>({ errors: 0, warnings: 0, items: [] });
-  const [wrap, setWrap] = useState(() => savedWrap(!!readOnly));
+  const [wrap, setWrap] = useState(() => savedWrap(!!readOnly, wrapScope));
   // Where the last jump landed, said politely, since the strip then moves on to name the next finding.
   const [reached, setReached] = useState('');
   const setChecking = (on: boolean) => {
@@ -639,7 +646,7 @@ export function CodeEditor({
     setWrap(next);
     view.current?.dispatch({ effects: wrapSlot.current.reconfigure(next ? EditorView.lineWrapping : []) });
     try {
-      localStorage.setItem(wrapKey(!!readOnly), next ? '1' : '0');
+      localStorage.setItem(wrapKey(!!readOnly, wrapScope), next ? '1' : '0');
     } catch {
       // Not remembered this time; the toggle still applies.
     }

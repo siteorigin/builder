@@ -388,6 +388,7 @@ export function EndpointsPanel() {
             onSave={() => void save()}
             saveHint={dirty ? 'saves' : null}
             inDialog={false}
+            wrapScope="endpoint"
           />
           {kept.offer && (
             <RecoveredCodeOffer
