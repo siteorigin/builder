@@ -211,7 +211,7 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '@shared/content';
+import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection } from '@shared/content';
 import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
@@ -2082,7 +2082,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const when = websiteUpdate(boundSite(getState()));
     const where = hasDetailPages(collection.settings)
       ? `It ${when.lands}, with every other saved change.`
-      : `Lists of ${inSentence(collection.settings.name)} show it ${when.from}, with every other saved change.`;
+      : `Lists of ${entriesInSentence(collection)} show it ${when.from}, with every other saved change.`;
     sayWebsiteChange(
       draftOn
         ? `Moved to drafts: it comes off the website ${when.at}, with every other saved change.`
@@ -2264,8 +2264,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const pictureLocked = copyOnly || readOnly || gone;
   const noun = entryNoun(collection);
   const nounLower = entryNounLower(collection);
-  // The collection's own name in a sentence ("lists of case studies"), an acronym ("FAQs") kept as it is.
-  const pluralLower = inSentence(collection.settings.name);
+  // What its entries are called together ("lists of posts" for a Blog, "case studies"), an acronym ("FAQs") kept as it is.
+  const pluralLower = entriesInSentence(collection);
   // Names the form's groups and what describes their fields.
   const groupId = useId();
   // The name emptied while it is being typed: never saved (left empty, the saved one comes back), said under it until

@@ -338,7 +338,8 @@ const IRREGULAR_PLURAL: Record<string, string> = {
   woman: 'women',
   criterion: 'criteria',
   phenomenon: 'phenomena',
-  alumnus: 'alumni'
+  alumnus: 'alumni',
+  quiz: 'quizzes'
 };
 
 /**
@@ -369,6 +370,11 @@ export const termNoun = (taxonomyId: string) => (taxonomyId === 'categories' ? '
 export function entriesCount(collection: Pick<Collection, 'settings'> | undefined, n: number): string {
   const noun = entryNounLower(collection);
   return `${n} ${n === 1 ? noun : pluralNoun(noun)}`;
+}
+
+/** What a collection's entries are called together, in a sentence ("lists of posts" for a `Blog`, "case studies", "FAQs"). */
+export function entriesInSentence(collection: Pick<Collection, 'settings'> | undefined): string {
+  return pluralNoun(entryNounLower(collection));
 }
 
 /** What a grouping's empty list in the terms manager says, naming the collection's own entries ("…while writing a project"). */
