@@ -292,7 +292,7 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
 
   it('shows a date and time filter to the minute, and keeps it when its time is half cleared (#4228)', async () => {
     const { s, owner, grid, loop } = project(false);
-    s.collections.homes.settings.fields!.opens = { type: 'date', label: 'Opens', time: true };
+    s.collections.homes.settings.fields!.opens = { type: 'date', label: 'Opens', time: true, default: '' };
     const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01T19:30' }] };
     s.pages[owner.id].nodes[loop] = {
       ...s.pages[owner.id].nodes[loop],
