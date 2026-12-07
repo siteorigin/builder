@@ -145,6 +145,25 @@ export function statusTallies(
 }
 
 /**
+ * Project health's warnings split the way the status bar counts them (#4080): the warnings it shows, and the findings
+ * it sets apart as review before publishing, which Project health lists as a group of their own rather than counting
+ * them with the warnings. `statusTallies` counts the first list.
+ */
+export function splitWarnings(
+  diagnostics: readonly Diagnostic[],
+  snap: Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'> | null | undefined
+): { warnings: Diagnostic[]; review: Diagnostic[] } {
+  const unpublished = neverPublished(snap);
+  const warnings: Diagnostic[] = [];
+  const review: Diagnostic[] = [];
+  for (const d of diagnostics) {
+    if (d.severity !== 'warning') continue;
+    (reviewBeforePublishing(d, snap?.state, unpublished) ? review : warnings).push(d);
+  }
+  return { warnings, review };
+}
+
+/**
  * Everything Project health lists and the status bar counts:the project's own findings, the header notices shown past
  * their end date on this computer's today (#2136), then the sample details not kept on purpose. The same list (the very
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is

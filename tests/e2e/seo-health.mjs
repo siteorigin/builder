@@ -214,14 +214,14 @@ assert.equal(await unlinked.getByRole('button').count(), 0, 'an unlinked page ha
 assert.match(await unlinked.innerText(), /Link to it from a menu or a related page\./, 'the row says why it matters and what to do');
 // The status bar's count stays the project's own: the readiness findings are not in it. It has the starter's sample
 // contact details beside the project's own warnings, as the Export dialog reviews them (#1633).
-const samples = await health.locator('[data-group="warnings"] .health-row', { hasText: 'came with the starter' }).count();
-assert.equal(samples, 3, 'the sample email, phone and street address are each a warning');
+const samples = await health.locator('[data-group="review"] .health-row', { hasText: 'came with the starter' }).count();
+assert.equal(samples, 3, 'the sample email, phone and street address are each listed to review before publishing (#4080)');
 // Sample content findings have their own section; the three starter contact details remain ordinary warnings.
 const ownWarnings = (await snapshot()).diagnostics.filter((d) => d.severity === 'warning' && !d.code.startsWith('SAMPLE_')).length;
 assert.equal(
   Number(await health.locator('[data-group="warnings"] h3 .health-count').innerText()),
-  ownWarnings + samples,
-  'Warnings counts the project’s own warnings and the sample details, and no readiness finding'
+  ownWarnings,
+  'Warnings counts the project’s own warnings, not the sample details to review nor a readiness finding'
 );
 // The entry's picture is also one of the project's own warnings, and leads to the same place there.
 const generalAlt = health.locator('[data-group="warnings"] .health-row', { hasText: 'picture 2 in its text has no description' });
