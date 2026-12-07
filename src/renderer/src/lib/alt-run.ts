@@ -41,6 +41,9 @@ export interface AltRun {
   /** The model the author was told of, which alone describes the pictures. */
   provider: ProviderId;
   model: string;
+  /** The model's and provider's names, as the author was told them. */
+  label?: string;
+  providerName?: string;
   rows: AltRunRow[];
   /** Pictures are still being described. */
   running: boolean;
@@ -167,7 +170,11 @@ export function createAltRunner(deps: AltRunDeps) {
      * Start describing `assetIds` (pictures with no suggestion) with `choice`, the model the author was told of. Refused
      * (false) while another run is describing.
      */
-    start(opening: string, assetIds: readonly string[], choice: { provider: ProviderId; model: string }): boolean {
+    start(
+      opening: string,
+      assetIds: readonly string[],
+      choice: { provider: ProviderId; model: string; label?: string; providerName?: string }
+    ): boolean {
       if (store.getState().run?.running) return false;
       const assets = deps.now().assets;
       const rows = [...new Set(assetIds)].map((assetId): AltRunRow => ({
@@ -177,7 +184,10 @@ export function createAltRunner(deps: AltRunDeps) {
       }));
       if (!rows.length) return false;
       const id = deps.newId();
-      store.setState({ run: { id, opening, provider: choice.provider, model: choice.model, rows, running: true } });
+      const { provider, model, label, providerName } = choice;
+      store.setState({
+        run: { id, opening, provider, model, ...(label ? { label } : {}), ...(providerName ? { providerName } : {}), rows, running: true }
+      });
       begin(id);
       return true;
     },

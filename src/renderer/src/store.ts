@@ -285,7 +285,9 @@ export type Modal =
   | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null }
   | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string }
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
-  | { kind: 'handover'; opening: string };
+  | { kind: 'handover'; opening: string }
+  /** Write missing alt text with AI for many library images, and review it (#4266). */
+  | { kind: 'alt-run'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };

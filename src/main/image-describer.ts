@@ -24,6 +24,8 @@ import {
   type Unavailable
 } from '@agent/describe-image';
 import { readImage } from '@agent/read-image';
+import { modelInfo } from '@agent/models';
+import { leavesComputer, providerLabel } from '@shared/turn-model';
 import type { AgentModelAdapter } from '@agent/types';
 import type { ModelCopyResult } from './project/media-client';
 
@@ -316,7 +318,19 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
         const plan = planFor(facts);
         if ('unavailable' in plan) return { ok: false, ...plan };
         const found = await open(plan.tries, local, ctl.signal, withdrawn, at);
-        if (found.ok) return { ok: true, provider: found.provider, model: found.opened.model };
+        if (found.ok) {
+          const { provider } = found;
+          const model = found.opened.model;
+          const server = provider === 'local' ? facts.local.server : null;
+          return {
+            ok: true,
+            provider,
+            model,
+            label: modelInfo(provider, model).label || model,
+            providerName: providerLabel(provider, server),
+            leaves: leavesComputer({ provider, localServer: server })
+          };
+        }
         if ('result' in found)
           return found.result.ok || found.result.reason === 'cancelled'
             ? { ok: false, unavailable: 'ai-off', message: 'Stopped before a model was chosen.' }

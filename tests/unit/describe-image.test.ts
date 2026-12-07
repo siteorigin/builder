@@ -764,17 +764,30 @@ describe('stopping a description', () => {
 describe('naming the model before a run, and keeping to it (#4266)', () => {
   it('names the model a description would use, opening it as one would but sending nothing', async () => {
     const hosted = deps();
-    expect(await createImageDescriber(hosted.d).choose()).toEqual({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
+    expect(await createImageDescriber(hosted.d).choose()).toEqual({
+      ok: true,
+      provider: 'openai',
+      model: 'gpt-6-luna',
+      label: 'GPT-6 Luna',
+      providerName: 'OpenAI',
+      leaves: true
+    });
     expect(hosted.log).toEqual(['facts', 'key:openai', 'open:openai:gpt-6-luna:sk-openai']);
     expect(hosted.openai.sent).toHaveLength(0);
     // A local server's first model is named as it reports it.
     const local = deps({}, { provider: 'local', local: { model: '', server: 'http://127.0.0.1:1' } });
-    expect(await createImageDescriber(local.d).choose()).toEqual({ ok: true, provider: 'local', model: 'qwen3.5:4b' });
+    expect(await createImageDescriber(local.d).choose()).toMatchObject({
+      ok: true,
+      provider: 'local',
+      model: 'qwen3.5:4b',
+      providerName: 'Local model',
+      leaves: false
+    });
     expect(local.log.some((l) => l.startsWith('copy:'))).toBe(false);
     // A fine-tuned model that can't see pictures is passed over, as a description would pass it over.
     const blind = adapter('ALT: x', { vision: false });
     const passed = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: blind.adapter, model: m }) }, { local: tunedHere });
-    expect(await createImageDescriber(passed.d).choose()).toEqual({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
+    expect(await createImageDescriber(passed.d).choose()).toMatchObject({ ok: true, provider: 'openai', model: 'gpt-6-luna' });
     // None: why, as a description would say.
     const keyless = deps({ key: async () => null });
     expect(await createImageDescriber(keyless.d).choose()).toEqual({

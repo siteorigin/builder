@@ -127,6 +127,7 @@ import {
   SwitchPlacementsModal
 } from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
+import { AltRunDialog } from './panels/AltRunDialog';
 import { RepeatAsListModal } from './panels/RepeatAsList';
 import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
 import { ImportReviewModal } from './panels/ImportReview';
@@ -1925,6 +1926,9 @@ export function Editor() {
         />
       )}
       {modal?.kind === 'paste-style' && <PasteStyleModal targets={modal.refs} label={modal.label} opening={modal.opening} />}
+      {modal?.kind === 'alt-run' && modal.opening === opening && (
+        <AltRunDialog opening={modal.opening} onClose={() => setState({ modal: null })} />
+      )}
       {modal?.kind === 'removal-review' && (
         <RemovalReviewModal
           key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`}

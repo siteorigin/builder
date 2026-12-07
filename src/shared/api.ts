@@ -329,10 +329,13 @@ export interface DescribeImageRequest {
 
 /**
  * The model that would describe a library image now, and its provider (#4266), which a bulk run names before it starts
- * (a local model `model` names as the server reports it); or why none would.
+ * (a local model `model` names as the server reports it); or why none would. `label` is the model's name as the app shows
+ * it, `providerName` the provider's (a local server on another computer named as one), and `leaves` whether pictures
+ * leave this computer.
  */
 export type DescriberChoice =
-  { ok: true; provider: ProviderId; model: string } | { ok: false; unavailable: DescribeImageUnavailable; message: string };
+  | { ok: true; provider: ProviderId; model: string; label: string; providerName: string; leaves: boolean }
+  | { ok: false; unavailable: DescribeImageUnavailable; message: string };
 
 /** What a model made of a picture: alt text, or the verdict that it looks purely decorative, which a caller only ever offers. */
 export type ImageDescription = { kind: 'alt'; text: string } | { kind: 'decorative' };
