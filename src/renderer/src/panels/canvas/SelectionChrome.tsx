@@ -32,6 +32,8 @@ import { moveWords, type MoveAxis } from './move-direction';
 import { getState, setState, useStore } from '../../store';
 import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '@shared/model';
 import { CHIP_H, chipLeft } from '../../lib/chip-place';
+import { MOVE_GRIP, type MoveGripAt } from '../../lib/move-grip-place';
+import type { AddBox } from '../../lib/add-place';
 import { askAiAbout, duplicateLayers, heldByLock, liveGroup, structuralTarget } from '../../lib/actions';
 import { lockCommand, selectionLock } from '../../lib/locks';
 import type { MenuTriggerProps } from '../../components/ui';
@@ -127,6 +129,71 @@ export function siblings(state: ProjectState, t: ElementRef | null): { index: nu
   const tree = treeFor(state, t.owner);
   const info = tree && findParent(tree, t.nodeId);
   return info ? { index: info.index, count: info.list.length } : null;
+}
+
+/** Whether the selection can be picked up and dragged, by the toolbar's grip or the one on its outline (#4074): an
+ *  element the author may arrange (`structure`, see structureOffered), not a part of a component, not locked or inside
+ *  a locked layer, with siblings to go among or (`canMove`) another place on the page to go to. Never while layers are
+ *  selected together (`group`): a drag moves one element, and the arrows move them all. */
+export function gripOffered(
+  structure: boolean,
+  snapState: ProjectState | undefined,
+  selection: ElementRef | null,
+  sib: { index: number; count: number } | null,
+  canMove: boolean,
+  group: ReturnType<typeof liveGroup>
+): boolean {
+  const t = structuralTarget(selection);
+  if (group || !structure || !t || selection?.instancePath.length) return false;
+  if (snapState && heldByLock(snapState, t, null)) return false;
+  return (!!sib && sib.count > 1) || canMove;
+}
+
+/**
+ * The grip on the selection's outline (#4074): the selection picked up where it is, as by the toolbar's grip (`onGrip`),
+ * where `place` puts it clear of the spacing handles as they are drawn now. It is drawn with the rest of the canvas's
+ * chrome, which the page's reports draw again without the canvas (CanvasChrome), and reads the handles after each
+ * drawing, so it never stays where one has since gone. Pointer-only, as the toolbar's grip is: Move up and Move down are
+ * its equivalent.
+ */
+export function OutlineGrip({
+  place,
+  onGrip
+}: {
+  place: (handles: AddBox[]) => MoveGripAt | null;
+  onGrip: (e: React.PointerEvent) => void;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [handles, setHandles] = useState<AddBox[]>([]);
+  useLayoutEffect(() => {
+    const clip = anchor.current?.closest('.overlay-clip');
+    if (!clip) return;
+    const o = clip.getBoundingClientRect();
+    // A few pixels' room round each, for a target larger than its box.
+    const next = [...clip.querySelectorAll<HTMLElement>('.ov-space-handle')].map((h) => {
+      const r = h.getBoundingClientRect();
+      return { left: r.left - o.left - 4, top: r.top - o.top - 4, width: r.width + 8, height: r.height + 8 };
+    });
+    setHandles((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  });
+  const at = place(handles);
+  return (
+    <span ref={anchor} className="ov-move-grip-at">
+      {at && (
+        <Tooltip label="Drag to move" side={at.side === 'below' ? 'bottom' : 'top'}>
+          <span
+            className={`ov-move-grip ${at.side}`}
+            style={{ left: at.left, top: at.top, width: MOVE_GRIP, height: MOVE_GRIP }}
+            aria-hidden="true"
+            data-testid="canvas-move-grip"
+            onPointerDown={(e) => e.button === 0 && onGrip(e)}
+          >
+            <GripVertical />
+          </span>
+        </Tooltip>
+      )}
+    </span>
+  );
 }
 
 /** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
@@ -378,8 +445,6 @@ export function SelectionChip({
   // With layers selected together, one such layer among them holds them all where they are.
   const fixed = !!snapState && heldByLock(snapState, t, group);
   const canReorder = structural && !fixed && !!sib && sib.count > 1;
-  // A drag takes it among its siblings, or (a lone card in a column too) to another place on the page.
-  const canGrip = !gripless && (canReorder || (structural && !fixed && canMove));
   const canUp = group ? group.indexes[0] > 0 : !!sib && sib.index > 0;
   const canDown = group ? group.indexes[group.indexes.length - 1] < group.list.length - 1 : !!sib && sib.index < sib.count - 1;
   const canPrev = !!item && !stepBlocked?.prev && !!stepItem(item.parts, item.n, -1);
@@ -476,7 +541,7 @@ export function SelectionChip({
       onFocus={trackFocus}
       onBlur={trackBlur}
     >
-      {canGrip && !group && (
+      {!gripless && gripOffered(structure, snapState, selection, sib, canMove, group) && (
         // Pointer-only, so it is hidden from assistive tech: Move up and Move down are its equivalent. A drag moves one
         // element, so it is not offered while layers are selected together (the arrows move them all).
         <Tooltip label="Drag to move">

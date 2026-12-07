@@ -153,6 +153,7 @@ import { componentPreviewShown } from '../lib/component-open';
 import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
+import { MOVE_GRIP, placeMoveGrip } from '../lib/move-grip-place';
 import {
   setShownPageReturn,
   writePageWithAi,
@@ -167,7 +168,8 @@ import {
   setStudioView,
   settleStudioSurround,
   structuralTarget,
-  takeUnscrolled
+  takeUnscrolled,
+  liveGroup
 } from '../lib/actions';
 import { selectionLock, structuralLockWhy } from '../lib/locks';
 import { handleShortcut } from '../Editor';
@@ -216,7 +218,9 @@ import {
   addListHolds,
   chromeLabel,
   elideAddress,
+  gripOffered,
   kindIcon,
+  OutlineGrip,
   siblings,
   stepKey,
   wrapLabel
@@ -234,7 +238,7 @@ import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { usePreviewLiveness } from './canvas/usePreviewLiveness';
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
-import { startSiblingReorder } from './canvas/reorder';
+import { startSiblingReorder, takePageShield } from './canvas/reorder';
 
 export { frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 export { showEditedPage, stepVisitor, visitAddress } from './canvas/navigation';
@@ -313,13 +317,20 @@ export function Canvas() {
   // canvas's last render, so a move to another screen renders it.
   const dpr = useDevicePixelRatio();
   // The part of the frame in view sideways, from the frame's left, so the selection chip can stay in view (#2741).
-  const [scrollView, setScrollView] = useState<{ left: number; right: number } | null>(null);
+  // Up and down too, for the grip on the selection's outline (#4074), which keeps to what the canvas shows.
+  const [scrollView, setScrollView] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null);
   const measureScrollView = () => {
     const el = scrollRef.current;
     const wrap = wrapRef.current;
     const left = el && wrap ? el.scrollLeft - wrap.offsetLeft + nudge.x : 0;
-    const next = el && wrap ? { left, right: left + el.clientWidth } : null;
-    setScrollView((prev) => (prev === next || (prev && next && prev.left === next.left && prev.right === next.right) ? prev : next));
+    const top = el && wrap ? el.scrollTop - wrap.offsetTop + nudge.y : 0;
+    const next = el && wrap ? { left, right: left + el.clientWidth, top, bottom: top + el.clientHeight } : null;
+    setScrollView((prev) =>
+      prev === next ||
+      (prev && next && prev.left === next.left && prev.right === next.right && prev.top === next.top && prev.bottom === next.bottom)
+        ? prev
+        : next
+    );
   };
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
@@ -527,6 +538,9 @@ export function Canvas() {
   const menu = useMenu();
   // A menu open while the guest's role or AI access changes offers what it no longer has: it closes (#2778).
   const offer = useStore((s) => `${structureOffered(s)}:${editWithAiOffered(s)}`);
+  // The grip on the selection's outline (#4074) is offered as the toolbar's is (see gripOffered).
+  const structure = useStore(structureOffered);
+  const layerSet = useStore((s) => s.layerSet);
   useEffect(() => menu.close(), [offer]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The inline edit the editor started; the preview cannot commit text on its own. */
   /** Inline text edits in progress, with the project and the AI's activity when each began. */
@@ -3368,6 +3382,8 @@ export function Canvas() {
     window.addEventListener('blur', cancel);
     window.addEventListener('keydown', key, true);
     window.addEventListener('wheel', wheel, { capture: true, passive: false });
+    // This drag holds the page's pointer now: a grip's press still being measured lets go of nothing of it.
+    takePageShield();
     document.documentElement.classList.add('insert-dragging');
     // Measured again, what was drawn from the old measures goes until the new ones land.
     insertDrag.current = {
@@ -3811,6 +3827,8 @@ export function Canvas() {
     window.addEventListener('blur', cancel);
     window.addEventListener('keydown', key, true);
     window.addEventListener('wheel', wheel, { capture: true, passive: false });
+    // This drag holds the page's pointer now: a grip's press still being measured lets go of nothing of it.
+    takePageShield();
     document.documentElement.classList.add('insert-dragging');
     assetDrag.current = {
       end,
@@ -4149,7 +4167,7 @@ export function Canvas() {
   // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
   // onScroll), so the chip meets them in the same paint.
   const wrapShown = !!(url && initialSrc) || keptShown;
-  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, nudge.y, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" dir="ltr" />;
 
@@ -4534,7 +4552,7 @@ export function Canvas() {
       const hit = slotRects.find((r) => measuredFor(r.desc, d));
       return hit ? toBox(hit.box) : null;
     };
-    const addButtons: Array<{ p: AddPoint; box: AddBox; rtl?: boolean }> = adding
+    const addButtons: Array<{ p: AddPoint; box: AddBox; rtl?: boolean; own?: boolean }> = adding
       ? [{ p: adding.point, box: adding.box }]
       : !addReady
         ? []
@@ -4546,7 +4564,7 @@ export function Canvas() {
             measuredFor(rectsFor.current.selected, spaceDesc)
               ? addPoints(state!, addOwner!, selection).flatMap((p) => {
                   const box = selectedBox(p);
-                  return box ? [{ p, box, rtl: selRtl }] : [];
+                  return box ? [{ p, box, rtl: selRtl, own: true }] : [];
                 })
               : []),
             ...(hovering && rects.hovered.length === 1 && measuredFor(rectsFor.current.hovered, descFor(hover))
@@ -4569,6 +4587,60 @@ export function Canvas() {
       headerBoxes,
       adding?.at
     );
+    // The grip on the selection's outline (#4074): the selection picked up where it is, as by the toolbar's grip parked
+    // in the strip above the page (onGrip), at its outline's leading top corner (see placeMoveGrip), clear of the Add
+    // buttons and of a header that stays in view. Only on one box measured for this selection (a repeated item's part
+    // shows on every item, and a grip on one would read as moving that one), and only while nothing else is in hand.
+    const placeGrip =
+      firstSel &&
+      selBoxes.length === 1 &&
+      // Not on an anchor that only marks where a selection with no box of its own sits (#4515): it moves by the arrows.
+      !rects.selected[0]?.anchor &&
+      selection &&
+      state &&
+      !selection.itemPath?.length &&
+      frameReady &&
+      !editing &&
+      !reorder &&
+      !insertDrop &&
+      !resizing &&
+      !imageDrop &&
+      !dragging &&
+      !adding &&
+      !menu.isOpen &&
+      !snapshot?.readOnly &&
+      !snapshot?.aiBusy &&
+      measuredFor(rectsFor.current.selected, descFor(selection)) &&
+      gripOffered(
+        structure,
+        state,
+        selection,
+        siblings(state, structuralTarget(selection)),
+        canMoveSelection,
+        layerSet ? liveGroup() : null
+      )
+        ? (handles: AddBox[]) =>
+            placeMoveGrip(
+              firstSel,
+              // The part of the frame the canvas shows (a frame larger than the canvas runs on under the panels beside it).
+              {
+                left: Math.max(0, scrollView?.left ?? 0),
+                right: Math.min(frameW, scrollView?.right ?? frameW),
+                top: Math.max(0, scrollView?.top ?? 0),
+                bottom: Math.min(frameH * z, scrollView?.bottom ?? frameH * z)
+              },
+              selRtl,
+              // The selection's own Add buttons only: the hover's come and go as the pointer travels to the grip, which
+              // stays where it is under the pointer (and under them). A header that stays in view keeps it off its whole
+              // height beside it too, where the outline it would stand by is hidden. The spacing handles as drawn (see
+              // OutlineGrip): they go round each other along their edges.
+              [
+                ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
+                ...handles,
+                ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
+              ]
+            )
+        : null;
     // The toolbar already gives the width, the preset and the zoom with the scale it draws at (#2887): the label adds
     // only what it does not, the screen size a width between the presets is laid out for, beside a parked chip if that
     // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
@@ -4682,6 +4754,9 @@ export function Canvas() {
                 <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
               )}
               {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
+                  its press. */}
+              {placeGrip && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has

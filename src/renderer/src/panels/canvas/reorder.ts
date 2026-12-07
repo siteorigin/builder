@@ -37,6 +37,24 @@ export interface ReorderContext {
   commitMove: (op: NodeMove, label: string, revision: number, itemPath?: string[]) => ReturnType<typeof commitOps>;
 }
 
+/** The press whose siblings are being measured, which holds the page's pointer (see html.insert-dragging) until it is
+ *  let go or its drag starts: a press meanwhile takes it over, and only the holder lets it go. */
+let shield: object | null = null;
+const shieldOn = (holder: object) => {
+  shield = holder;
+  document.documentElement.classList.add('insert-dragging');
+};
+const shieldOff = (holder: object) => {
+  if (shield !== holder) return;
+  shield = null;
+  document.documentElement.classList.remove('insert-dragging');
+};
+/** Another drag holds the page's pointer from now (see startCanvasDrop): a press still being measured starts nothing,
+ *  and its letting go leaves the page as that drag has it. */
+export function takePageShield() {
+  shield = null;
+}
+
 /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
 export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerEvent) {
   const {
@@ -64,15 +82,44 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const tree = treeFor(st, t.owner);
   const info = tree && findParent(tree, t.nodeId);
   if (!info || info.list.length < 2) return;
-  // A quick press can be released before the siblings are measured: catch it, so the drag never starts.
+  // A quick press can be released before the siblings are measured: catch it, so the drag never starts. The page stops
+  // taking the pointer from the press on (see html.insert-dragging), so a release over it, right beside a grip on the
+  // selection's outline (#4074), still reaches this window; and Escape meanwhile cancels as it does once it runs, with
+  // the keys this window's from the press on. Let go, the page has the pointer back at once.
+  const holder = {};
   let released = false;
-  const early = () => (released = true);
-  window.addEventListener('pointerup', early, { once: true });
-  window.addEventListener('pointercancel', early, { once: true });
-  window.addEventListener('blur', early, { once: true });
+  const unlisten = () => {
+    window.removeEventListener('pointerup', earlyUp);
+    window.removeEventListener('pointercancel', earlyUp);
+    window.removeEventListener('blur', early);
+    window.removeEventListener('keydown', earlyKey, true);
+    window.removeEventListener('pointermove', follow);
+  };
+  // Once let go, it listens no further: a second Escape is the editor's again.
+  const early = () => {
+    released = true;
+    unlisten();
+    shieldOff(holder);
+  };
+  // Only the pointer that pressed it lets it go.
+  const earlyUp = (ev: PointerEvent) => ev.pointerId === e.pointerId && early();
+  const earlyKey = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    early();
+  };
+  shieldOn(holder);
+  canvasRef.current?.focus({ preventScroll: true });
+  window.addEventListener('pointerup', earlyUp);
+  window.addEventListener('pointercancel', earlyUp);
+  window.addEventListener('blur', early);
+  window.addEventListener('keydown', earlyKey, true);
   // Where the pointer is while they are measured, so what it carries first shows beside it.
   const pointer = { x: e.clientX, y: e.clientY };
+  const start = { x: e.clientX, y: e.clientY };
   const follow = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
     pointer.x = ev.clientX;
     pointer.y = ev.clientY;
   };
@@ -96,15 +143,17 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     });
     setTimeout(() => resolve(null), 1500);
   });
-  window.removeEventListener('pointerup', early);
-  window.removeEventListener('pointercancel', early);
-  window.removeEventListener('blur', early);
-  window.removeEventListener('pointermove', follow);
+  unlisten();
   const from = info.index;
   // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the
   // order the page shows them (an Order style can show one before siblings the document puts first).
   const visible = rects ? rects.flatMap((r, i) => (r ? [i] : [])) : [];
-  if (released || !rects?.[from] || visible.length < 2) return;
+  // Let go, pressed again, or another selection meanwhile: this press starts nothing.
+  const now = getState().selection;
+  if (released || shield !== holder || !now || refKey(now) !== source || !rects?.[from] || visible.length < 2)
+    return void shieldOff(holder);
+  // The drag holds the page's pointer from here, until it ends.
+  shield = null;
   const order = (i: number) => rects[i]?.order ?? 0;
   const shown = shownOrder(visible, order);
   const boxes = shown.map((i) => rects[i]!);
@@ -113,13 +162,13 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   setDragging(true);
   // Keys reach this window, not the page, while dragging: Escape cancels.
   canvasRef.current?.focus({ preventScroll: true });
-  // The gesture's cursor holds over the whole window, as for the other drags.
-  document.documentElement.classList.add('insert-dragging');
   insertPoint.current.x = pointer.x;
   insertPoint.current.y = pointer.y;
   // The line shows only where a drop would change the order; over the element's own place there is none.
   setReorder({ line: null, name });
+  // Only the pointer that pressed it moves it, drops it or lets it go: another (a second finger, the mouse) does nothing.
   const move = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
     const seen = shownFrame();
     if (!seen) return;
     const box = seen.wrap;
@@ -128,9 +177,11 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
     const v = seen.view;
     const inside = ev.clientX >= v.left && ev.clientX <= v.right && ev.clientY >= v.top && ev.clientY <= v.bottom;
     const drop = dropAt(boxes, (ev.clientX - box.left) / z, (ev.clientY - box.top) / z);
+    // Let go where it was picked up (a grip on the outline sits over a neighbour's half of the page), nothing moves.
+    const still = Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4;
     // Outside the page, or over the element's own place, a release moves nothing. A gap among siblings of
     // another order is one no move reaches: no line shows there either.
-    to = inside ? drop.to : null;
+    to = inside && !still ? drop.to : null;
     // A gap its Order style keeps it out of says so while it is held there, as a refused place does: no line, the
     // strip and what it carries in the refusal's red, the no-drop pointer, and why, hung from the gap. Its own place
     // stays quiet.
@@ -145,7 +196,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   const end = (commit: boolean) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('pointercancel', cancelPointer);
     window.removeEventListener('blur', cancel);
     window.removeEventListener('keydown', key, true);
     setDragging(false);
@@ -177,8 +228,14 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
       )
     );
   };
-  const up = () => end(true);
+  // Let go where it was picked up, nothing moves, whatever the last move aimed at.
+  const up = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) to = null;
+    end(true);
+  };
   const cancel = () => end(false);
+  const cancelPointer = (ev: PointerEvent) => ev.pointerId === e.pointerId && end(false);
   const key = (ev: KeyboardEvent) => {
     if (ev.key !== 'Escape') return;
     ev.preventDefault();
@@ -187,7 +244,7 @@ export async function startSiblingReorder(ctx: ReorderContext, e: React.PointerE
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('pointercancel', cancelPointer);
   window.addEventListener('blur', cancel);
   window.addEventListener('keydown', key, true);
 }
