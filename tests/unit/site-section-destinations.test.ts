@@ -167,6 +167,27 @@ describe('the way to Deployment and API endpoints (#2141)', () => {
     }
   });
 
+  it('leads to the Shopify store as it is, turning nothing on, and is the host’s (#4224)', async () => {
+    const SHOPIFY: EditorDestination = { kind: 'siteSection', section: 'site-shopify' };
+    expect(destinationLabel(SHOPIFY)).toBe('Go to Shopify store');
+    dest.openEditorDestination(SHOPIFY);
+    await settle();
+    expect(saved).toEqual([]);
+    expect(store.getState().modal).toBeNull();
+    expect([store.getState().workspace, store.getState().leftTab, store.getState().siteSettingsGroup]).toEqual([
+      'site',
+      'site',
+      'commerce'
+    ]);
+    expect(guestReaches(SHOPIFY, 'collaborator', starter())).toBe(false);
+    store.setState({ remote: { ...store.getState().remote, phase: 'admitted' }, modal: { kind: 'export' }, workspace: null });
+    dest.openEditorDestination(SHOPIFY);
+    await settle();
+    expect(saved).toEqual([]);
+    expect(store.getState().toasts.at(-1)?.text).toBe('Shopify is set on the project’s own computer.');
+    expect(store.getState().workspace).toBeNull();
+  });
+
   it('is the host’s: a guest is told so, and its Developer mode stays as it is', async () => {
     expect(guestReaches(DEPLOYMENT, 'collaborator', starter())).toBe(false);
     expect(guestReaches(ENDPOINTS, 'collaborator', starter())).toBe(false);
