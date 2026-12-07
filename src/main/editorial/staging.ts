@@ -371,6 +371,8 @@ export interface EditorialStaging {
    * Rejects when a folder a receipt needs is not there.
    */
   settle(): Promise<void>;
+  /** The same for the owner's replies kept to be sent: on the disk for good before any is sent. */
+  settleReplies(): Promise<void>;
   /** A staged proposal, or null when there is none (or none that can be read). */
   proposal(ref: SubmissionRef): Promise<StagedProposal | null>;
   /** Every staged proposal that can be read, oldest first. Writes nothing: a project with none has no folder for them. */
@@ -710,8 +712,13 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       return serial(async () => {
         for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('proposals'), folderOf('receipts')]) await syncDir(at);
         // A submission without pictures leaves no folder for them; one taken before any delivery was kept, none for those.
-        for (const kind of ['media', 'deliveries', 'replies'] as const)
+        for (const kind of ['media', 'deliveries'] as const)
           await syncDir(folderOf(kind)).catch((e: unknown) => (missing(e) ? undefined : Promise.reject(e as Error)));
+      });
+    },
+    settleReplies() {
+      return serial(async () => {
+        for (const at of [dir, join(dir, '.siteorigin'), root, folderOf('replies')]) await syncDir(at);
       });
     },
     async proposal(ref) {

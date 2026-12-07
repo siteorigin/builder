@@ -268,7 +268,7 @@ export interface EditorialKeyStore {
    */
   rebind(copy: WorkingCopy): Promise<void>;
   /** Keep `grant` for the project's mailbox, in place of any kept under its ID. Only from the bound working copy. */
-  putGrant(copy: WorkingCopy, grant: StoredGrant): Promise<void>;
+  putGrant(copy: WorkingCopy, grant: StoredGrant, check?: (was: StoredGrant | undefined) => void): Promise<void>;
   /** Record that the relay has the mailbox now. Only from the bound working copy. */
   markProvisioned(copy: WorkingCopy): Promise<void>;
   /**
@@ -449,7 +449,7 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         m.workingCopy = await workingCopyOf(copy);
       });
     },
-    putGrant(copy, grant) {
+    putGrant(copy, grant, check) {
       const checked = GRANT_SCHEMA.safeParse(grant);
       if (!checked.success) return Promise.reject(new EditorialKeyError('That is not a grant the app can keep.'));
       return change(async (all) => {
@@ -458,6 +458,8 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
           throw new EditorialKeyError('That grant belongs to another mailbox.');
         const id = grantIdOf(checked.data);
         const at = m.grants.findIndex((g) => grantIdOf(g) === id);
+        // Asked in turn with every other change: what it replaces, as it is now.
+        check?.(at < 0 ? undefined : m.grants[at]);
         if (at < 0 && m.grants.length >= MAX_GRANTS) throw new EditorialKeyError('This mailbox has as many grants as it can hold.');
         if (at < 0) m.grants.push(checked.data);
         else m.grants[at] = checked.data;

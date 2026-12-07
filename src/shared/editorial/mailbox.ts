@@ -138,6 +138,11 @@ export type MailboxRoute = MailboxOperation | typeof MAILBOX_WATCH;
 export const WATCH_HANDSHAKE_MS = 30_000;
 /** The most wakeup sockets one mailbox holds open, answered or not. */
 export const MAX_WATCH_SOCKETS = 4;
+/**
+ * The most a mailbox keeps attached of every state, closing ones too (a peer can leave a close unanswered): past it, a
+ * new one is refused before it is accepted, and the owner's sync lists the inbox on its own time until there is room.
+ */
+export const MAX_ATTACHED_WATCH_SOCKETS = 4 * MAX_WATCH_SOCKETS;
 /** A wakeup socket's keepalive (shared/live/keepalive.ts): the relay answers the ping without waking the mailbox. */
 export const WATCH_PING = '{"type":"wake:ping"}';
 export const WATCH_PONG = '{"type":"wake:pong"}';

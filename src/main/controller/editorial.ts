@@ -152,26 +152,33 @@ export class EditorialService {
     if (!running) throw new Error('No project with a contributor mailbox is open.');
     const a = await this.keys.authority(running.copy);
     if (!a || payload.mailboxId !== a.mailboxId) throw new Error('That invitation is for another mailbox.');
-    // Only ever a later generation of a grant, and never over a revocation the relay has not had: a reissue replaces
-    // the grant's one record here, and what it replaced must be out of use first.
-    const { grantId, generation } = payload.grant.scope;
-    const was = a.grants.find((g) => g.registration.header.grant.grantId === grantId);
-    if (was && was.registration.header.grant.generation >= generation)
-      throw new Error('That grant was issued at this generation or a later one already.');
-    if (was?.revoked && !was.revokeConfirmed) throw new Error('The relay has not been told of that grant’s revocation yet.');
-    // The trust an approval under way rests on changes with it.
-    this.fence.changed();
     const link = await createInvitation(payload, a.owner.signing);
-    await this.keys.putGrant(running.copy, {
-      registration: link.registration,
-      briefs: payload.assignments.map((x) => x.brief),
-      ...(name ? { name } : {}),
-      deviceKey: null,
-      claimedBefore: null,
-      revoked: false,
-      policy: NO_TRUST,
-      unregistered: link.sealed
-    });
+    const { generation } = payload.grant.scope;
+    // The trust an approval under way rests on changes with it, in the same turn as the change is queued: an approval
+    // that starts after this reads the grants once it has landed.
+    this.fence.changed();
+    await this.keys.putGrant(
+      running.copy,
+      {
+        registration: link.registration,
+        briefs: payload.assignments.map((x) => x.brief),
+        ...(name ? { name } : {}),
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST,
+        unregistered: link.sealed
+      },
+      // Asked in turn with every other change to the grants: only ever a later generation of a grant, and never over a
+      // revocation the relay has not had, since a reissue replaces the grant's one record here and what it replaced
+      // must be out of use first.
+      (was) => {
+        if (!was) return;
+        if (was.registration.header.grant.generation >= generation)
+          throw new Error('That grant was issued at this generation or a later one already.');
+        if (was.revoked && !was.revokeConfirmed) throw new Error('The relay has not been told of that grant’s revocation yet.');
+      }
+    );
     running.sync.wake();
     return { fragment: link.fragment };
   }

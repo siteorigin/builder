@@ -280,6 +280,27 @@ describe('grants', () => {
       world.editor.device.publicKey
     );
 
+    // A check asked in turn sees the grant as it is then, after every change queued before it; one that refuses keeps
+    // nothing, and two that would replace the same record see each other.
+    const seen: (boolean | undefined)[] = [];
+    const replaced = store().putGrant(site, { ...grant(writer, world.writer.device.publicKey), revoked: false }, (was) => {
+      seen.push(was?.revoked);
+      throw new Error('Not this one.');
+    });
+    await expect(replaced).rejects.toThrow('Not this one.');
+    expect(seen).toEqual([true]);
+    expect(
+      (await store().authority(site))!.grants.find((g) => g.registration.header.grant.grantId === world.writer.scope.grantId)?.revoked
+    ).toBe(true);
+    const firstOnly = (was: StoredGrant | undefined) => {
+      if (was && !was.revoked) throw new Error('Issued already.');
+    };
+    const both = await Promise.allSettled([
+      store().putGrant(site, grant(writer), firstOnly),
+      store().putGrant(site, grant(writer), firstOnly)
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+
     // Never one of another mailbox's, nor one that is not a grant, nor from a copy.
     const elsewhere = { ...writer, header: { ...writer.header, mailboxId: newId() } };
     await expect(store().putGrant(site, grant(elsewhere))).rejects.toThrow(/another mailbox/);

@@ -200,7 +200,8 @@ export function createMailboxClient(opts: MailboxClientOptions): MailboxClient {
     } catch (e) {
       throw new MailboxRequestError('network', response.status, `The relay’s answer was cut off: ${(e as Error).message}`);
     }
-    if (text === null) throw new MailboxRequestError('protocol', response.status, 'The relay’s answer was too large.');
+    if (text === null)
+      throw new MailboxRequestError(response.status >= 500 ? 'network' : 'protocol', response.status, 'The relay’s answer was too large.');
     let json: unknown = null;
     if (text) {
       try {

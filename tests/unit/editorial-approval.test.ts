@@ -584,6 +584,28 @@ describe('an unattended approval', () => {
     expect(digest).not.toBe(other);
   });
 
+  it.each([
+    ['the start mark', 'this', 'other'],
+    ['the acceptance', 'other', 'this']
+  ] as const)('finishes nothing when only %s is of this payload', async (_which, start, accepted) => {
+    const other = 'Q'.repeat(43);
+    const { ref, digest } = await received(TRUSTED);
+    await staging.claimAutoStart({
+      ...ref,
+      payloadDigest: start === 'this' ? digest : other,
+      grantId: world.writer.scope.grantId,
+      generation: 1,
+      decisionId: null,
+      deploy: false,
+      at: 1
+    });
+    await staging.putOutcome({ ...ref, payloadDigest: accepted === 'this' ? digest : other, result: 'accepted', reasons: [], at: 2 });
+    const d = deps();
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(d.calls).toEqual([]);
+    expect(await staging.reply(ref)).toBeNull();
+  });
+
   it('sends no acceptance for an accepted outcome no unattended start marked', async () => {
     const { ref, digest } = await received(TRUSTED);
     await staging.putOutcome({ ...ref, payloadDigest: digest, result: 'accepted', reasons: [], at: 2 });
@@ -622,6 +644,8 @@ describe('an unattended approval', () => {
     expect(d.calls).toEqual(['replied']);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
     expect(await staging.reply(ref)).not.toBeNull();
+    // No deploy was due, so none is recorded as not known.
+    expect(await staging.deploy(ref)).toBeNull();
   });
 
   it('takes an entry whose save landed before what failed as accepted, not interrupted', async () => {
@@ -638,6 +662,42 @@ describe('an unattended approval', () => {
     await considerUnattended(d, ref.mailboxId, ref.submissionId);
     expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
     expect(d.calls).toEqual(['replied']);
+  });
+
+  it('leaves the deploy of an entry whose save landed before what failed for the next publish, never not known', async () => {
+    const { ref, digest } = await received({ autoAccept: true, autoDeploy: { bindingId: 'b1' } });
+    const d = deps({
+      approveEntry: async () => {
+        await staging.putDecision(
+          { ...ref, payloadDigest: digest, decision: 'approve', outcome: 'updated', collectionId: 'c', entryId: 'e', at: 2 },
+          () => true
+        );
+        throw new Error('The journal could not be removed.');
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'accepted' });
+    expect(d.deploy).not.toHaveBeenCalled();
+    expect(await staging.deploy(ref)).toMatchObject({
+      result: 'next-publish',
+      reason: 'The approval’s save did not finish cleanly, so the site was not deployed.'
+    });
+  });
+
+  it('keeps a save that failed with a decision of another payload on record interrupted', async () => {
+    const { ref } = await received(TRUSTED);
+    const d = deps({
+      approveEntry: async () => {
+        await staging.putDecision(
+          { ...ref, payloadDigest: 'Q'.repeat(43), decision: 'approve', outcome: 'updated', collectionId: 'c', entryId: 'e', at: 2 },
+          () => true
+        );
+        throw new Error('The journal could not be removed.');
+      }
+    });
+    await considerUnattended(d, ref.mailboxId, ref.submissionId);
+    expect(await staging.outcome(ref)).toMatchObject({ result: 'interrupted' });
+    expect(d.calls).toEqual([]);
   });
 
   it('saves nothing begun under one hold of the lease once it is another, though the lease is held again', async () => {

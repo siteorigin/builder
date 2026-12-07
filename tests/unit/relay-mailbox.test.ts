@@ -1098,9 +1098,12 @@ describe('an acknowledgement that never reached the relay', () => {
       // The first acknowledgement is lost on the way.
       const base = relayTransport(relay);
       let dropped = 0;
+      const asked: string[] = [];
       const transport: MailboxTransport = {
         ...base,
         fetch: async (url, init) => {
+          const op = /\/(lease\/\w+|inbox\/ack)$/.exec(url)?.[1];
+          if (op) asked.push(op);
           if (url.includes('inbox/ack') && !dropped++) throw new TypeError('fetch failed');
           return base.fetch(url, init);
         }
@@ -1125,6 +1128,9 @@ describe('an acknowledgement that never reached the relay', () => {
       await until(async () => (await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status === 404);
       expect(dropped).toBe(2);
       expect(staged).toBe(1);
+      // A lease taken is renewed at once, so its time is known before anything is acknowledged with it.
+      expect(asked.slice(0, 2)).toEqual(['lease/acquire', 'lease/renew']);
+      expect(asked.indexOf('inbox/ack')).toBeGreaterThan(1);
       await sync.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });

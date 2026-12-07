@@ -27,6 +27,7 @@ import {
   MAILBOX_WATCH,
   mailboxPath,
   MAX_SMALL_REQUEST_BYTES,
+  MAX_ATTACHED_WATCH_SOCKETS,
   MAX_WATCH_SOCKETS,
   REGISTER_DATA_SCHEMA,
   requestDigest,
@@ -140,6 +141,8 @@ export class EditorialMailbox extends DurableObject<Env> {
     // None for a mailbox never made here.
     if (!this.store.exists()) return mailboxResponse(refuse(404, 'no_mailbox'));
     this.sweepWatchers(now);
+    if (this.ctx.getWebSockets().length >= MAX_ATTACHED_WATCH_SOCKETS)
+      return mailboxResponse(refuse(429, 'rate_limited', { retryAfter: WATCH_HANDSHAKE_MS / 1000 }));
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ origin, mailboxId, openedAt: now, holderId: null } satisfies WatchAttachment);

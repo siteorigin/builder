@@ -308,8 +308,20 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
     landed =
       proposal.brief.target === 'entry' ? await deps.approveEntry(receipt, proposal, still) : await deps.approvePage(ref, proposal, still);
   } catch (e) {
-    // An entry that landed before what failed is accepted, and finished as any stop's is.
-    if (await entryLanded().catch(() => false)) return finish(await outcome('accepted', []));
+    // An entry that landed before what failed is accepted, and finished as any stop's is; its deploy, never begun, waits
+    // for the next publish.
+    if (await entryLanded().catch(() => false)) {
+      if (bindingId)
+        await staging.putDeploy({
+          mailboxId,
+          submissionId,
+          result: 'next-publish',
+          reason: 'The approval’s save did not finish cleanly, so the site was not deployed.',
+          deployId: null,
+          at: now()
+        });
+      return finish(await outcome('accepted', []));
+    }
     await outcome('interrupted', [`The approval stopped: ${(e as Error).message}`]);
     return;
   }

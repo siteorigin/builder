@@ -148,19 +148,24 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
   const unsayable = new Set<string>();
   /** Replies the relay refused for good, in this opening: not sent again until the next. */
   const unsendable = new Set<string>();
-  /** Lease operations, one at a time: a renewal never races an acknowledgement with the token it replaces. */
+  /**
+   * Lease operations, one at a time: a renewal never races an acknowledgement with the token it replaces, nor the
+   * lease being taken again.
+   */
   let leaseQueue: Promise<unknown> = Promise.resolve();
-  const withLease = <T>(f: (l: Lease) => Promise<T>): Promise<T> => {
-    const run = leaseQueue.then(() => {
-      if (!lease || !client || !held()) throw new LeaseLost();
-      return f(lease);
-    });
+  const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
+    const run = leaseQueue.then(f);
     leaseQueue = run.then(
       () => undefined,
       () => undefined
     );
     return run;
   };
+  const withLease = <T>(f: (l: Lease) => Promise<T>): Promise<T> =>
+    inTurn(() => {
+      if (!lease || !client || !held()) throw new LeaseLost();
+      return f(lease);
+    });
   const live = () => {
     if (stopped) throw new Stopped();
   };
@@ -229,46 +234,55 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
   };
 
   /** Take the lease, renew it while it is held, and hold the wakeup socket for it. */
-  const takeLease = async (c: MailboxClient) => {
-    const asked = performance.now();
-    const taken = await c.acquireLease(holderId);
-    latest = taken.lease;
-    live();
-    lease = taken.lease;
-    leaseUntil = asked + CONSUMER_LEASE_MS - LEASE_MARGIN_MS;
-    holds++;
-    renewer = setInterval(() => {
-      // One renewal at a time: a slow one is never queued behind by more.
-      if (renewing) return;
-      renewing = true;
-      void withLease(async (l) => {
-        try {
+  const takeLease = (c: MailboxClient) =>
+    inTurn(async () => {
+      const taken = await c.acquireLease(holderId);
+      latest = taken.lease;
+      live();
+      // Renewed at once: a lease this holder had already comes back with whatever time it had left, which is not known
+      // here, and a renewal's time is.
+      const asked = performance.now();
+      const renewed = (await c.renewLease(taken.lease)).lease;
+      latest = renewed;
+      live();
+      lease = renewed;
+      leaseUntil = asked + CONSUMER_LEASE_MS - LEASE_MARGIN_MS;
+      const period = ++holds;
+      const over = () => {
+        // Only this hold's: a later one is left as it is.
+        if (holds !== period) return;
+        dropLease();
+        wake();
+      };
+      renewer = setInterval(() => {
+        // One renewal at a time: a slow one is never queued behind by more.
+        if (renewing) return;
+        renewing = true;
+        void withLease(async (l) => {
           const at = performance.now();
-          const renewed = (await c.renewLease(l)).lease;
-          latest = renewed;
-          if (lease) {
-            lease = renewed;
+          try {
+            const next = (await c.renewLease(l)).lease;
+            latest = next;
+            if (holds !== period || !lease) return;
+            // Renewed only after the hold could have lapsed at the relay: that hold is over, and the lease is taken again.
+            if (performance.now() >= leaseUntil) return over();
+            lease = next;
             leaseUntil = at + CONSUMER_LEASE_MS - LEASE_MARGIN_MS;
+          } catch (e) {
+            // Lost, or not known to be held: nothing more is acknowledged with it until it is taken again (by the same
+            // holder, which has it back as it stands should the relay still hold it for this opening).
+            log(`editorial sync: lease renewal failed: ${(e as Error).message}`);
+            over();
           }
-        } catch (e) {
-          // Lost, or not known to be held: nothing more is acknowledged with it until it is taken again (by the same
-          // holder, which has it back as it stands should the relay still hold it for this opening).
-          log(`editorial sync: lease renewal failed: ${(e as Error).message}`);
-          dropLease();
-          wake();
-        }
-      })
-        .catch(() => {
-          // Past its time before it could be renewed: taken again.
-          dropLease();
-          wake();
         })
-        .finally(() => (renewing = false));
-    }, RENEW_MS);
-    renewer.unref?.();
-    openWatch(c);
-    deps.event?.({ kind: 'holding' });
-  };
+          // Past its time before it could be renewed: taken again.
+          .catch(over)
+          .finally(() => (renewing = false));
+      }, RENEW_MS);
+      renewer.unref?.();
+      openWatch(c);
+      deps.event?.({ kind: 'holding' });
+    });
 
   /** Fresh from the key store each time: a grant revoked or reissued meanwhile is seen at once. */
   const authorityNow = async (): Promise<EditorialAuthority> => {
@@ -341,13 +355,23 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     // and the files are still exactly that. Nothing is fetched or made again.
     const before = await deps.staging.delivery({ mailboxId: a.mailboxId, kind: 'submission', messageId: r.messageId });
     if (before && before.relay.digest === r.digest && before.staged && (await verifyDelivery(a.owner.signing.publicKey, before))) {
-      const still = await deps.staging.stagedFiles({ mailboxId: a.mailboxId, submissionId: context.submissionId, payloadDigest: r.digest });
-      if (still && still.proposal === before.staged.proposal && canonicalJson(still.media) === canonicalJson(before.staged.media)) {
+      const same = async () => {
+        const files = await deps.staging.stagedFiles({
+          mailboxId: a.mailboxId,
+          submissionId: context.submissionId,
+          payloadDigest: r.digest
+        });
+        return !!files && files.proposal === before.staged!.proposal && canonicalJson(files.media) === canonicalJson(before.staged!.media);
+      };
+      if (await same()) {
         live();
         await deps.staging.settle();
-        deps.event?.({ kind: 'submission', submissionId: context.submissionId });
-        await acknowledge(c, r);
-        return;
+        // Asked again once that is done: still this folder's to take, and the files still those signed for.
+        if ((await authorityNow()).mailboxId === a.mailboxId && (await same())) {
+          deps.event?.({ kind: 'submission', submissionId: context.submissionId });
+          await acknowledge(c, r);
+          return;
+        }
       }
     }
     // Exactly the chunks its signed envelope describes, each fetched by its place: openSubmission checks every frame.
@@ -495,6 +519,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         try {
           await (r.kind === 'submission' ? takeSubmission(c, r) : takeDecision(c, r));
         } catch (e) {
+          // The connection's trouble is never the message's, whatever it looked like.
+          if (e instanceof MailboxRequestError && passing(e)) throw e;
           if (!(e instanceof Refused) && !aboutMessage(e)) throw e;
           const reason = (e as Error).message;
           refused.delete(key);
@@ -520,7 +546,7 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     if (!waiting.length) return;
     // On the disk for good before the relay has it: a reply sent and then lost to a power cut would be sealed again,
     // as another decision.
-    await deps.staging.settle();
+    await deps.staging.settleReplies();
     for (const reply of waiting) {
       if (stopped) return;
       if (await deps.staging.sent({ mailboxId, decisionId: reply.envelope.context.decisionId })) continue;
@@ -581,7 +607,9 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
         log(`editorial sync: the relay was not told of grant ${grantId} yet: ${(e as Error).message}`);
         // Refused for good (an invitation that lapsed while it waited, a generation another replaced): not asked again
         // in this opening.
-        if (e instanceof MailboxRequestError && !passing(e) && e.status >= 400 && e.status < 500) unsayable.add(key);
+        // A quota full for now (pending submissions) is passing too.
+        if (e instanceof MailboxRequestError && !passing(e) && e.code !== 'quota_exceeded' && e.status >= 400 && e.status < 500)
+          unsayable.add(key);
       }
     }
   };
