@@ -78,7 +78,8 @@ const showAt = async (size) => {
   await win.locator('.toolbar').getByRole('radio', { name: size, exact: true }).click();
   await eventually(async () => {
     const width = await frame.locator('body').evaluate(() => innerWidth);
-    assert.ok(size === 'Phone' ? width < 768 : width >= 1024, `the canvas shows ${size}: ${width}px`);
+    const wide = { Phone: width < 768, Tablet: width >= 768 && width < 1024, Desktop: width >= 1024 };
+    assert.ok(wide[size], `the canvas shows ${size}: ${width}px`);
   }, 15000);
 };
 
@@ -138,14 +139,22 @@ try {
     assert.ok(r.y + r.height <= l.y + 2, `Column 2 is above Column 1 on a phone: ${JSON.stringify([l, r])}`);
   }, 30000);
   await win.screenshot({ path: join(OUT, 'column-2-first-on-phone.png') });
-  await showAt('Desktop');
-  await eventually(async () => {
-    const [l, r] = [await boxOf(left), await boxOf(right)];
-    assert.ok(Math.abs(l.y - r.y) < 2 && l.x + l.width <= r.x, `in its own place on desktop: ${JSON.stringify([l, r])}`);
-  }, 30000);
+  for (const size of ['Tablet', 'Desktop']) {
+    await showAt(size);
+    await eventually(async () => {
+      const [l, r] = [await boxOf(left), await boxOf(right)];
+      assert.ok(Math.abs(l.y - r.y) < 2 && l.x + l.width <= r.x, `in its own place on ${size}: ${JSON.stringify([l, r])}`);
+    }, 30000);
+  }
   assert.deepEqual((await page()).nodes[gridId].children, columns, 'Order moves nothing in the document');
+  // History catches up just after the change, so Undo waits for it.
+  await eventually(async () => assert.equal(await applied(), before + 2, 'Order was one change'), 15000);
   await undo();
-  await eventually(async () => assert.equal(await applied(), before + 1, 'Order was one change'), 15000);
+  await eventually(async () => {
+    assert.equal(await applied(), before + 1);
+    assert.equal((await page()).nodes[right].styles?.phone?.order, undefined);
+  }, 15000);
+  await shown();
 
   step(
     'Insert fills the selected first column; a plain click on the second selects it, and Insert fills that: one change, and one Undo, each'

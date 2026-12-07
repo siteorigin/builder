@@ -28,7 +28,7 @@ import { variantOptions } from '@shared/variants';
 import { variantProp } from '@shared/component-names';
 import { CUSTOM_DIR } from '@shared/component-paths';
 import { designPublishesTable } from './table';
-import { fail, instancesOf, findParent, subtreeIds, displayName, getNode, childLists, codePlacesClass } from './tree';
+import { fail, instancesOf, findParent, subtreeIds, displayName, getNode, childLists, mayPlaceClass } from './tree';
 import { clone } from './install';
 import { usesState, bindingSlots, enclosingList, normalizeProperties } from './schema';
 import { slotDecl, takesComponent, slotAccepts } from './slots';
@@ -461,21 +461,6 @@ function rootControls(state: ProjectState, node: InstanceNode): { styleControls?
   const controls = def?.kind === 'code' ? listed?.filter((c) => c !== 'parallax') : listed;
   // Kept as listed, an empty list included: it offers only Hidden on a placement, never every property.
   return controls ? { styleControls: [...controls] } : {};
-}
-
-/**
- * Inside a component's design, a code component's root takes styles only through the class it places (its inner parts
- * take theirs through the part classes): root styles that would no longer apply are refused rather than quietly lost.
- * Code may place its class in ways not read here (from its props object, or passed on with the rest of them), so it is
- * refused only when it plainly does not.
- */
-export function mayPlaceClass(def: ComponentDefinition): boolean {
-  if (codePlacesClass(def)) return true;
-  const src = (def.source ?? '').replace(/<style\b[\s\S]*?<\/style>/g, '');
-  if (/\.\s*class\b|\[\s*['"`]class['"`]\s*\]|\$\$(rest)?props\b/.test(src)) return true;
-  // Passed on with the rest of its props (`let { …, ...rest } = $props()`, then `{...rest}` on an element).
-  const rest = src.match(/\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}\s*=\s*\$props\(\)/)?.[1];
-  return !!rest && new RegExp(`\\{\\s*\\.\\.\\.\\s*${rest.replace(/\$/g, '\\$')}\\s*\\}`).test(src);
 }
 
 function refuseCodeRootStylesInto(state: ProjectState, tree: NodeTree, ids: string[]) {

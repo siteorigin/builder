@@ -71,7 +71,6 @@ import { FormChoiceSource } from '../FormChoiceSource';
 import {
   instancesOf,
   codeTakesOverrides,
-  codePlacesClass,
   codeImportantProps,
   entranceCapable,
   shellMenus,
@@ -1420,8 +1419,7 @@ export function InstanceInspector({
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
-            // Only code that places its `class` has a box here that Order can move.
-            orderedChild={styledPart === 'root' && codePlacesClass(def) && isOrderedChild(state, selection, scope)}
+            orderedChild={styledPart === 'root' && isOrderedChild(state, selection, scope)}
             measured={styledPart === 'root'}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}

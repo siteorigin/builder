@@ -261,8 +261,14 @@ describe.skipIf(!browserInstalled)('starting styles in the Inspector (#4172)', {
       .click();
     await expect.poll(async () => home(await project()).nodes[second].styles?.phone?.order).toBeUndefined();
 
-    // The Section sits in the page's own flow: no group of its Style offers it.
-    await show('n_section01');
+    // A column of a box that is no grid or stack: no group of its Style offers it.
+    const flow = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: 'n_columns01', scope: 'base', property: 'layout', value: 'block' }
+    ]).state;
+    await page.evaluate(([state, sel]) => (globalThis as unknown as Editor).show(state, sel), [
+      flow,
+      { owner, instancePath: [], nodeId: second }
+    ] as const);
     await expect.poll(() => page.locator('.style-group').count()).toBeGreaterThan(0);
     for (const toggle of await page.locator('.style-group-toggle[aria-expanded="false"]').all()) await toggle.click();
     expect(await row('order').count()).toBe(0);

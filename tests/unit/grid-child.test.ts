@@ -638,6 +638,29 @@ describe('whether Order moves an element', () => {
     expect(withChildProps(ten, false, false)).toEqual(ten);
   });
 
+  it('leads a grid item’s added Layout group together with the spans', () => {
+    const props = withChildProps(['paddingBlock', 'background'], true, true)!.map((id) => STYLE_PROP_MAP[id]);
+    const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false, gridChild: true });
+    expect(groups[0].g).toBe('layout');
+    expect(groups[0].visible.map((p) => p.id)).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'order']);
+  });
+
+  it('is offered for code only where its root takes the placement’s styles', () => {
+    const s = site();
+    const stack = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    const placed = s.insert({ parentId: stack, componentId: 'layout.section' });
+    const state = structuredClone(s.state);
+    const def = state.components[s.placed(placed).definitionId];
+    Object.assign(def, { kind: 'code', owner: 'project', tree: undefined });
+    const offered = (source: string) => {
+      def.source = source;
+      return isOrderedChild(state, s.ref(placed), 'base');
+    };
+    expect(offered('<script>let { class: cls } = $props();</script><div class={cls}></div>')).toBe(true);
+    expect(offered('<script>let { so_o } = $props();</script><div class={so_o?.root}></div>')).toBe(true);
+    expect(offered('<script>let { so_o } = $props();</script><div><h2 class={so_o?.title}></h2></div>')).toBe(false);
+  });
+
   it('shows with the Layout group closed on a column, which leads with that group', () => {
     const groups = styleRowGroups(
       styleSetFor({ kind: 'element' })!.map((id) => STYLE_PROP_MAP[id]),
@@ -653,7 +676,11 @@ describe('whether Order moves an element', () => {
     const nested = s.insert({ parentId: stack, componentId: 'layout.section' });
     s.style(item, 'order', -1, 'phone');
     const plan = planStylePaste(s.state, captureStyle(s.state, s.ref(item))!, s.ref(nested), 'every');
+    expect(partStyleControls(s.defOf(nested), 'root') ?? []).not.toContain('order');
     expect(plan.rows.find((r) => r.property === 'order')).toMatchObject({ status: 'change' });
+    expect(plan.operations).toContainEqual(
+      expect.objectContaining({ type: 'node.setStyle', nodeId: nested, partId: 'root', scope: 'phone', property: 'order', value: -1 })
+    );
   });
 
   it('takes only whole numbers, which are all a browser reads', () => {
@@ -669,8 +696,9 @@ describe('whether Order moves an element', () => {
     const second = s.insert({ parentId: grid, primitive: 'stack' });
     s.style(second, 'order', -1, 'phone');
     const css = generateProject(s.state).get('src/lib/siteorigin/styles/site.css')!;
-    const media = css.indexOf('@media (max-width: 767.98px)');
-    expect(css.indexOf('order: -1')).toBeGreaterThan(media);
-    expect(css.match(/(?<![\w-])order: -1/g)).toHaveLength(1);
+    const blocks = css.split('@media').filter((block) => /(?<![\w-])order:/.test(block));
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatch(/^ \(max-width: 767\.98px\)/);
+    expect(blocks[0].match(/(?<![\w-])order: -?\d+/g)).toEqual(['order: -1']);
   });
 });
