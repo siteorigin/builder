@@ -126,7 +126,7 @@ describe.skipIf(!browserInstalled)('Per-corner radius (#4521)', { timeout: 60_00
 
   it('lists the corners under Corner radius, each showing the radius in use', async () => {
     await open({ styles: { base: { radius: '12px', radiusStartEnd: '2px', radiusEndEnd: '0' } } });
-    const rows = await page.locator('[data-prop]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.prop));
+    const rows = await page.evaluate<string[]>("[...document.querySelectorAll('[data-prop]')].map((e) => e.getAttribute('data-prop'))");
     expect(rows).toEqual(['radius', 'radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd']);
     expect(await page.locator('[data-prop="radiusStartStart"] .style-label').textContent()).toBe('Top left');
     expect(await showing('radiusStartStart')).toBe('12px');

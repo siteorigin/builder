@@ -71,6 +71,7 @@ import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, se
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
 import {
+  cornerOverruled,
   allSizesReach,
   containerUnder,
   readStyleNumber,
@@ -807,13 +808,7 @@ export function StyleControls({
     // own corner in that rule still comes after.
     const here = corner ? { ...(designSizesWin ? inherited?.[at(scope)] : undefined), ...own, [p.id]: undefined } : {};
     const kept = designSizesWin ? inherited?.[at(scope)]?.[p.id] : undefined;
-    // Editing a look, a stronger layer (a placement's own change) can set the corner over this rule.
-    const overruled =
-      corner &&
-      ownIndex >= 0 &&
-      read.cascadeLayers.some(
-        (l) => l.strength > cascadeLayers[ownIndex].strength && [at('base'), at(preview)].some((k) => l.styles?.[k]?.[p.id] !== undefined)
-      );
+    const overruled = corner && cornerOverruled({ layers: read.cascadeLayers, ownLayer: ownIndex, prop: p.id, scope, state, preview });
     const shows =
       kept !== undefined && corner
         ? ({ value: kept, from: 'design' } as const)

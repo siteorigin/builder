@@ -13,7 +13,7 @@ import {
   styleToCss,
   validateStyleValue
 } from '@shared/styles';
-import { styleUnder } from '../../src/renderer/src/lib/style-source';
+import { cornerOverruled, styleUnder } from '../../src/renderer/src/lib/style-source';
 
 describe('per-corner radius', () => {
   it('writes each corner as its logical CSS longhand, from a length or a radius style', () => {
@@ -67,6 +67,9 @@ describe('per-corner radius', () => {
       }
     ]);
     expect(sized.base?.radiusStartStart).toBeUndefined();
+    // One that still wins at some size is.
+    const some = cascadeStyles([{ styles: { base: { radiusStartStart: '20px' }, phone: { radius: '4px' } }, strength: 1 }]);
+    expect(some.base?.radiusStartStart).toBe('20px');
   });
 
   it('keeps the cascade when layers are folded into one element', () => {
@@ -84,6 +87,26 @@ describe('per-corner radius', () => {
     expect(String(custom.base?.customCss).indexOf('border-start-start-radius: 2px')).toBeGreaterThan(
       String(custom.base?.customCss).indexOf('border-radius: 12px')
     );
+  });
+
+  it('defers a look’s corner to a stronger placement only where its rule applies', () => {
+    const overruled = (placement: object, scope: 'base' | 'phone' | 'cq-narrow', state: 'hover' | null = null) =>
+      cornerOverruled({
+        layers: [
+          { styles: { base: { radius: '12px' } }, strength: 1 },
+          { styles: placement, strength: 2 }
+        ],
+        ownLayer: 0,
+        prop: 'radiusStartStart',
+        scope,
+        state,
+        preview: 'desktop'
+      });
+    expect(overruled({ base: { radiusStartStart: '2px' } }, 'phone')).toBe(true);
+    expect(overruled({ desktop: { radiusStartStart: '2px' } }, 'base')).toBe(false);
+    expect(overruled({ 'cq-narrow': { radiusStartStart: '2px' } }, 'cq-narrow')).toBe(true);
+    expect(overruled({ base: { radiusStartStart: '2px' } }, 'base', 'hover')).toBe(true);
+    expect(overruled({ base: { radiusEndEnd: '2px' } }, 'base')).toBe(false);
   });
 
   it('drops a hover corner a stronger hover radius beats', () => {
@@ -108,5 +131,11 @@ describe('per-corner radius', () => {
       { styles: { 'cq-narrow': { radius: '18px' } }, strength: 2 }
     ]);
     expect(out).toEqual({ 'cq-narrow': { radius: '18px' } });
+    // A stronger corner over a weaker radius keeps both.
+    const kept = flattenContainers([
+      { styles: { 'cq-narrow': { radius: '18px' } }, strength: 1 },
+      { styles: { 'cq-narrow': { radiusStartStart: '2px' } }, strength: 2 }
+    ]);
+    expect(kept).toEqual({ 'cq-narrow': { radius: '18px', radiusStartStart: '2px' } });
   });
 });
