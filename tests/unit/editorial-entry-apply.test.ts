@@ -105,14 +105,18 @@ async function setup() {
   );
   expect(r.error?.message).toBeUndefined();
   const staging = createEditorialStaging(dir);
+  const imported: string[] = [];
   const deps = {
     session: s,
     staging,
-    importImage: (fileName: string, bytes: Buffer, known: Parameters<typeof importImageBytes>[3]) =>
-      importImageBytes(dir, fileName, bytes, known),
+    importImage: (fileName: string, bytes: Buffer, known: Parameters<typeof importImageBytes>[3]) => {
+      imported.push(fileName);
+      return importImageBytes(dir, fileName, bytes, known);
+    },
+    current: () => true,
     now: () => 1_780_000_000_000
   };
-  return { dir, s, staging, deps };
+  return { dir, s, staging, deps, imported };
 }
 
 /**
@@ -188,7 +192,7 @@ const records = (dir: string, kind: string) =>
 
 describe('deciding a new entry', () => {
   it('accepts it as a draft entry, promoting only the picture it places, and records the decision once', async () => {
-    const { dir, s, staging, deps } = await setup();
+    const { dir, s, staging, deps, imported } = await setup();
     const before = images(s.state).length;
     const { ref } = await stage(
       s,
@@ -217,6 +221,7 @@ describe('deciding a new entry', () => {
     });
     expect(made.authors).toEqual([{ authorId: 'au_ana1' }]);
     // One picture promoted, placed twice; the unplaced attachment stays staged.
+    expect(imported).toEqual(['photo-0.jpg']);
     expect(images(s.state)).toHaveLength(before + 1);
     const promoted = images(s.state).find((a) => a.id === made.featuredImage)!;
     expect(made.body).toEqual([{ type: 'image', assetId: promoted.id, alt: 'Stalls', caption: 'Morning' }]);
@@ -237,15 +242,37 @@ describe('deciding a new entry', () => {
     const { s, staging, deps } = await setup();
     const { ref } = await stage(s, staging, null, (d) => (d.title = 'Autumn fair'));
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'created' });
-    expect(stories(s)[editorialEntryId(ref)].draft).toBe(false);
+    expect(stories(s)[editorialEntryId(ref)]).toMatchObject({ title: 'Autumn fair', draft: false });
     expect(Object.keys(publishedState(s.state).collections.stories.entries)).toContain(editorialEntryId(ref));
+  });
+
+  it('promotes one picture for two attachments of the same bytes', async () => {
+    const { s, staging, deps, imported } = await setup();
+    const photo = await jpeg(90);
+    const before = images(s.state).length;
+    const { ref } = await stage(
+      s,
+      staging,
+      null,
+      (d, [a, b]) => {
+        d.title = 'Twins';
+        d.featuredImage = { source: { attachmentId: a }, alt: 'One' };
+        d.body = [{ type: 'image', image: { source: { attachmentId: b }, alt: 'Two' } }];
+      },
+      [photo, photo]
+    );
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'created' });
+    const made = stories(s)[editorialEntryId(ref)];
+    expect(images(s.state)).toHaveLength(before + 1);
+    expect(made.body).toEqual([{ type: 'image', assetId: made.featuredImage, alt: 'Two' }]);
+    expect(imported).toHaveLength(2);
   });
 });
 
 describe('deciding a revision', () => {
   it('keeps a published entry’s accepted revision staged, the live page as it was, until it is approved', async () => {
     const { dir, s, staging, deps } = await setup();
-    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
+    const { ref, brief } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
     const revision = s.revision;
     const live = structuredClone(stories(s).en_live1);
     expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({
@@ -256,7 +283,15 @@ describe('deciding a revision', () => {
     expect(s.revision).toBe(revision);
     expect(stories(s).en_live1).toEqual(live);
     expect(Object.keys(publishedState(s.state).collections.stories.entries)).toContain('en_live1');
-    expect(await staging.accepted(ref)).toMatchObject({ entryId: 'en_live1', collectionId: 'stories' });
+    expect(await staging.accepted(ref)).toEqual({
+      mailboxId: ref.mailboxId,
+      submissionId: ref.submissionId,
+      payloadDigest: ref.payloadDigest,
+      collectionId: 'stories',
+      entryId: 'en_live1',
+      baseDigest: brief.baseDigest,
+      at: 1_780_000_000_000
+    });
     expect(records(dir, 'decisions')).toEqual([]);
 
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'updated' });
@@ -270,9 +305,12 @@ describe('deciding a revision', () => {
 
   it('changes a draft entry in place, and publishes it when approved', async () => {
     const { s, staging, deps } = await setup();
-    const first = await stage(s, staging, 'en_plan1', (d) => (d.excerpt = 'The plan.'));
+    const first = await stage(s, staging, 'en_plan1', (d) => {
+      d.excerpt = 'The plan.';
+      d.values = { subtitle: 'For June' };
+    });
     expect(await decideEntryProposal(deps, first.ref, 'accept-draft')).toMatchObject({ status: 'updated' });
-    expect(stories(s).en_plan1).toMatchObject({ excerpt: 'The plan.', draft: true });
+    expect(stories(s).en_plan1).toMatchObject({ excerpt: 'The plan.', values: { subtitle: 'For June' }, draft: true });
     const second = await stage(s, staging, 'en_plan1', (d) => (d.title = 'Summer plans'));
     expect(await decideEntryProposal(deps, second.ref, 'approve')).toMatchObject({ status: 'updated' });
     expect(stories(s).en_plan1).toMatchObject({ title: 'Summer plans', excerpt: 'The plan.', draft: false });
@@ -280,15 +318,25 @@ describe('deciding a revision', () => {
 
   it('lands nothing over a place the host changed too, and says how each place stands', async () => {
     const { dir, s, staging, deps } = await setup();
-    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Writer’s title'));
+    const { ref } = await stage(s, staging, 'en_live1', (d) => {
+      d.title = 'Writer’s title';
+      d.excerpt = 'Writer’s summary.';
+    });
     await s.apply(
-      { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Host’s title' }] },
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Host’s title', excerpt: 'Host’s summary.' }
+        ]
+      },
       { label: 'Retitle' }
     );
     const revision = s.revision;
     expect(await decideEntryProposal(deps, ref, 'approve')).toEqual({
       status: 'conflict',
-      conflicts: [{ path: 'title', base: 'Spring open day', current: 'Host’s title', proposed: 'Writer’s title', conflict: true }]
+      conflicts: [
+        { path: 'title', base: 'Spring open day', current: 'Host’s title', proposed: 'Writer’s title', conflict: true },
+        { path: 'excerpt', base: 'What we saw.', current: 'Host’s summary.', proposed: 'Writer’s summary.', conflict: true }
+      ]
     });
     expect(s.revision).toBe(revision);
     expect(records(dir, 'intents')).toEqual([]);
@@ -309,6 +357,7 @@ describe('a decision stopped part way', () => {
       [await jpeg(10)]
     );
     expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'created' });
+    expect(await staging.intent(ref)).toMatchObject({ decision: 'approve', mode: 'create', entryId: editorialEntryId(ref) });
     const count = { images: images(s.state).length, entries: Object.keys(stories(s)).length, revision: s.revision };
     // The app stopped after the project was saved, before the decision was recorded.
     rmSync(join(dir, EDITORIAL_DIR, 'decisions'), { recursive: true });
@@ -340,6 +389,48 @@ describe('a decision stopped part way', () => {
     expect(stories(s).en_live1.title).toBe('Spring open day');
     expect(await decideEntryProposal(deps, ref, 'approve', { again: true })).toMatchObject({ status: 'updated' });
     expect(stories(s).en_live1.title).toBe('Spring open day, 2026');
+  });
+
+  it('records what this decision found, never what an earlier try meant to do', async () => {
+    const { s, staging, deps } = await setup();
+    // The draft holds the proposal as it is; an Approve stopped after its intent, before anything was saved.
+    const { ref } = await stage(s, staging, 'en_plan1', () => undefined);
+    await staging.putIntent({ ...ref, decision: 'approve', collectionId: 'stories', entryId: 'en_plan1', mode: 'update', at: 1 });
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'interrupted' });
+    expect(stories(s).en_plan1.draft).toBe(true);
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'unchanged' });
+    expect(await staging.decision(ref)).toMatchObject({ decision: 'accept-draft', outcome: 'unchanged' });
+    expect(stories(s).en_plan1.draft).toBe(true);
+  });
+
+  it('takes back its own intent when the entry goes while its pictures are promoted', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(
+      s,
+      staging,
+      'en_live1',
+      (d, [placed]) => (d.featuredImage = { source: { attachmentId: placed }, alt: 'Hall' }),
+      [await jpeg(30)]
+    );
+    const importing = deps.importImage;
+    deps.importImage = async (...args) => {
+      await s.apply({ operations: [{ type: 'entry.remove', collectionId: 'stories', entryId: 'en_live1' }] }, { label: 'Remove' });
+      return importing(...args);
+    };
+    const result = await decideEntryProposal(deps, ref, 'approve');
+    expect(result).toMatchObject({ status: 'refused' });
+    expect(records(dir, 'intents')).toEqual([]);
+    expect(records(dir, 'decisions')).toEqual([]);
+  });
+
+  it('writes nothing once the project is no longer open', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
+    const revision = s.revision;
+    deps.current = () => false;
+    expect(await decideEntryProposal(deps, ref, 'approve')).toEqual({ status: 'refused', reason: 'The project is no longer open.' });
+    expect(s.revision).toBe(revision);
+    expect(records(dir, 'intents')).toEqual([]);
   });
 
   it('gives a library picture whose file went its file back, rather than adding it again', async () => {
@@ -381,12 +472,17 @@ describe('the editorial grant in a session', () => {
     const { s } = await setup();
     const grant = { target: { kind: 'entry' as const, collectionId: 'stories', entryId: 'en_live1', mode: 'update' as const }, assets: [] };
     const operations: EditOperation[] = [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Changed' }];
-    const ai = await s.apply({ operations }, { label: 'AI', source: 'ai', editorialSync: grant });
-    expect(ai.error).toMatchObject({ code: 'SCOPE_MISMATCH' });
+    for (const opts of [{ source: 'ai' as const }, { source: 'system' as const }, {}, { source: 'user' as const, guestName: 'Guest' }]) {
+      const refused = await s.apply({ operations }, { label: 'Not the host', ...opts, editorialSync: grant });
+      expect(refused.error, JSON.stringify(opts)).toMatchObject({ code: 'SCOPE_MISMATCH' });
+    }
+    // An edit saved as steps is refused before it gets so far.
+    expect((await s.apply({ operations }, { label: 'Steps', source: 'user', steps: ['a'], editorialSync: grant })).ok).toBe(false);
     const slug = await s.apply(
       { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', slug: 'moved' }] },
-      { label: 'Move', editorialSync: grant }
+      { label: 'Move', source: 'user', editorialSync: grant }
     );
+    expect(slug.error?.message).toMatch(/slug/);
     expect(slug.error).toMatchObject({ code: 'SCOPE_MISMATCH' });
     expect(stories(s).en_live1).toMatchObject({ title: 'Spring open day', slug: 'spring-open-day' });
   });

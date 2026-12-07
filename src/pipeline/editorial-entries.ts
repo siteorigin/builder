@@ -738,11 +738,12 @@ export type EntryProposalPlan =
       operation(promoted: ReadonlyMap<string, string>): Op<'entry.create'> | Op<'entry.update'>;
     };
 
-/** The library picture with exactly these bytes, if the library has one: what an attachment promoted before became. */
+/**
+ * The library picture with exactly these bytes, if the library has one: what an attachment promoted before became, and
+ * the one the importer reuses (the first with them), so what is planned is what lands.
+ */
 const libraryPicture = (state: ProjectState, p: ProposalPicture): AssetRecord | undefined =>
-  Object.values(state.assets.assets)
-    .filter((a) => a.kind === 'image' && a.hash === p.hash && a.mime === p.mediaType)
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+  Object.values(state.assets.assets).find((a) => a.hash === p.hash && a.mime === p.mediaType);
 
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
 
@@ -828,7 +829,7 @@ function fieldDrift(state: ProjectState, d: FieldDescriptor, f: CollectionFieldS
     x.kind === 'reference'
       ? { kind: x.kind, collectionId: x.collectionId, multiple: !!x.multiple }
       : x.kind === 'list'
-        ? { kind: x.kind, cells: x.fields.map((c) => [c.name, c.kind]) }
+        ? { kind: x.kind, cells: x.fields.map((c) => `${c.name}:${c.kind}`).sort() }
         : { kind: x.kind };
   return now && same(shape(now), shape(d)) ? null : `The field “${d.label}” has changed since the brief was written.`;
 }
@@ -874,8 +875,11 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   };
   /** The change tried on a copy: the entry it leaves, or why the project refuses it. */
   const attempt = (op: EditOperation, attachments: readonly string[]): { entry: EntryDoc } | { reason: string } => {
-    const added = attachments.map((id) => promoted.get(id)!).filter((a) => !own(state.assets.assets, a.id));
-    const ops: EditOperation[] = [...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation), op];
+    // Each picture once, however many attachments hold its bytes.
+    const added = new Map(
+      attachments.map((id) => promoted.get(id)!).flatMap((a) => (own(state.assets.assets, a.id) ? [] : [[a.id, a] as const]))
+    );
+    const ops: EditOperation[] = [...[...added.values()].map((asset) => ({ type: 'asset.add', asset }) as EditOperation), op];
     for (const o of ops) {
       const v = validateOperation(o);
       if (!v.ok) return { reason: v.message };
@@ -920,7 +924,17 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const now = projectEntry(entry, scope);
   // A taxonomy the proposal leaves out stays as the entry has it.
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));
-  const changed = paths.filter((p) => !same(proposedAt(p), at(base, p)));
+  // The proposal as the project would keep it (its title trimmed, its text joined up as the editor joins it): a place the
+  // writer left as it was, only written another way, is no change of theirs, and never a conflict with the host's.
+  const whole = attempt(entryOperation(target, brief, draft, paths, entry, undefined, assetOf), placed(paths));
+  const kept = 'entry' in whole ? projectEntry(whole.entry, scope) : null;
+  const keptAt = (p: string) =>
+    p.startsWith('terms.') && at(draft, p) === undefined
+      ? at(base, p)
+      : kept && !kept.unavailable.has(p)
+        ? at(kept.draft, p)
+        : at(draft, p);
+  const changed = paths.filter((p) => !same(proposedAt(p), at(base, p)) && !same(keptAt(p), at(base, p)));
   if (changed.includes('title') && !draft.title.trim()) return refused('The submission has no title.');
   const schema = schemaDrift(changed);
   if (schema) return refused(schema);
@@ -930,6 +944,10 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   const tried = attempt(op, placed(changed));
   if ('reason' in tried) return refused(tried.reason);
   const expected = projectEntry(tried.entry, scope);
+  // A value the project would keep in a form no brief can show (text joined up past a brief's limits) could be checked
+  // against neither the entry nor a retry: refused, never landed unseen.
+  const hidden = changed.find((p) => expected.unavailable.has(p));
+  if (hidden) return refused(`As the project would keep it, the proposal could not be checked. ${expected.unavailable.get(hidden)}`);
   // What would change: a path the proposal changes whose value, as the project would keep it, is not what the entry holds.
   const effective = changed.filter((p) => now.unavailable.has(p) || !same(at(expected.draft, p), at(now.draft, p)));
   const drift: EntryConflict[] = drifted

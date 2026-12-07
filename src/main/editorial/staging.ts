@@ -218,6 +218,11 @@ export interface EditorialStaging {
   putIntent(record: DecisionIntent): Promise<DecisionIntent>;
   putDecision(record: DecisionRecord): Promise<DecisionRecord>;
   putAccepted(record: AcceptedRevision): Promise<AcceptedRevision>;
+  /**
+   * Take back the intent of a decision known not to have landed (every try of it refused before anything was saved),
+   * so a later decision is not told an earlier one may have.
+   */
+  withdrawIntent(ref: SubmissionRef): Promise<void>;
   /** The record kept for a submission, or null when there is none (or none that can be read). */
   intent(ref: SubmissionRef): Promise<DecisionIntent | null>;
   decision(ref: SubmissionRef): Promise<DecisionRecord | null>;
@@ -474,6 +479,17 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     putIntent: (record) => putRecord('intents', INTENT_SCHEMA, record),
     putDecision: (record) => putRecord('decisions', DECISION_SCHEMA, record),
     putAccepted: (record) => putRecord('accepted', ACCEPTED_SCHEMA, record),
+    withdrawIntent: (ref) =>
+      serial(async () => {
+        if (!refOk(ref) || !(await folders('intents', false))) return;
+        const at = join(folderOf('intents'), recordSlot('intent', ref));
+        const st = await fs.lstat(at).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
+        if (!st) return;
+        if (st.isSymbolicLink() || !st.isDirectory())
+          throw new EditorialStagingError('A staged record is not a folder of the project’s own.');
+        await fs.rm(at, { recursive: true, force: true });
+        await syncDir(folderOf('intents'));
+      }),
     intent: (ref) => readRecord('intents', INTENT_SCHEMA, ref),
     decision: (ref) => readRecord('decisions', DECISION_SCHEMA, ref),
     accepted: (ref) => readRecord('accepted', ACCEPTED_SCHEMA, ref),

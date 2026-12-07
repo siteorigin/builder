@@ -343,7 +343,16 @@ describe('planning a proposal', () => {
       expect(op).not.toHaveProperty(k);
     // An empty byline credits no one, never the collection's default.
     const anonymous = await planEntryProposal(state, input(brief, { ...draft, credits: [] }, { pictures: [picture('att-1')] }));
-    expect(anonymous.status === 'apply' && anonymous.operation(new Map()).authors).toBe(null);
+    expect(anonymous.status).toBe('apply');
+    // Approved, it goes straight onto the website.
+    expect(anonymous.status === 'apply' && anonymous.operation(new Map())).toMatchObject({ authors: null, draft: false });
+    // Two attachments of the same bytes are one picture.
+    const twin = { ...picture('att-2'), hash: picture('att-1').hash };
+    const both = await planEntryProposal(
+      state,
+      input(brief, { ...draft, featuredImage: { source: { attachmentId: 'att-2' }, alt: 'Twin' } }, { pictures: [picture('att-1'), twin] })
+    );
+    expect(both.status === 'apply' && both.attachments).toEqual(['att-1', 'att-2']);
     // A new entry needs a title.
     expect(await planEntryProposal(state, input(brief, { ...draft, title: '  ' }))).toEqual({
       status: 'refused',
@@ -397,6 +406,19 @@ describe('planning a proposal', () => {
       status: 'conflict',
       conflicts: [{ path: 'title', base: 'Spring open day', current: 'Spring fair', proposed: 'Spring open day, 2026', conflict: true }]
     });
+
+    // The title the writer left as it was, only spaced another way, is no change of theirs: the host's stands.
+    const respaced = { ...structuredClone(brief.snapshot), title: ' Spring open day ', excerpt: 'What the writer saw.' } as EntryDraft;
+    const kept = await planEntryProposal(both, input(brief, respaced));
+    expect(kept.status === 'apply' && kept.operation(new Map())).toEqual({
+      type: 'entry.update',
+      collectionId: 'stories',
+      entryId: 'en_story1',
+      excerpt: 'What the writer saw.'
+    });
+    expect(kept.status === 'apply' && kept.drift).toEqual([
+      { path: 'title', base: 'Spring open day', current: 'Spring fair', proposed: ' Spring open day ', conflict: false }
+    ]);
   });
 
   it('finds a proposal already landed and changes nothing again', async () => {
@@ -407,6 +429,7 @@ describe('planning a proposal', () => {
     if (plan.status !== 'apply') throw new Error(plan.status);
     const landed = run(state, plan.operation(new Map()));
     expect(entry(landed, 'en_story1').title).toBe('Spring open day, 2026');
+    expect(entry(landed, 'en_story1').values.notes).toEqual([{ type: 'p', spans: [{ text: 'Bring a hat.' }] }]);
     expect(await planEntryProposal(landed, input(brief, draft))).toEqual({
       status: 'unchanged',
       target: { kind: 'entry', collectionId: 'stories', entryId: 'en_story1', mode: 'update' }
@@ -420,6 +443,7 @@ describe('planning a proposal', () => {
     const approved = await planEntryProposal(state, input(brief, draft));
     expect(approved.status === 'apply' && approved.operation(new Map())).toMatchObject({ title: 'Open plan', draft: false });
     const accepted = await planEntryProposal(state, input(brief, draft, { decision: 'accept-draft' }));
+    expect(accepted.status).toBe('apply');
     expect(accepted.status === 'apply' && accepted.operation(new Map())).not.toHaveProperty('draft');
     // Approving a draft that holds the proposal already still publishes it.
     const same = await planEntryProposal(state, input(brief, structuredClone(brief.snapshot) as EntryDraft));
@@ -441,6 +465,20 @@ describe('planning a proposal', () => {
       status: 'refused',
       reason: 'The field “Pinned” has changed since the brief was written.'
     });
+
+    // A list whose cells only moved round still takes the rows it offered.
+    const facts = state.collections.stories.settings.fields.facts as { fields: Record<string, unknown> };
+    const reordered = run(state, {
+      type: 'collection.update',
+      collectionId: 'stories',
+      fields: {
+        ...state.collections.stories.settings.fields,
+        facts: { ...facts, fields: { photo: facts.fields.photo, text: facts.fields.text } }
+      }
+    } as EditOperation);
+    const refacted = structuredClone(rated.snapshot) as EntryDraft;
+    refacted.values = { ...refacted.values, facts: [{ id: 'r1', values: { text: 'Free entry, all day' } }] };
+    expect((await planEntryProposal(reordered, input(rated, refacted))).status).toBe('apply');
   });
 
   it('refuses what the project would refuse, before anything lands', async () => {
@@ -448,6 +486,14 @@ describe('planning a proposal', () => {
     draft.excerpt = 'x'.repeat(400);
     const plan = await planEntryProposal(state, input(brief, draft));
     expect(plan.status).toBe('refused');
+  });
+
+  it('refuses text the project would keep in a form no brief can show, rather than landing it unseen', async () => {
+    const { state, brief, draft } = await assigned();
+    // Each run fits a brief; joined up as the editor joins them, the one run they make does not.
+    draft.body = [{ type: 'p', spans: [{ text: 'a'.repeat(11_000) }, { text: 'b'.repeat(11_000) }] }];
+    const plan = await planEntryProposal(state, input(brief, draft));
+    expect(plan).toMatchObject({ status: 'refused', reason: expect.stringMatching(/could not be checked/) });
   });
 });
 
@@ -490,5 +536,14 @@ describe('the editorial grant', () => {
       )
     ).toMatch(/changes one entry/);
     expect(editorialSyncRefusal(state, [{ type: 'page.remove', pageId: 'home' } as EditOperation], grant())).toMatch(/changes one entry/);
+    const recording = { type: 'asset.add', asset: { ...(image('as_new') as { asset: object }).asset, kind: 'audio', mime: 'audio/mpeg' } };
+    expect(editorialSyncRefusal(state, [recording as EditOperation, update()], grant())).toMatch(/only pictures/);
+    // A new entry's byline is always named, so the collection's default author is never added by omission.
+    const created = (over: Record<string, unknown> = {}) => [
+      { type: 'entry.create', collectionId: 'stories', entryId: 'en_new1', title: 'New', ...over } as EditOperation
+    ];
+    const newGrant = grant({ entryId: 'en_new1', mode: 'create' });
+    expect(editorialSyncRefusal(state, created(), newGrant)).toMatch(/byline/);
+    expect(editorialSyncRefusal(state, created({ authors: null }), newGrant)).toBeNull();
   });
 });

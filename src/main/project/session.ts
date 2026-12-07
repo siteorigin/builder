@@ -2063,7 +2063,14 @@ export class ProjectSession extends EventEmitter {
           // a guest's, a sync's or steps of an edit, and only the entry and pictures it was granted.
           if (opts.editorialSync) {
             const editorial =
-              opts.source === 'ai' || opts.runId || opts.asking || opts.sourceSync || opts.guest || opts.guestName || opts.steps
+              opts.source !== 'user' ||
+              opts.runId ||
+              opts.asking ||
+              opts.sourceSync ||
+              opts.guest ||
+              opts.guestName ||
+              opts.guard ||
+              opts.steps
                 ? 'Only the host’s decision lands a contributor’s proposal.'
                 : editorialSyncRefusal(this.state, ops, opts.editorialSync);
             if (editorial)

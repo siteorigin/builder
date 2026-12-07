@@ -68,6 +68,8 @@ export interface DecisionDeps {
    * library had it already (the same bytes, its file given back when it had gone), as every other import does.
    */
   importImage(fileName: string, bytes: Buffer, known: AssetRecord[]): Promise<{ record: AssetRecord; existing: boolean }>;
+  /** Whether the project the decision began in is still the one open, and wanted: nothing is written once it is not. */
+  current(): boolean;
   now?: () => number;
 }
 
@@ -86,20 +88,24 @@ const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png',
 /** An attachment's file name for the library: its own name, with the extension of what it is. */
 const fileNameOf = (name: string, mediaType: string) => `${name.replace(/\.[^.]*$/, '').trim() || 'Contributor photo'}${EXT[mediaType]}`;
 
-/** Each submission's decisions, one at a time: two never race to land it. */
-const queues = new Map<string, Promise<unknown>>();
-function serial<T>(key: string, f: () => Promise<T>): Promise<T> {
-  const run = (queues.get(key) ?? Promise.resolve()).then(f);
-  const tail = run.then(
-    () => undefined,
-    () => undefined
+/**
+ * A project's decisions, one at a time: two never race to land one submission, or to promote the same picture for two
+ * (each would write its own file, one of them left over).
+ */
+const queues = new WeakMap<DecisionSession, Promise<unknown>>();
+function serial<T>(session: DecisionSession, f: () => Promise<T>): Promise<T> {
+  const run = (queues.get(session) ?? Promise.resolve()).then(f);
+  queues.set(
+    session,
+    run.then(
+      () => undefined,
+      () => undefined
+    )
   );
-  queues.set(key, tail);
-  void tail.then(() => {
-    if (queues.get(key) === tail) queues.delete(key);
-  });
   return run;
 }
+
+const CLOSED: EntryDecisionResult = { status: 'refused', reason: 'The project is no longer open.' };
 
 /**
  * Land the host's `decision` about the staged entry proposal `ref`. `again`: the host says to land a decision an
@@ -111,7 +117,7 @@ export function decideEntryProposal(
   decision: EntryDecision,
   opts: { again?: boolean } = {}
 ): Promise<EntryDecisionResult> {
-  return serial(`${ref.mailboxId}\n${ref.submissionId}`, () => decide(deps, ref, decision, opts.again === true));
+  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true));
 }
 
 async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecision, again: boolean): Promise<EntryDecisionResult> {
@@ -144,93 +150,115 @@ async function decide(deps: DecisionDeps, ref: ReceiptRef, decision: EntryDecisi
       at: now()
     });
 
+  // An intent this call wrote, withdrawn when every try of it is known to have been refused (nothing saved): an apply
+  // that throws may have saved, and keeps it.
   let intended = false;
-  for (let i = 0; i < TRIES; i++) {
-    const revision = session.revision;
-    const plan = await planEntryProposal(session.state, {
-      brief,
-      draft: body.draft,
-      decision,
-      newEntryId: editorialEntryId(ref),
-      pictures: proposal.attachments
-    });
-    if (plan.status === 'refused' || plan.status === 'conflict') return plan;
-    const intent = await staging.intent(ref);
-    if (plan.status === 'unchanged') {
-      // The project holds the decision already: an earlier try's, whose record was lost, says what was decided.
-      const kept = await record(plan.target, 'unchanged', intent?.decision ?? decision);
-      return kept.outcome === 'unchanged' ? { status: 'unchanged', target: plan.target } : { status: 'decided', record: kept };
-    }
-    const { target } = plan;
-    // A published entry stays on the website as it is: the revision is accepted, and kept here until it is approved.
-    if (decision === 'accept-draft' && plan.published === true) {
-      await staging.putAccepted({
-        mailboxId: ref.mailboxId,
-        submissionId: ref.submissionId,
-        payloadDigest: ref.payloadDigest,
-        collectionId: target.collectionId,
-        entryId: target.entryId,
-        baseDigest: brief.baseDigest,
-        at: now()
-      });
-      return { status: 'staged', target };
-    }
-    if (intent && !intended && !again) return { status: 'interrupted', target };
-    if (!intended) {
-      await staging.putIntent({
-        mailboxId: ref.mailboxId,
-        submissionId: ref.submissionId,
-        payloadDigest: ref.payloadDigest,
+  let checked = false;
+  const result = await land();
+  if (intended && result.status !== 'created' && result.status !== 'updated' && result.status !== 'unchanged')
+    await staging.withdrawIntent(ref);
+  return result;
+
+  async function land(): Promise<EntryDecisionResult> {
+    for (let i = 0; i < TRIES; i++) {
+      if (!deps.current()) return CLOSED;
+      const revision = session.revision;
+      const state = session.state;
+      const plan = await planEntryProposal(state, {
+        brief,
+        draft: body.draft,
         decision,
-        collectionId: target.collectionId,
-        entryId: target.entryId,
-        mode: target.mode,
-        at: now()
+        newEntryId: editorialEntryId(ref),
+        pictures: proposal!.attachments
       });
-      intended = true;
-    }
-    const landed = await session.withImport(async (): Promise<ApplyResult | EntryDecisionResult> => {
-      // Only the pictures the change places, each once: an attachment it no longer uses stays staged.
-      const known = Object.values(session.state.assets.assets);
-      const added: AssetRecord[] = [];
-      const promoted = new Map<string, string>();
-      for (const id of plan.attachments) {
-        let made: { record: AssetRecord; existing: boolean };
-        try {
-          const picture = await staging.media(ref, id);
-          made = await deps.importImage(fileNameOf(picture.name, picture.mediaType), picture.data, known);
-        } catch (e) {
-          return { status: 'refused', reason: (e as Error).message };
-        }
-        if (!made.existing && !added.some((a) => a.id === made.record.id)) {
-          added.push(made.record);
-          known.push(made.record);
-        }
-        promoted.set(id, made.record.id);
+      if (plan.status === 'refused' || plan.status === 'conflict') return plan;
+      if (!deps.current()) return CLOSED;
+      if (plan.status === 'unchanged') {
+        // The project holds what this decision asks for already (an earlier try's change, whose record was lost, or the
+        // host's own): recorded as this decision, which changed nothing.
+        const kept = await record(plan.target, 'unchanged', decision);
+        return kept.outcome === 'unchanged' && kept.decision === decision
+          ? { status: 'unchanged', target: plan.target }
+          : { status: 'decided', record: kept };
       }
-      const operations: EditOperation[] = [
-        ...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation),
-        plan.operation(promoted)
-      ];
+      const { target } = plan;
+      // A published entry stays on the website as it is: the revision is accepted, and kept here until it is approved.
+      if (decision === 'accept-draft' && plan.published === true) {
+        await staging.putAccepted({
+          mailboxId: ref.mailboxId,
+          submissionId: ref.submissionId,
+          payloadDigest: ref.payloadDigest,
+          collectionId: target.collectionId,
+          entryId: target.entryId,
+          baseDigest: brief.baseDigest,
+          at: now()
+        });
+        return { status: 'staged', target };
+      }
+      if (!checked) {
+        const earlier = await staging.intent(ref);
+        if (earlier && !again) return { status: 'interrupted', target };
+        checked = true;
+      }
+      // Only an intent of this call's is ever withdrawn: an earlier one may stand for a change that landed.
+      if (!intended && !(await staging.intent(ref))) {
+        await staging.putIntent({
+          mailboxId: ref.mailboxId,
+          submissionId: ref.submissionId,
+          payloadDigest: ref.payloadDigest,
+          decision,
+          collectionId: target.collectionId,
+          entryId: target.entryId,
+          mode: target.mode,
+          at: now()
+        });
+        intended = true;
+      }
+      // Named as the entry is now: it may go while its pictures are promoted, and the save then says so.
       const title =
-        brief.mode === 'create' ? body.draft.title.trim() : session.state.collections[target.collectionId].entries[target.entryId].title;
-      return session.apply(
-        { operations, expectedRevision: revision },
-        {
-          label: decision === 'approve' ? `Approve “${title}”` : `Accept “${title}” as a draft`,
-          source: 'user',
-          editorialSync: { target, assets: added.map((a) => a.id) }
+        target.mode === 'create' ? body.draft.title.trim() : state.collections[target.collectionId].entries[target.entryId].title;
+      const landed = await session.withImport(async (): Promise<ApplyResult | EntryDecisionResult> => {
+        // Only the pictures the change places, each once: an attachment it no longer uses stays staged.
+        const known = Object.values(session.state.assets.assets);
+        const added: AssetRecord[] = [];
+        const promoted = new Map<string, string>();
+        for (const id of plan.attachments) {
+          if (!deps.current()) return CLOSED;
+          let made: { record: AssetRecord; existing: boolean };
+          try {
+            const picture = await staging.media(ref, id);
+            made = await deps.importImage(fileNameOf(picture.name, picture.mediaType), picture.data, known);
+          } catch (e) {
+            return { status: 'refused', reason: (e as Error).message };
+          }
+          if (!made.existing && !added.some((a) => a.id === made.record.id)) {
+            added.push(made.record);
+            known.push(made.record);
+          }
+          promoted.set(id, made.record.id);
         }
-      );
-    });
-    if ('status' in landed) return landed;
-    if (landed.ok) {
-      await record(target, target.mode === 'create' ? 'created' : 'updated', decision);
-      return { status: target.mode === 'create' ? 'created' : 'updated', target, revision: landed.revision, drift: plan.drift };
+        const operations: EditOperation[] = [
+          ...added.map((asset) => ({ type: 'asset.add', asset }) as EditOperation),
+          plan.operation(promoted)
+        ];
+        return session.apply(
+          { operations, expectedRevision: revision },
+          {
+            label: decision === 'approve' ? `Approve “${title}”` : `Accept “${title}” as a draft`,
+            source: 'user',
+            editorialSync: { target, assets: added.map((a) => a.id) }
+          }
+        );
+      });
+      if ('status' in landed) return landed;
+      if (landed.ok) {
+        await record(target, target.mode === 'create' ? 'created' : 'updated', decision);
+        return { status: target.mode === 'create' ? 'created' : 'updated', target, revision: landed.revision, drift: plan.drift };
+      }
+      // The project moved on while the pictures were promoted: planned again against it.
+      if (landed.error?.code === 'STALE_REVISION') continue;
+      return { status: 'refused', reason: landed.error?.message ?? 'The proposal could not be saved.' };
     }
-    // The project moved on while the pictures were promoted: planned again against it.
-    if (landed.error?.code === 'STALE_REVISION') continue;
-    return { status: 'refused', reason: landed.error?.message ?? 'The proposal could not be saved.' };
+    return { status: 'busy' };
   }
-  return { status: 'busy' };
 }

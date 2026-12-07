@@ -63,6 +63,8 @@ export function editorialSyncRefusal(state: ProjectState, ops: readonly EditOper
     return 'A decision writes only the entry its brief named.';
   const extra = Object.keys(last).find((k) => !CONTENT_KEYS.has(k) && (last as Record<string, unknown>)[k] !== undefined);
   if (extra) return `A decision does not change an entry’s ${extra}.`;
+  // A new entry's byline is the proposal's, none included: never the collection's default author by omission.
+  if (last.type === 'entry.create' && last.authors === undefined) return 'A decision names the new entry’s byline.';
   if (last.type === 'entry.update') {
     const entry = state.collections?.[target.collectionId]?.entries?.[target.entryId];
     if (!entry || !Object.hasOwn(state.collections[target.collectionId].entries, target.entryId))
