@@ -308,7 +308,8 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await page.keyboard.press('Shift+Enter');
     await expect.poll(saved).toContain('A five-gallon pot\\n');
     await page.keyboard.press('Enter');
-    await page.keyboard.type('Read our soil guide.');
+    // As one edit, so it is one undo step however slowly the page runs.
+    await insert('Read our soil guide.');
     await expect.poll(saved).toBe(JSON.stringify([...quote, ...para('Read our soil guide.')]));
     expect(await page.locator('#writer .post-body').innerHTML()).toBe(
       '<blockquote>A five-gallon pot</blockquote><p>Read our soil guide.</p>'
