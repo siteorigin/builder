@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { EditOperation } from '@shared/ops';
 import { appCss } from './control-heights';
 import { run, seoSite } from './fixtures/seo-site';
+import { seoDocuments } from '../../src/renderer/src/lib/seo-view';
 // Imported only so a change to the view reaches this test through the import graph (test:changed runs the tests a
 // branch's changes reach). The page bundles them for the browser below.
 import '../../src/renderer/src/panels/SeoView.tsx?raw';
@@ -100,6 +101,9 @@ const project = run(
     } as EditOperation;
   })
 );
+
+/** Every document, in the sidebar's order. */
+const KEYS = seoDocuments(project).flatMap((g) => g.documents.map((d) => d.key));
 
 /** The page's own, for what runs in it: the tests are typed without the DOM. */
 type El = {
@@ -201,7 +205,7 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><button id="after">After the view</button><script>${BRIDGE}</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -241,84 +245,142 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
     );
   });
 
+  const rowIndex = async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex');
+  const frames = () =>
+    page.evaluate(() => {
+      const page = globalThis as unknown as { requestAnimationFrame(f: () => void): number };
+      return new Promise<void>((r) => page.requestAnimationFrame(() => page.requestAnimationFrame(r)));
+    });
+
   it('moves over every document in the sidebar with the arrows, Home and End, drawn or not', async () => {
     await mount();
+    const [before, last] = KEYS.slice(-2);
     await page.locator('aside [data-seo="overview"]').focus();
+    expect(await page.locator(LIST.row(last)).count()).toBe(0);
     await page.keyboard.press('End');
-    const last = (await keys(LIST)).at(-1)!;
     await expect.poll(focused).toBe(last);
     expect(await inView(LIST, last)).toBe(true);
-    // Scrolled away from the focused row: it stays in the page as the list's tab stop, and Up reaches the one before.
     await scroll(LIST, 0);
-    expect(await page.locator(`aside [data-seo="${last}"]`).getAttribute('tabindex')).toBe('0');
     await page.keyboard.press('ArrowUp');
-    await expect.poll(focused).not.toBe(last);
-    expect(await inView(LIST, (await focused())!)).toBe(true);
-    await page.keyboard.press('ArrowDown');
-    await expect.poll(focused).toBe(last);
+    await expect.poll(focused).toBe(before);
+    expect(await inView(LIST, before)).toBe(true);
     await page.keyboard.press('Home');
     await expect.poll(focused).toBe('overview');
   });
 
-  it('brings the chosen document’s row into view in the sidebar', async () => {
+  it('keeps the focused row in the page as the list’s one tab stop, wherever the list is scrolled', async () => {
     await mount();
-    expect(await page.locator(`aside [data-seo="${entry(40)}"]`).count()).toBe(0);
+    const key = KEYS[3];
+    await page.locator(LIST.row(key)).focus();
+    await scroll(LIST, 'end');
+    await expect.poll(() => page.locator(LIST.row(KEYS[6])).count()).toBe(0);
+    expect(await focused()).toBe(key);
+    expect(await page.locator('aside .seo-open[tabindex="0"]').getAttribute('data-seo')).toBe(key);
+  });
+
+  it('brings the chosen document’s row into view in the sidebar, its tab stop being elsewhere', async () => {
+    await mount();
+    await page.locator('aside [data-seo="overview"]').focus();
+    expect(await page.locator(LIST.row(entry(40))).count()).toBe(0);
     await set({ seoSubject: { kind: 'entry', collectionId: 'posts', entryId: id(40) } });
     await expect.poll(() => inView(LIST, entry(40))).toBe(true);
-    expect(await page.locator(`aside [data-seo="${entry(40)}"]`).getAttribute('aria-current')).toBe('true');
+    expect(await page.locator(LIST.row(entry(40))).getAttribute('aria-current')).toBe('true');
   });
 
   it('tabs through the table a row at a time, even from a row scrolled out of sight', async () => {
     await mount();
-    await page.getByRole('checkbox', { name: 'Problems only' }).focus();
     await scroll(TABLE, 'half');
+    await expect.poll(() => middleShown(TABLE)).toBe(true);
     await page.getByRole('checkbox', { name: 'Problems only' }).focus();
     await page.keyboard.press('Tab');
-    const first = await focused();
-    expect(await page.locator(`[data-seo-row="${first}"]`).getAttribute('aria-rowindex')).toBe('2');
+    await expect.poll(rowIndex).toBe('2');
     for (let i = 3; i < 20; i++) {
       await page.keyboard.press('Tab');
-      await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe(String(i));
+      await expect.poll(rowIndex).toBe(String(i));
     }
-    await scroll(TABLE, 'end');
-    await page.keyboard.press('Tab');
-    await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe('20');
-    await page.keyboard.press('Shift+Tab');
-    await expect.poll(async () => page.locator(`[data-seo-row="${await focused()}"]`).getAttribute('aria-rowindex')).toBe('19');
+    // Each way from a row the table has been scrolled far from.
+    for (const [press, to] of [
+      ['Tab', '20'],
+      ['Shift+Tab', '19']
+    ]) {
+      await scroll(TABLE, 'end');
+      await expect.poll(() => page.locator('.seo-ov-row[aria-rowindex="10"]').count()).toBe(0);
+      await page.keyboard.press(press);
+      await expect.poll(rowIndex).toBe(to);
+    }
   });
+
+  it('comes into the table from after it at its last row', async () => {
+    await mount();
+    const last = String((await total()) + 1);
+    await page.locator('#after').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(rowIndex).toBe(last);
+    await expect.poll(async () => inView(TABLE, (await focused())!)).toBe(true);
+  });
+
+  /** The first row of the table in view under its header, and where it starts. */
+  const firstRow = () =>
+    page.locator('.seo-scroll').evaluate((el) => {
+      type Boxed = El & { querySelector(s: string): Boxed; querySelectorAll(s: string): Iterable<Boxed> };
+      const box = el as unknown as Boxed;
+      const under = box.querySelector('thead th').getBoundingClientRect().bottom;
+      for (const row of box.querySelectorAll('.seo-ov-row')) {
+        const r = row.getBoundingClientRect();
+        if (r.bottom > under + 1) return { key: row.getAttribute('data-seo-row')!, top: r.top };
+      }
+      return null;
+    });
 
   it('returns Back to the row it left, far down the table, in view and focused', async () => {
     await mount();
     await scroll(TABLE, 'half');
-    await expect.poll(async () => (await keys(TABLE)).length).toBeGreaterThan(3);
-    // A row in view, past the first few kept ones.
-    let key = '';
-    for (const k of await keys(TABLE)) if (await inView(TABLE, k!)) key ||= k!;
+    await expect.poll(() => middleShown(TABLE)).toBe(true);
+    await frames();
+    const key = (await firstRow())!.key;
     await page.locator(`[data-seo-row="${key}"] .seo-ov-open`).click();
+    await expect.poll(() => page.locator('.seo-ov-table').count()).toBe(0);
     await page.getByRole('button', { name: 'Back to overview' }).click();
     await expect.poll(focused).toBe(key);
     await expect.poll(() => inView(TABLE, key)).toBe(true);
     // Re-entering the view after another panel goes back to it too.
     await set({ leftTab: 'layers' });
+    await expect.poll(() => page.locator('.seo-ov-table').count()).toBe(0);
     await set({ leftTab: 'seo' });
     await expect.poll(focused).toBe(key);
     await expect.poll(() => inView(TABLE, key)).toBe(true);
     expect(await drawn(TABLE)).toBeLessThan(50);
   });
 
-  it('narrows a scrolled table and shows it all again, with the search where it was', async () => {
+  it('keeps the search where it was as a barely scrolled table fills out again', async () => {
     await mount();
-    await scroll(TABLE, 'end');
     const search = page.getByRole('textbox', { name: 'Search by title or address' });
-    await scroll(TABLE, 0);
     await search.fill('Post 31');
     await expect.poll(total).toBeLessThan(20);
     await scroll(TABLE, 20);
+    await frames();
     await search.press('Escape');
     await expect.poll(total).toBeGreaterThan(POSTS);
+    await frames();
     // The search is still in view: a table whose head shows is not held to a row.
     expect(await page.locator(TABLE.scroller).evaluate((el) => (el as unknown as El).scrollTop)).toBeLessThanOrEqual(20);
     await expect.poll(() => drawn(TABLE)).toBeLessThan(50);
+  });
+
+  it('holds the row under the header where it is as rows above it leave', async () => {
+    await mount();
+    await scroll(TABLE, 'half');
+    await expect.poll(() => middleShown(TABLE)).toBe(true);
+    await frames();
+    const was = (await firstRow())!;
+    // The posts alone: the pages ranked above them leave.
+    const count = await total();
+    await set({ seoFilter: { query: 'Post ', scope: 'all', workspaceKey: 'w' } });
+    await expect.poll(total).toBeLessThan(count);
+    await frames();
+    const now = (await firstRow())!;
+    expect(now.key).toBe(was.key);
+    expect(Math.abs(now.top - was.top)).toBeLessThan(2);
   });
 
   it('keeps the sidebar’s place while hidden, and reveals a document chosen meanwhile', async () => {
@@ -348,7 +410,11 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
       const table = el as unknown as Sized & { querySelectorAll(s: string): Iterable<Sized> };
       return { table: table.offsetWidth, head: [...table.querySelectorAll('thead th')].map((th) => th.offsetWidth) };
     });
-    expect(sizes.head.filter(Boolean)).toHaveLength(4);
+    // The Sharing image column is the one gone, and no spacer spans columns.
+    expect(sizes.head.map(Boolean)).toEqual([true, true, true, false, true]);
+    expect(await page.locator('.seo-ov-table [data-rows-gap]').count()).toBeGreaterThan(0);
+    expect(await page.locator('.seo-ov-table [data-rows-gap] td[colspan]').count()).toBe(0);
+    expect(await page.locator('.seo-ov-table [data-rows-gap] td + td').count()).toBe(0);
     expect(Math.abs(sizes.head.reduce((a, b) => a + b, 0) - sizes.table)).toBeLessThan(3);
   });
 });

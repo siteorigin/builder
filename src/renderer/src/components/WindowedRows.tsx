@@ -224,11 +224,13 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const rowsInView = (box: HTMLElement) => {
     const top = box.getBoundingClientRect().top + box.clientTop;
     const bottom = top + box.clientHeight;
+    // A table's head stays at the view's top over the rows scrolled under it: those are not in view.
+    const covered = table ? ((own.current as HTMLElement | null)?.querySelector('thead')?.offsetHeight ?? 0) : 0;
     const out: Array<{ key: string; top: number }> = [];
     for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
       const r = child.getBoundingClientRect();
       if (r.top >= bottom) break;
-      if (r.bottom > top && r.height) out.push({ key: child.dataset.row!, top: r.top - top });
+      if (r.bottom > top + covered && r.height) out.push({ key: child.dataset.row!, top: r.top - top });
     }
     return out;
   };

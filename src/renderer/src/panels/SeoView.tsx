@@ -229,7 +229,8 @@ export function SeoPanel() {
         <h3>SEO</h3>
       </div>
       <div className="panel-body" ref={listRef} onKeyDown={onKey}>
-        <WindowedRows blocks={blocks} row={documentRow} keep={[stop, chosen]} api={rowsApi} />
+        {/* Each group's first row stays too, so no group's list is ever empty to assistive tech. */}
+        <WindowedRows blocks={blocks} row={documentRow} keep={[stop, chosen, ...listed.map((g) => g.documents[0]?.key)]} api={rowsApi} />
       </div>
     </div>
   );

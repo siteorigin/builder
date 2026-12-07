@@ -2037,6 +2037,19 @@ export const panelsInUse: Scenario = {
       const key = seoKey(post);
       await win.locator('.rail [data-rail="seo"]').click();
       await win.locator('.seo-view-holder').waitFor({ state: 'visible', timeout: 15_000 });
+      // Its list draws only the rows near its view too (#4304).
+      await win.locator('#editor-sidebar .seo-panel .panel-body').evaluate(async (el, key) => {
+        const body = el as unknown as {
+          scrollTop: number;
+          scrollHeight: number;
+          clientHeight: number;
+          querySelector(s: string): unknown;
+        };
+        for (let y = 0; y <= body.scrollHeight && !body.querySelector(`[data-seo="${key}"]`); y += Math.max(1, body.clientHeight / 2)) {
+          body.scrollTop = y;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }, key);
       await win.locator(`#editor-sidebar .seo-panel [data-seo="${key}"]`).click();
       await seoDoc(win, key).waitFor({ timeout: 15_000 });
       // Every sidebar view hidden (the SEO view's rail button pressed again), so the writer and the SEO view are both
@@ -2260,10 +2273,11 @@ export const firstShow: Scenario = {
       if (p.id === 'assets' && fixture.assets)
         expect(await win.locator(ASSET_TILES).count(), 'Assets, shown, shows none of the library’s images');
       if (p.id === 'seo') {
-        const rows = await win.locator('.seo-view [data-seo-row^="page:"]').count();
-        expect(rows === fixture.pages, `the SEO view, shown, lists ${rows} pages, not the project’s ${fixture.pages}`);
+        // The table and the sidebar draw only the rows near their views (#4304): the table says how many it holds.
+        const total = Number(await win.locator('.seo-view .seo-ov-table').getAttribute('aria-rowcount')) - 1;
+        expect(total >= fixture.pages, `the SEO view, shown, lists ${total} documents, fewer than the project’s ${fixture.pages} pages`);
         expect(
-          await win.locator(`.seo-view [data-seo-row="page:${fixture.homePageId}"]`).count(),
+          await win.locator(`#editor-sidebar .seo-panel [data-seo="page:${fixture.homePageId}"]`).count(),
           'the SEO view, shown, does not list the home page'
         );
       }

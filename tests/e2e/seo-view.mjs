@@ -153,7 +153,13 @@ const ovRow = (key) => overview.locator(`[data-seo-row="${key}"]`);
 const ovRows = () =>
   overview
     .locator('tbody .seo-ov-row')
-    .evaluateAll((els) => els.map((r) => ({ key: r.dataset.seoRow, level: r.dataset.level, draft: !!r.querySelector('th .badge') })));
+    .evaluateAll((els) =>
+      els.map((r) => ({
+        key: r.dataset.seoRow,
+        level: r.dataset.level,
+        draft: [...r.querySelectorAll('th .badge')].some((b) => b.textContent === 'Draft')
+      }))
+    );
 const pageKeys = s0.site.pageOrder.map((id) => `page:${id}`);
 const postKeys = ['archive:posts', 'entry:posts:en_spring', 'entry:posts:en_winter'];
 let rows = await ovRows();
@@ -237,7 +243,7 @@ await eventually(async () =>
     'only the rows with something to fix'
   )
 );
-assert.equal(await liveCount.textContent(), `${toFix.length} of ${rows.length} listed`, 'the live region announces the filtered count');
+assert.equal(await liveCount.textContent(), `Showing ${toFix.length} of ${rows.length}`, 'the live region announces the filtered count');
 assert.equal(await ovRow(`page:${about.id}`).count(), 0, 'About is left out');
 // Tab from Problems only reaches table rows sequentially; open a non-first row when several have problems.
 const opening = toFix[1] ?? toFix[0];
@@ -285,7 +291,7 @@ await eventually(async () =>
 // Search and scope narrow both surfaces and survive leaving and re-entering the view with a non-first focused row.
 await filter.uncheck();
 await eventually(async () =>
-  assert.equal(await liveCount.textContent(), `All ${rows.length} listed`, 'clearing the last filter announces the restored count')
+  assert.equal(await liveCount.textContent(), `Showing all ${rows.length}`, 'clearing the last filter announces the restored count')
 );
 await scopeSelect.selectOption('collection:posts');
 const postRowKeys = await eventually(async () => {
@@ -293,7 +299,7 @@ const postRowKeys = await eventually(async () => {
   assert.ok(keys.length >= 2, `collection filter lists multiple posts: ${JSON.stringify(keys)}`);
   return keys;
 });
-assert.equal(await liveCount.textContent(), `${postRowKeys.length} of ${rows.length} listed`);
+assert.equal(await liveCount.textContent(), `Showing ${postRowKeys.length} of ${rows.length}`);
 const focusedPost = postRowKeys[1];
 await ovRow(focusedPost).locator('.seo-ov-open').focus();
 await rail('layers').click();
@@ -317,7 +323,7 @@ await eventually(async () =>
     ['entry:posts:en_spring']
   )
 );
-assert.equal(await liveCount.textContent(), `1 of ${rows.length} listed`);
+assert.equal(await liveCount.textContent(), `Showing 1 of ${rows.length}`);
 await searchInput.fill('');
 await scopeSelect.selectOption('all');
 await win.screenshot({ path: join(SHOTS, 'seo-overview.png') });
