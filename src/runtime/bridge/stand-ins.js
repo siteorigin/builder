@@ -50,7 +50,7 @@ const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code']
 
 /**
  * The changes being shown, by id: { id, navigationId, entries, until, timer, grace, bars, forms }. Each entry is one new
- * element (the first of a change's new elements in its list): { spec, placed, tries, done }, `placed` holding where it
+ * element (the first of a change's new elements in its list): { spec, placed, rows, tries, done }, `placed` holding where it
  * shows, one for each place the page shows its list (a row of a repeated list, a phone and a desktop layout): the
  * stand-in (null for one waiting for its bar), the place it went (`parent`, `before`, and the page's elements beside it,
  * `next` and `prev`), the row it is for (`items`), and the placeholder it hides or the empty container it is in.
@@ -112,8 +112,7 @@ function arrived(e, p) {
   if (!els.length) return false;
   if (els.some((el) => itemsOf(el) === p.items)) return true;
   // The page names its rows otherwise than the elements beside it did: it shows the element, so it has the change.
-  const rows = new Set(e.placed.map((q) => q.items));
-  return !els.some((el) => rows.has(itemsOf(el)));
+  return !els.some((el) => e.rows.has(itemsOf(el)));
 }
 
 function stamp(el, d, items) {
@@ -218,6 +217,8 @@ function place(b, e) {
     }
     e.placed.push(p);
   }
+  // The rows it shows in, as placed: one that arrives leaves the others waiting for theirs.
+  e.rows = new Set(e.placed.map((q) => q.items));
   if (!e.placed.length) e.done = true;
 }
 function unplace(p) {
@@ -368,7 +369,7 @@ export function standInMessage(p, current) {
   const made = {
     id,
     navigationId: bridge.navigationId,
-    entries: entries.map((spec) => ({ spec, placed: [], tries: 0, done: false, came: false })),
+    entries: entries.map((spec) => ({ spec, placed: [], rows: new Set(), tries: 0, done: false, came: false })),
     until: null,
     timer: 0,
     grace: 0,
