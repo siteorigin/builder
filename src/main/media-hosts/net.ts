@@ -15,7 +15,7 @@ import { imageAddressProblem } from '../sources/protocol';
 import { mayConnect } from '../public-address';
 
 /** What a name resolves to. */
-export type Lookup = (host: string) => Promise<Array<{ address: string; family: number }>>;
+export type Lookup = (host: string) => Promise<Array<{ address: string; family?: number }>>;
 
 /** The system's own lookup, every answer, in the order given. */
 export const systemLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: true });
