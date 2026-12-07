@@ -237,6 +237,18 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       .toEqual([{ type: 'site.update', description: 'Plants for small spaces.' }]);
   });
 
+  it('lists Organization once in Published by, and reads an unset kind as not chosen (#4066)', async () => {
+    await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'identity' })})`);
+    await landed('site-identity-kind');
+    const select = page.locator('#site-identity-kind');
+    expect(await select.locator('option').allTextContents()).toEqual(['Not chosen', 'Organization', 'Local business', 'Person']);
+    expect(await select.inputValue()).toBe('');
+    await select.selectOption({ label: 'Organization' });
+    await expect
+      .poll(() => page.evaluate('window.calls.flatMap((c) => c.operations)'))
+      .toEqual([{ type: 'site.update', identity: { kind: 'Organization' } }]);
+  });
+
   it('names the Publisher picture for search results, apart from the header’s logo (#3777)', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'logo' })})`);
     await landed('site-identity-logo');

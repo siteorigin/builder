@@ -872,7 +872,7 @@ describe('locate', () => {
     expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ value: CRAWLER_PRESET_LABELS['allow-all'] });
     expect(locate(state, { kind: 'site', field: 'identity' })).toMatchObject({ value: 'Person' });
     delete state.site.identity;
-    expect(locate(state, { kind: 'site', field: 'identity' })).toMatchObject({ value: 'Organization (default)' });
+    expect(locate(state, { kind: 'site', field: 'identity' })).toMatchObject({ value: 'Not chosen' });
     state.assets.assets.img_fav = {
       id: 'img_fav',
       name: 'fav.png',
