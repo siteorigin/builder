@@ -41,6 +41,9 @@ function fieldOperation(f: ContentField): EditOperation | null {
   if (f.entry) {
     // The detail of the entry it changes, so a role's checks read which one (#2187).
     const { collectionId, entryId, field, valueName } = f.entry;
+    // A picture of the text listed with its block (#4143) is changed alone, as the alt text list sends it.
+    if (field === 'pictureAlt' && f.alt?.block !== undefined)
+      return { type: 'entry.update', collectionId, entryId, bodyPicture: { block: f.alt.block, alt: f.value } } as EditOperation;
     const fields =
       field === 'value'
         ? { values: { [valueName ?? '']: value } }

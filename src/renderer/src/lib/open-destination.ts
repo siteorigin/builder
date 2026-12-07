@@ -292,7 +292,9 @@ export async function openEntryField(
     field === 'body' ? text : undefined,
     field === 'body' && !!picture && alt
   );
-  if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
+  // A field whose control isn't showing (a gallery's photo, a list's row, folded) is still shown, its section opened.
+  if (ok && writer && getState().post?.entryId === entryId)
+    revealInWriter(writer, valueName ? `[data-entry-value="${CSS.escape(valueName)}"]` : undefined);
   return ok;
 }
 
@@ -513,10 +515,12 @@ function focusWhenShown(selector: string, from: Element | null) {
   requestAnimationFrame(step);
 }
 
-function revealInWriter(control: string) {
+function revealInWriter(control: string, field?: string) {
   let frames = 0;
+  const find = (selector: string) => document.querySelector<HTMLElement>(`.post-writer-holder:not([hidden]) ${selector}`);
   const step = () => {
-    const el = document.querySelector<HTMLElement>(`.post-writer-holder:not([hidden]) ${control}`);
+    // Its control, else, on the last frame, the field holding it.
+    const el = find(control) ?? (field && frames === REVEAL_FRAMES - 1 ? find(field) : null);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
     // The writer's settings are closed Sections (kept mounted): the one holding the field opens, then it is shown.
     const body = el.closest<HTMLElement>('.section-body[hidden]');

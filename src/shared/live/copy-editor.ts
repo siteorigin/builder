@@ -57,6 +57,8 @@ export const COPY_EDITOR_ENTRY_FIELDS = [
   'authors',
   'excerpt',
   'body',
+  // One picture of the text's words alone (#4143): less than the whole text, which it may write.
+  'bodyPicture',
   'featuredImageAlt',
   'values',
   'seoTitle',

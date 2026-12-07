@@ -8,6 +8,7 @@ import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ProjectS
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentFields, planAltText } from '@shared/find-content';
+import { copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { altGroups, altRows, THEME_HELD, type AltRow } from '../../src/renderer/src/lib/alt-text-list';
 
 const HERO = 'A bright living room with oak furniture and linen curtains';
@@ -132,6 +133,10 @@ describe('listing every image’s alt text', () => {
     ]);
     expect(rows.map((r) => r.assetId)).toEqual([imageOf(s, 2), imageOf(s, 0), imageOf(s, 1), imageOf(s, 2)]);
     expect(altGroups(rows)[0].reach).toBe('Posts entry');
+    // Not decorative and without words of its own, the featured image reads the library's, as the site does.
+    s.assets.assets[imageOf(s, 0)].altSuggestion = 'Folded linen';
+    Object.assign(s.collections.posts.entries.en_linen, { featuredImageDecorative: false });
+    expect(altRows(s).find((r) => r.label === 'Featured image')?.words).toBe('Folded linen');
     // Described, the featured image reads its words.
     Object.assign(s.collections.posts.entries.en_linen, { featuredImageDecorative: false, featuredImageAlt: 'Linen on a rail' });
     expect(brief(altRows(s).find((r) => r.label === 'Featured image')!)).toEqual([
@@ -166,7 +171,11 @@ describe('listing every image’s alt text', () => {
           { id: 'g1', image: { assetId: a, alt: 'The finished kitchen' }, caption: '' },
           { id: 'g2', image: { assetId: b, alt: '' }, caption: '' }
         ],
-        steps: [{ id: 's1', photo: { assetId: b, alt: '' } }]
+        // A second row with the first one's ID is left out, as the writer and the site leave it out.
+        steps: [
+          { id: 's1', photo: { assetId: b, alt: '' } },
+          { id: 's1', photo: { assetId: a, alt: 'A repeat' } }
+        ]
       }
     } as unknown as (typeof s.collections.work.entries)[string];
     const rows = altRows(s).filter((r) => r.field.entry?.collectionId === 'work');
@@ -181,6 +190,7 @@ describe('listing every image’s alt text', () => {
       'In a list row: change its alt text in the entry’s list.'
     ]);
     expect(rows.map((r) => r.field.entry?.valueName)).toEqual(['shots', 'shots', 'steps']);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(3);
     expect(planAltText(s, rows[1].field, 'A tiled splashback').operations).toEqual([]);
     // Find is as it was: none of them.
     expect(contentFields(s).filter((f) => f.entry?.collectionId === 'work' && f.alt)).toEqual([]);
@@ -213,6 +223,12 @@ describe('listing every image’s alt text', () => {
     const placed = { id: 'n_place' };
     const rows = altRows(s).filter((r) => !r.field.source && !r.field.entry);
     expect(rows.filter((r) => r.field.nodeId === placed.id && r.held === THEME_HELD).map((r) => r.words)).toContain('A fixed photo');
+    // The project's own design is opened to change it: held, but not as a theme's.
+    s.components.c_fixed.owner = 'project';
+    const own = altRows(s).find((r) => r.field.nodeId === placed.id && r.words === 'A fixed photo')!;
+    expect(own.held).toBeTruthy();
+    expect(own.held).not.toBe(THEME_HELD);
+    s.components.c_fixed.owner = 'theme';
     for (const r of rows) {
       const tree = r.field.owner.kind === 'page' ? s.pages[r.field.owner.id] : undefined;
       const node = tree?.nodes[r.field.nodeId];
@@ -287,6 +303,25 @@ describe('changing one image’s alt text from the list', () => {
     ]);
   });
 
+  it('reads past a damaged block of an entry’s text, and lets a copy editor change one picture of it', () => {
+    const s = withPost();
+    (s.collections.posts.entries.en_linen.body as unknown[]).splice(2, 0, null);
+    const rows = altRows(s).filter((r) => r.label.startsWith('Picture'));
+    expect(rows.map((r) => [r.label, r.field.alt?.block])).toEqual([
+      ['Picture 1 in the text', 1],
+      ['Picture 2 in the text', 4]
+    ]);
+    // The project refuses to store the damaged text again: the save says why, and changes nothing.
+    const damaged = planAltText(s, rows[1].field, 'Curtains drawn at dusk');
+    expect(damaged.operations).toEqual([]);
+    expect(damaged.error).toBeTruthy();
+    // Whole, the one picture's change is one a copy editor may send.
+    const clean = withPost();
+    const picture = altRows(clean).find((r) => r.label === 'Picture 2 in the text')!;
+    const plan = planAltText(clean, picture.field, 'Curtains drawn at dusk');
+    expect(plan.operations.map((op) => copyEditorOperationProblem(op))).toEqual([null]);
+  });
+
   it('changes a picture in text Find holds, every other block exactly as stored', () => {
     const s = withPost();
     // Two runs of one formatting, which the writer would join: Find holds the text, since writing it back joins them.
@@ -311,7 +346,9 @@ describe('changing one image’s alt text from the list', () => {
     expect(plan.operations).toEqual([]);
     // Stored with spaces around them, the words shown are the same: still nothing to change.
     hero.props.image = { ...(hero.props.image as ImageValue), alt: `  ${HERO} ` };
-    expect(planAltText(s, heroRow(s, hero.id).field, HERO).operations).toEqual([]);
+    const same = planAltText(s, heroRow(s, hero.id).field, HERO);
+    expect(same.error).toBeUndefined();
+    expect(same.operations).toEqual([]);
     expect(planAltText(s, heroRow(s, hero.id).field, `${HERO} again`).operations).toHaveLength(1);
   });
 
@@ -323,6 +360,7 @@ describe('changing one image’s alt text from the list', () => {
     const longest = planAltText(s, hero.field, 'x'.repeat(300));
     expect(longest.error).toBeUndefined();
     expect(longest.operations).toHaveLength(1);
+    expect(heroRow(applyOperations(s, longest.operations).state, hero.field.nodeId).words).toBe('x'.repeat(300));
     const featured = altRows(s).find((r) => r.label === 'Featured image')!;
     expect(planAltText(s, featured.field, 'A living room').error).toBe(
       'A decorative image has no alt text. Open it to describe it instead.'

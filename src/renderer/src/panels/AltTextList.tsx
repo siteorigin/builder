@@ -62,6 +62,9 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const state = sameOpening ? snap.state : undefined;
   const [filter, setFilter] = useState<Filter>(() => (missing ? 'missing' : kept && kept.workspaceKey === workspace ? kept.filter : 'all'));
   const [editing, setEditing] = useState<Editing | null>(null);
+  // The editor as it is now, for a save that waited on the writer.
+  const editRef = useRef(editing);
+  editRef.current = editing;
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState(false);
@@ -168,7 +171,10 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
         // Words written for a picture since changed (or another picture now in its place) are not saved on it unseen:
         // the field shows it as it is now. A picture in a post's text that only may have moved keeps what was typed.
         const same = row.words === at.was.words && row.assetId === at.was.assetId;
-        setEditing({ ...at, words: same ? at.words : row.words, was: { words: row.words, assetId: row.assetId, revision: now.revision } });
+        const was = { words: row.words, assetId: row.assetId, revision: now.revision };
+        // Unless the editor was left meanwhile (the filter changed): it isn't opened again.
+        if (getState().modal !== own || editRef.current?.key !== at.key) return;
+        setEditing({ ...at, words: same ? at.words : row.words, was });
         return setError(
           same
             ? 'The post changed while you were editing. Check this is still the picture, then save again.'

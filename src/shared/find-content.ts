@@ -691,9 +691,11 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
           const rows: Array<{ id: string; label: string; raw: unknown }> =
             schema.type === 'gallery'
               ? galleryRows(value).map((r, i) => ({ id: r.id, label: `${name_} › Photo ${i + 1}`, raw: r.image }))
-              : (Array.isArray(value) ? value : []).flatMap((row: unknown, i) => {
+              : (Array.isArray(value) ? value : []).flatMap((row: unknown, i, all) => {
                   if (!row || typeof row !== 'object' || typeof (row as ListItem).id !== 'string') return [];
                   const item = row as ListItem;
+                  // A row repeating an earlier one's ID is one the writer and the site leave out.
+                  if (all.findIndex((r) => !!r && typeof r === 'object' && (r as ListItem).id === item.id) !== i) return [];
                   return Object.entries(schema.fields).flatMap(([cell, cs]) =>
                     cs.type === 'image'
                       ? [
@@ -785,7 +787,7 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
         if (held?.unreadable) continue;
         let n = 0;
         (e.body as unknown[]).forEach((b, block) => {
-          if (!isImageBlock(b as RichText[number])) return;
+          if (!b || typeof b !== 'object' || !isImageBlock(b as RichText[number])) return;
           n++;
           const shown = imageOf(b);
           if (shown)

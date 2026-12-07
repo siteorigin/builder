@@ -176,6 +176,7 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     // The next image without words, not the filter: there are others left to describe.
     expect(missing.length).toBeGreaterThan(1);
     expect(await page.evaluate(`document.activeElement?.closest('.alt-list-row')?.dataset.status`)).toBe('none');
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Edit');
 
     // Under All images it reads its new words.
     await page.getByRole('radio', { name: /All images/ }).click();
@@ -235,7 +236,8 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     const hero = theirs.pages[theirs.site.homePageId].nodes[heroId] as InstanceNode;
     hero.props.image = { ...(hero.props.image as ImageValue), alt: 'Words from the other window' };
     await receive(theirs, 2);
-    await field.press('Enter');
+    // Saved with the button, which the refusal gives the field's focus back from.
+    await row(heroId).getByRole('button', { name: 'Save' }).click();
     expect(await page.getByRole('alert').textContent()).toBe(
       'This image changed while you were editing, so its words are shown as they are now. Change them, then save again.'
     );
