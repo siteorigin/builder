@@ -242,7 +242,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       async (page) => {
         await options(page).click();
         expect(await item(page).textContent()).toContain(
-          'A WordPress export’s pages come in as pages of the site, and its posts into Journal'
+          'A WordPress export’s pages, or a website folder’s, come in as pages of the site; an export’s posts go into Journal'
         );
         await item(page).click();
         await importDialog(page).waitFor();

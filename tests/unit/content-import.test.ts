@@ -113,7 +113,7 @@ describe('the project’s blog for an import (#4200)', () => {
     expect(importOffer(journal, { collectionId: null })).toEqual({ formats: ['wordpress', 'markdown'], note: null, refused: false });
     expect(importOffer(journal, { collectionId: null })).toEqual(importOffer(journal, { collectionId: journalId }));
     expect(importOffer(journal, { collectionId: null, pages: true })).toEqual({
-      formats: ['wordpress', 'markdown'],
+      formats: ['wordpress', 'markdown', 'static-site'],
       note: null,
       refused: false
     });
