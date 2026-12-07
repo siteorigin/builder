@@ -22,6 +22,9 @@ import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { isShellPart, pagesShowing, partsShown, showsPart } from '@shared/page-shell';
 import { isDraftPage } from '@engine/published-state';
+import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
+import { collectionLanguage, siteLanguage } from '@shared/languages';
+import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { connectedListItems } from '@generator/collection-loops';
 import { normalizeConnection } from '@shared/collection-rows';
@@ -1051,17 +1054,69 @@ export function keepViewValid(
   return view.selection && !refExists(state, view.selection) ? { ...pages, selection: null } : pages;
 }
 
+/** The collection layout on screen, when a layout rather than a page is: its entry layout, or its index layout. */
+export interface ShellLayout {
+  collectionId: string;
+  archive?: boolean;
+}
+
+/**
+ * The collections whose pages show a shared header or footer, which every collection page does: each with whether it
+ * has an index and how many entries have a page. With `nodeId`, only those in the language whose own version holds it,
+ * or in every language without one (shared/shell-languages.ts). A data-only collection has no page and is left out.
+ */
+export function shellCollections(
+  state: ProjectState,
+  part: string,
+  nodeId?: string
+): Array<{ id: string; name: string; index: boolean; entries: number }> {
+  if (!isShellPart(part)) return [];
+  const tree = state.site.shell[part];
+  const mark = nodeId === undefined ? undefined : shellMarkOf(tree, nodeId);
+  const marks = mark === undefined ? [] : shellLanguages(tree);
+  const out: Array<{ id: string; name: string; index: boolean; entries: number }> = [];
+  for (const [id, c] of Object.entries(state.collections)) {
+    if (!hasDetailPages(c.settings)) continue;
+    if (mark !== undefined && shellMarkFor(marks, collectionLanguage(state, c.settings), siteLanguage(state.site)) !== mark) continue;
+    // A draft entry has no page on the website, so it isn't counted; a collection with no index and no entry has no page.
+    const entries = Object.values(c.entries).filter((e) => !isDraftEntry(e)).length;
+    const index = hasArchivePages(c.settings);
+    if (!index && entries === 0) continue;
+    out.push({ id, name: c.settings.name || 'Collection', index, entries });
+  }
+  return out;
+}
+
+/** What a collection's pages are called in the note: "the Events index and its 4 entries". */
+export function collectionReachText(c: { name: string; index: boolean; entries: number }): string {
+  const entries = c.entries === 1 ? '1 entry' : `${c.entries} entries`;
+  if (!c.index) return `the ${c.entries === 1 ? '1' : c.entries} ${c.name} ${c.entries === 1 ? 'entry' : 'entries'}`;
+  return c.entries === 0 ? `the ${c.name} index` : `the ${c.name} index and its ${entries}`;
+}
+
 /**
  * Where a selected shared header or footer shows: on how many pages, and whether the page on screen is one. An Undo
  * or the AI can hide it on that page while it stays selected, and edits to it still reach the pages that show it.
+ * `layout`: a collection's layout on screen in place of a page; its pages always show the part (when they exist).
  */
-export function shellReach(state: ProjectState, part: string, pageId: string | null, nodeId?: string): { pages: number; here: boolean } {
+export function shellReach(
+  state: ProjectState,
+  part: string,
+  pageId: string | null,
+  nodeId?: string,
+  layout?: ShellLayout | null
+): { pages: number; here: boolean } {
   // A node of a language's own version shows on that language's pages alone (shared/shell-languages.ts).
   if (nodeId !== undefined && isShellPart(part)) {
     const pages = pagesShowing(state, part, nodeId);
-    return { pages: pages.length, here: !!pageId && pages.some((p) => p.id === pageId) };
+    const here = layout
+      ? shellCollections(state, part, nodeId).some((c) => c.id === layout.collectionId && (!layout.archive || c.index))
+      : !!pageId && pages.some((p) => p.id === pageId);
+    return { pages: pages.length, here };
   }
-  const here = !!pageId && Object.hasOwn(state.pages, pageId) && isShellPart(part) && showsPart(state.pages[pageId], part);
+  const here = layout
+    ? shellCollections(state, part).some((c) => c.id === layout.collectionId && (!layout.archive || c.index))
+    : !!pageId && Object.hasOwn(state.pages, pageId) && isShellPart(part) && showsPart(state.pages[pageId], part);
   return { pages: pagesUsingShell(state, part), here };
 }
 

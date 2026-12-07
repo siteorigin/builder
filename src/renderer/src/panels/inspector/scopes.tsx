@@ -19,7 +19,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { useMenu } from '../../components/ui';
 import { StyleControls } from '../StyleControls';
 import type { SharedReach } from '../../lib/component-reach';
-import { shellReach, shellPageNames, sharedPagesPhrase, ownerLabel } from '@shared/model';
+import { shellReach, shellPageNames, shellCollections, collectionReachText, sharedPagesPhrase, ownerLabel } from '@shared/model';
 import { planLayers, groupCount, followChange } from '../../lib/actions';
 import { siteLanguage, collectionLanguage, pageLanguage, languageKey } from '@shared/languages';
 import { LEVEL, Scope, Section, type Tokens } from './chrome';
@@ -165,13 +165,23 @@ export function OwnerScope({
   const pageId = useStore((s) => s.pageId);
   const selection = useStore((s) => s.selection);
   const layoutOf = useStore((s) => s.templateMode?.collectionId ?? null);
+  const layoutIndex = useStore((s) => !!s.templateMode?.archive);
   if (owner.kind === 'shell') {
     // The selected node of this part, as its own tree holds it: a language's own version reaches that language's pages.
     const nodeId =
       selection?.owner.kind === 'shell' && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : undefined;
-    const { pages: n, here } = shellReach(state, owner.id, pageId, nodeId);
+    const { pages: n, here } = shellReach(
+      state,
+      owner.id,
+      pageId,
+      nodeId,
+      layoutOf ? { collectionId: layoutOf, archive: layoutIndex } : null
+    );
     // Which pages inherit it, by name: one edit here (a notice, a menu link) reaches every one of them.
     const names = shellPageNames(state, owner.id, 5, nodeId);
+    // A collection's index and entry pages show the part too: said by collection, after the site's pages.
+    const collections = shellCollections(state, owner.id, nodeId).map(collectionReachText);
+    const pageCount = n + collections.length;
     const mark = isShellPart(owner.id) && nodeId !== undefined ? shellMarkOf(state.site.shell[owner.id], nodeId) : undefined;
     return (
       <Scope tone="shared" icon={<Users />} aside={aside}>
@@ -180,22 +190,34 @@ export function OwnerScope({
           {mark ? ` for ${englishLanguageName(mark)} pages` : ''}.
         </strong>{' '}
         {here ? '' : 'Not shown on this page. '}
-        {n === 0 ? (
+        {pageCount === 0 ? (
           'No page shows it.'
         ) : (
           <>
-            Changes show on {sharedPagesPhrase(n)}:{' '}
-            <Tooltip label={names.all} silent={names.all === names.text}>
-              <span className="insp-scope-pages">
-                {/* Each name is isolated, so an RTL page title keeps the commas and "and" between names in place. */}
-                {names.listed.map((name, i) => (
-                  <Fragment key={i}>
-                    {i === 0 ? '' : i === names.listed.length - 1 ? ' and ' : ', '}
-                    <bdi>{name}</bdi>
-                  </Fragment>
-                ))}
-              </span>
-            </Tooltip>
+            Changes show on{' '}
+            {n > 0 && (
+              <>
+                {sharedPagesPhrase(n)}:{' '}
+                <Tooltip label={names.all} silent={names.all === names.text}>
+                  <span className="insp-scope-pages">
+                    {/* Each name is isolated, so an RTL page title keeps the commas and "and" between names in place. */}
+                    {names.listed.map((name, i) => (
+                      <Fragment key={i}>
+                        {i === 0 ? '' : i === names.listed.length - 1 ? ' and ' : ', '}
+                        <bdi>{name}</bdi>
+                      </Fragment>
+                    ))}
+                  </span>
+                </Tooltip>
+                {collections.length > 0 ? ', and ' : ''}
+              </>
+            )}
+            {collections.map((text, i) => (
+              <Fragment key={i}>
+                {i === 0 ? '' : i === collections.length - 1 ? ' and ' : ', '}
+                <bdi>{text}</bdi>
+              </Fragment>
+            ))}
             .
           </>
         )}
