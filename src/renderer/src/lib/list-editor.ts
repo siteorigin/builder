@@ -111,22 +111,25 @@ export function moveRuns(items: ReadonlyArray<unknown>, groups: boolean): Array<
  * or out of a submenu as the rows around it say.
  */
 export function moveStep(items: ReadonlyArray<unknown>, groups: boolean, i: number, direction: MoveDirection): number | null {
-  if (i < 0 || i >= items.length) return null;
+  return moveSteps(items, groups)[i]?.[direction] ?? null;
+}
+
+/** moveStep for every row at once, as the list's move buttons offer them. */
+export function moveSteps(items: ReadonlyArray<unknown>, groups: boolean): Array<Record<MoveDirection, number | null>> {
   const under = groups ? shownUnder(items) : items.map(() => false);
   const runs = moveRuns(items, groups);
-  const { end } = runs[i];
-  if (direction === 'up') {
-    if (i === 0) return null;
-    if (!groups || under[i]) return i - 1;
-    // Above the top-level link before it: the nearest row above that is not under another.
-    let p = i - 1;
-    while (under[p]) p--;
-    return p;
-  }
-  if (end >= items.length) return null;
-  if (!groups || under[i]) return i + 1;
-  // Below the next top-level link and its submenu.
-  return i + (runs[end].end - end);
+  // The top-level link each row is in (itself, for one): a top-level link moving up lands where the one above starts.
+  const head: number[] = [];
+  items.forEach((_, i) => head.push(under[i] ? head[i - 1] : i));
+  return items.map((_, i) => {
+    const alone = !groups || under[i];
+    const { end } = runs[i];
+    return {
+      up: i === 0 ? null : alone ? i - 1 : head[i - 1],
+      // Below the next top-level link and its submenu.
+      down: end >= items.length ? null : alone ? i + 1 : i + (runs[end].end - end)
+    };
+  });
 }
 
 /**

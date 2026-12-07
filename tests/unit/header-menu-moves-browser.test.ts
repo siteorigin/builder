@@ -164,8 +164,8 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
     expect(sent[0].operations.map((o) => o.type)).toEqual(['instance.listMove', 'instance.listMove']);
     await expect.poll(said).toBe('Services moved to position 2 of 5, with the link under it');
     // The row shows under Services still, and Move up keeps the focus.
-    await expect(list().locator('.list-editor-item.nested')).toHaveText(/Under Services/);
-    await expect(list().getByRole('button', { name: 'Move Services up' })).toBeFocused();
+    expect(await list().locator('.list-editor-item.nested').textContent()).toContain('Under Services');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('list-up-services');
   });
 
   it('moves Contact down past Services and its submenu, and back up past them', async () => {
@@ -189,7 +189,7 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   });
 
   it('adds a link under Services with room at the top level, at the end of its submenu', async () => {
-    await expect(list().getByRole('button', { name: 'Add link' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await list().getByRole('button', { name: 'Add link', exact: true }).getAttribute('aria-disabled')).toBeNull();
     await list().getByRole('button', { name: 'Add a link under Services' }).click();
     await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', '  Web', '  Link', 'About']);
     expect((await applies())[0].expectedRevision).toBe(1);

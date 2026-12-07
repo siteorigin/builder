@@ -13,6 +13,7 @@ import {
   moveFocusTarget,
   moveAnnouncement,
   moveStep,
+  moveSteps,
   dropSlot,
   planRowMove,
   addLimitNote,
@@ -353,6 +354,8 @@ export function ListEditor({
   const [searching, setSearching] = useState<string | null | undefined>(undefined);
   const adding = addable.includes(toAdd) ? toAdd : (addable[0] ?? '');
   const L = onList;
+  // Where each row's Move up and Move down take it (null: already first or last).
+  const steps = moveSteps(items, grouped);
   // Moved as planned on the rows shown now, of the project's revision now (one that groups links): a change that
   // lands first refuses it, rather than leaving a link behind in another submenu.
   const moveTo = (it: ListItem, i: number, index: number) => {
@@ -382,7 +385,7 @@ export function ListEditor({
     );
   };
   const move = (it: ListItem, i: number, direction: MoveDirection) => {
-    const to = moveStep(items, grouped, i, direction);
+    const to = steps[i]?.[direction] ?? null;
     if (to !== null) moveTo(it, i, to);
   };
   // Dragging a row: rows drag by their head, as layers do, and only within their own list. The line shows between
@@ -666,23 +669,23 @@ export function ListEditor({
                 {canDrag && (
                   <>
                     {/* A top-level link that takes a submenu along is last once its submenu ends the list. */}
-                    <Tooltip label={moveStep(items, grouped, i, 'up') === null ? 'Already first' : 'Move up'}>
+                    <Tooltip label={steps[i].up === null ? 'Already first' : 'Move up'}>
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} up`}
                         id={`list-up-${it.id}`}
-                        aria-disabled={moveStep(items, grouped, i, 'up') === null || undefined}
+                        aria-disabled={steps[i].up === null || undefined}
                         onClick={() => move(it, i, 'up')}
                       >
                         <ArrowUp />
                       </button>
                     </Tooltip>
-                    <Tooltip label={moveStep(items, grouped, i, 'down') === null ? 'Already last' : 'Move down'}>
+                    <Tooltip label={steps[i].down === null ? 'Already last' : 'Move down'}>
                       <button
                         className="icon-btn sm"
                         aria-label={`Move ${nameOf(it, i)} down`}
                         id={`list-down-${it.id}`}
-                        aria-disabled={moveStep(items, grouped, i, 'down') === null || undefined}
+                        aria-disabled={steps[i].down === null || undefined}
                         onClick={() => move(it, i, 'down')}
                       >
                         <ArrowDown />
