@@ -8,6 +8,7 @@
 import type { PackageCaution, PackageRegistryDetails, PackageSearchHit, RegistryResult } from '@shared/api';
 import { packageOf } from '../codecheck';
 import { npmModule } from './manager';
+import { safeFetch } from '../safe-fetch';
 import { hasInstallScripts, licenseOf, sourceAddress, webAddress } from './packages';
 
 export const REGISTRY = 'https://registry.npmjs.org/';
@@ -32,8 +33,28 @@ export const VERY_NEW_MS = 14 * 24 * 60 * 60 * 1000;
 /** Downloaded fewer times than this last week: few downloads. */
 export const FEW_DOWNLOADS = 500;
 
-export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
-const platformFetch: Fetcher = (url, init) => fetch(url, init);
+export type Fetcher = (url: string, init: RequestInit & { maxBytes?: number; timeoutMs?: number }) => Promise<Response>;
+
+/** The registry asked through safeFetch (#4573): HTTPS only, no redirect followed, read no further than `maxBytes`. */
+const platformFetch: Fetcher = async (url, init) => {
+  const got = await safeFetch(url, {
+    maxBytes: init.maxBytes ?? PACKUMENT_MAX,
+    timeoutMs: init.timeoutMs ?? PACKUMENT_MS,
+    signal: init.signal ?? undefined,
+    httpsOnly: true,
+    redirects: 'refuse',
+    statuses: 'any',
+    accept: 'application/json'
+  });
+  if (!got.ok) {
+    if (got.code === 'too-large') throw new RegistryError('The npm registry’s answer is larger than Packages reads.', false, false, true);
+    throw new Error(got.message);
+  }
+  return new Response(new Uint8Array(got.bytes ?? Buffer.alloc(0)), {
+    status: got.status,
+    headers: { 'content-type': got.contentType }
+  });
+};
 
 /** Why the registry couldn't answer, as the author is told; `retry` when trying again may help. */
 export class RegistryError extends Error {
@@ -72,7 +93,7 @@ export async function fetchRegistryJson(
   };
   let res: Response;
   try {
-    res = await fetcher(u.href, { signal: both, redirect: 'manual', credentials: 'omit', headers: { accept: 'application/json' } });
+    res = await fetcher(u.href, { signal: both, redirect: 'manual', credentials: 'omit', headers: { accept: 'application/json' }, maxBytes, timeoutMs: ms });
   } catch (e) {
     throw failed(e);
   }
