@@ -245,6 +245,8 @@ export function createTransport(local: () => BuilderApi): Transport {
     menuReady: () => local().menuReady(),
     menuReceived: (id: number) => local().menuReceived(id),
     menuViewState: (state: Parameters<BuilderApi['menuViewState']>[0]) => local().menuViewState?.(state),
+    // This computer's own menu, whichever project its screen shows.
+    menuDialogState: (open: boolean) => local().menuDialogState?.(open),
     popupMenu: (at: { x: number; y: number }) => local().popupMenu(at),
     leaveResult: (...args: Parameters<BuilderApi['leaveResult']>) => local().leaveResult(...args),
     pathForFile: (file: File) => local().pathForFile(file)

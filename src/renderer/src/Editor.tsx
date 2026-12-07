@@ -189,6 +189,7 @@ import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
 import { cancelPendingAiFocus, editorViewMenuSnapshot, runViewMenuAction } from './lib/view-menu';
+import { refusedUnderDialog } from './lib/menu-dialogs';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
 
@@ -329,7 +330,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   if (mod && key.toLowerCase() === 'e') {
     // Never over another dialog, as Find and replace: Publish changes may open the Publish dialog.
     if (shift) void (!s.modal && !openDialogs.length && publishChanges());
-    else setState({ modal: { kind: 'export' } });
+    // Nor over a dialog on screen, which File > Publish… isn't offered over either (#4119): the Publish dialog would take
+    // its place, and any unsaved work in it, from a key forwarded from the page.
+    else if (!openDialogs.length) setState({ modal: { kind: 'export' } });
     return true;
   }
   if (!mod && (key === 'Delete' || key === 'Backspace') && s.selection && !covered) {
@@ -1125,7 +1128,9 @@ export function Editor() {
       api.menuViewState(next);
     };
     const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
-      if (openDialogs.length || openMenus.count || getState().leaving) return;
+      // A dialog takes no View command (#4119): the menu shows them unavailable meanwhile, and one that slips through is
+      // said, not dropped without a word.
+      if (refusedUnderDialog() || openMenus.count || getState().leaving) return;
       runViewMenuAction(action, target);
     });
     publishView(editorViewMenuSnapshot(getState()));

@@ -99,6 +99,7 @@ const BRIDGE = `
       pathForFile: (file) => (file.name === 'no-path' ? '' : '/drops/' + file.name),
       menuReady: () => window.calls.push('menuReady'),
       menuReceived: (id) => window.calls.push('menuReceived:' + id),
+      menuDialogState() {},
       leaveResult() {},
       inspectResult() {},
       componentPreviewResult() {},
