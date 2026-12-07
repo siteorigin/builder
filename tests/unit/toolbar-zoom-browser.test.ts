@@ -28,7 +28,8 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', dockOpen: true, pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'editor' }, h(Toolbar), h('div', { className: 'workspace' }), h('div'))));",
   'window.set = (patch) => flushSync(() => useStore.setState(patch));',
-  'window.zoom = () => useStore.getState().zoom;'
+  'window.zoom = () => useStore.getState().zoom;',
+  'window.get = (key) => useStore.getState()[key];'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing; the platform is the one each case names. */
@@ -318,7 +319,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
       return page.evaluate('window.zoom()');
     };
     await zoom.click();
-    expect((await menu.getByRole('menuitem').allInnerTexts()).map(norm)).toEqual(['Zoom in ⇧⌘9', 'Zoom out ⇧⌘8']);
+    expect((await menu.getByRole('menuitem').allInnerTexts()).map(norm)).toEqual(['Zoom in ⇧⌘9', 'Zoom out ⇧⌘8', 'Column grid settings…']);
     expect(norm(await menu.getByRole('menuitemradio', { name: /^Fit to window/ }).innerText())).toContain('⇧⌘1');
     expect(norm(await menu.getByRole('menuitemradio', { name: /^100%/ }).innerText())).toBe('100% ⇧⌘0');
     expect(norm(await menu.getByRole('menuitemradio', { name: /^75%/ }).innerText())).toBe('75%');
@@ -330,6 +331,37 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await menu.getByRole('menuitem', { name: /^Zoom out/ }).getAttribute('aria-disabled')).toBe('true');
     expect(await menu.getByRole('menuitem', { name: /^Zoom in/ }).getAttribute('aria-disabled')).not.toBe('true');
     await page.keyboard.press('Escape');
+  });
+
+  it('turns the column grid on and off in Edit, says so on Zoom, and opens its settings (#4514)', async () => {
+    const page = await open('darwin', 1600);
+    const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const zoom = page.locator('.toolbar').getByRole('button', { name: /^Zoom: / });
+    const menu = page.getByRole('menu', { name: 'Zoom', exact: true });
+    const grid = menu.getByRole('menuitemcheckbox', { name: /^Column grid/ });
+    await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, modal: null })");
+    await zoom.click();
+    expect(await grid.getAttribute('aria-checked')).toBe('false');
+    expect(norm(await grid.innerText())).toContain('Column grid ⇧⌘7');
+    await grid.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    // Zoom's trigger notes it, as it notes reduced motion.
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
+    expect(await zoom.getAttribute('class')).toContain('noted');
+    await zoom.click();
+    expect(await grid.getAttribute('aria-checked')).toBe('true');
+    await grid.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(false);
+    // In Preview the grid isn't drawn: its row says so and can't be chosen, and Zoom notes nothing of it.
+    await page.evaluate("window.set({ mode: 'preview', columnGridShown: true })");
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
+    await zoom.click();
+    expect(await grid.getAttribute('aria-disabled')).toBe('true');
+    expect(norm(await grid.innerText())).toContain('Shown in Edit only.');
+    // Its settings open from here in either mode.
+    await menu.getByRole('menuitem', { name: /^Column grid settings/ }).click();
+    expect(await page.evaluate("window.get('modal')")).toEqual({ kind: 'column-grid' });
+    await page.context().close();
   });
 
   it('stays one 52px row at the 1100px minimum window and wider', async () => {
