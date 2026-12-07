@@ -1010,13 +1010,13 @@ export function tokenVarNames(tokens: ReadonlyArray<{ id: string; group: string 
   return out;
 }
 
+/** Wrap writes `flex-wrap`, which only a stack or row uses: a grid or a plain block ignores it. */
+export const wrapApplies = (layouts: readonly unknown[]): boolean => layouts.some((l) => l === 'stack' || l === 'row');
+
 /**
  * A managed design's rule that follows one of its component's site style properties: exactly `{ "$prop": name }`. A
  * strength, a field or another source beside it makes it no such rule.
  */
-/** Wrap writes `flex-wrap`, which only a stack or row uses: a grid or a plain block ignores it. */
-export const wrapApplies = (layouts: readonly unknown[]): boolean => layouts.some((l) => l === 'stack' || l === 'row');
-
 export function isStylePropRef(v: unknown): v is StylePropRef {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const keys = Object.keys(v);
