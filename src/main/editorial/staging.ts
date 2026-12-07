@@ -11,6 +11,9 @@
  *   media/<sha-256 of the bytes>/image                         a sanitized picture, by its content
  *   proposals/<hash of mailbox and submission>/proposal.json   the submission, the brief it answers, its pictures
  *   receipts/<hash of mailbox, submission and payload>/receipt.json
+ *   intents/<hash of mailbox and submission>/intent.json       a decision about to land in the project (#4336)
+ *   decisions/<hash of mailbox and submission>/decision.json   a decision landed, and what it did
+ *   accepted/<hash of mailbox and submission>/accepted.json    a revision of a published entry accepted, kept here
  *
  * A slot is written by making its file in a new folder beside it and renaming that folder into place: the rename fails
  * when the slot is already there, so a slot only ever holds the one record first written to it. Records are canonical
@@ -27,7 +30,8 @@ import { z } from 'zod';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
 import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '@shared/editorial/limits';
-import { DIGEST_SCHEMA, ID_SCHEMA, SUBMISSION_CONTEXT_SCHEMA } from '@shared/editorial/wire';
+import { PROJECT_KEY_SCHEMA } from '@shared/editorial/content';
+import { DIGEST_SCHEMA, ID_SCHEMA, SUBMISSION_CONTEXT_SCHEMA, TIME_SCHEMA } from '@shared/editorial/wire';
 import { canonicalDir } from '../../runtime/policy';
 import { syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
@@ -98,6 +102,43 @@ const RECEIPT_SCHEMA = z.strictObject({
   proposal: HASH_SCHEMA
 });
 
+/** What the host decided about a submission: land it as a draft, or approve it for the website. */
+export const ENTRY_DECISIONS = ['accept-draft', 'approve'] as const;
+export type EntryDecision = (typeof ENTRY_DECISIONS)[number];
+
+const DECIDED = {
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  payloadDigest: DIGEST_SCHEMA,
+  decision: z.enum(ENTRY_DECISIONS),
+  collectionId: PROJECT_KEY_SCHEMA,
+  entryId: PROJECT_KEY_SCHEMA
+};
+/**
+ * A decision about to change the project, kept before it does: a later try that finds it, and no decision record, knows
+ * an earlier one may have landed, and lands it again only when the host says so (main/editorial/entries.ts).
+ */
+const INTENT_SCHEMA = z.strictObject({ ...DECIDED, mode: z.enum(['create', 'update']), at: TIME_SCHEMA });
+export type DecisionIntent = z.infer<typeof INTENT_SCHEMA>;
+/** A decision that landed (or found the project already held it): the submission is consumed. */
+const DECISION_SCHEMA = z.strictObject({ ...DECIDED, outcome: z.enum(['created', 'updated', 'unchanged']), at: TIME_SCHEMA });
+export type DecisionRecord = z.infer<typeof DECISION_SCHEMA>;
+/**
+ * A revision of a published entry accepted as a draft: kept here, not in the entry, which stays on the website as it
+ * is until the revision is approved. `baseDigest` is the brief's, which an approval checks again.
+ */
+const ACCEPTED_SCHEMA = z.strictObject({
+  mailboxId: ID_SCHEMA,
+  submissionId: ID_SCHEMA,
+  payloadDigest: DIGEST_SCHEMA,
+  collectionId: PROJECT_KEY_SCHEMA,
+  entryId: PROJECT_KEY_SCHEMA,
+  baseDigest: DIGEST_SCHEMA,
+  at: TIME_SCHEMA
+});
+export type AcceptedRevision = z.infer<typeof ACCEPTED_SCHEMA>;
+const MAX_RECORD_BYTES = 4096;
+
 /** A submission, by the mailbox it came through and its ID. */
 export interface SubmissionRef {
   mailboxId: string;
@@ -126,7 +167,16 @@ const refOk = (r: ReceiptRef | SubmissionRef) =>
   ID_SCHEMA.safeParse(r.submissionId).success &&
   (!('payloadDigest' in r) || DIGEST_SCHEMA.safeParse(r.payloadDigest).success);
 
-const KINDS = { media: 'image', proposals: 'proposal.json', receipts: 'receipt.json' } as const;
+const recordSlot = (kind: 'intent' | 'decision' | 'accepted', r: SubmissionRef) => sha(canonicalJson([kind, r.mailboxId, r.submissionId]));
+
+const KINDS = {
+  media: 'image',
+  proposals: 'proposal.json',
+  receipts: 'receipt.json',
+  intents: 'intent.json',
+  decisions: 'decision.json',
+  accepted: 'accepted.json'
+} as const;
 type Kind = keyof typeof KINDS;
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 
@@ -161,6 +211,17 @@ export interface EditorialStaging {
    * is missing or changed.
    */
   media(ref: ReceiptRef, attachmentId: string): Promise<StagedAttachment & { data: Buffer }>;
+  /**
+   * Keep a decision's intent, a decision record or an accepted revision for its submission, once: the record kept, which
+   * is an earlier one when there was one (the first decision about a submission is the one that stands).
+   */
+  putIntent(record: DecisionIntent): Promise<DecisionIntent>;
+  putDecision(record: DecisionRecord): Promise<DecisionRecord>;
+  putAccepted(record: AcceptedRevision): Promise<AcceptedRevision>;
+  /** The record kept for a submission, or null when there is none (or none that can be read). */
+  intent(ref: SubmissionRef): Promise<DecisionIntent | null>;
+  decision(ref: SubmissionRef): Promise<DecisionRecord | null>;
+  accepted(ref: SubmissionRef): Promise<AcceptedRevision | null>;
 }
 
 /** The staged records of the project in `dir` (its folder, as opened). */
@@ -282,6 +343,34 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return kept.proposal;
   };
 
+  /** A decision's record for `ref`, checked to be the one its slot is for: null when there is none, or it is not one. */
+  const readRecord = async <T extends SubmissionRef>(
+    kind: 'intents' | 'decisions' | 'accepted',
+    schema: z.ZodType<T>,
+    ref: SubmissionRef
+  ): Promise<T | null> => {
+    if (!refOk(ref)) return null;
+    const slot = recordSlot(kind === 'intents' ? 'intent' : kind === 'decisions' ? 'decision' : 'accepted', ref);
+    const bytes = await readSlot(kind, slot, MAX_RECORD_BYTES).catch(() => null);
+    const parsed = bytes && schema.safeParse(readCanonicalJson(bytes, MAX_RECORD_BYTES));
+    if (!parsed?.success || parsed.data.mailboxId !== ref.mailboxId || parsed.data.submissionId !== ref.submissionId) return null;
+    return parsed.data;
+  };
+  /** Keep a decision's record once, durably: the one kept, an earlier one when its slot was taken. */
+  const putRecord = <T extends SubmissionRef>(kind: 'intents' | 'decisions' | 'accepted', schema: z.ZodType<T>, record: T): Promise<T> =>
+    serial(async () => {
+      const checked = schema.safeParse(record);
+      if (!checked.success) throw new EditorialStagingError('That is not a decision the app can record.');
+      const slot = recordSlot(kind === 'intents' ? 'intent' : kind === 'decisions' ? 'decision' : 'accepted', checked.data);
+      const data = Buffer.from(canonicalJson(checked.data), 'utf8');
+      const kept = await claim(kind, slot, data, MAX_RECORD_BYTES);
+      if (kept === 'stored') return checked.data;
+      const earlier = schema.safeParse(readCanonicalJson(kept, MAX_RECORD_BYTES));
+      if (!earlier.success || earlier.data.mailboxId !== record.mailboxId || earlier.data.submissionId !== record.submissionId)
+        throw new EditorialStagingError('The record of a decision about this submission is damaged.');
+      return earlier.data;
+    });
+
   // By the folder's real path, so a project opened through a link shares the queue of the one opened where it is.
   const queueKey = join(canonicalDir(dir), EDITORIAL_DIR);
   const serial = <T>(f: () => Promise<T>): Promise<T> => {
@@ -382,6 +471,12 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       }
       return listed.sort((a, b) => a.proposal.context.createdAt - b.proposal.context.createdAt);
     },
+    putIntent: (record) => putRecord('intents', INTENT_SCHEMA, record),
+    putDecision: (record) => putRecord('decisions', DECISION_SCHEMA, record),
+    putAccepted: (record) => putRecord('accepted', ACCEPTED_SCHEMA, record),
+    intent: (ref) => readRecord('intents', INTENT_SCHEMA, ref),
+    decision: (ref) => readRecord('decisions', DECISION_SCHEMA, ref),
+    accepted: (ref) => readRecord('accepted', ACCEPTED_SCHEMA, ref),
     async media(ref, attachmentId) {
       const proposal = await receivedProposal(ref);
       if (!proposal) throw new EditorialStagingError('That submission is not staged whole.');
