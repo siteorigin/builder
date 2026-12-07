@@ -76,7 +76,11 @@ export function layerLists(
   if (templateMode && layoutTree && layoutOwner) {
     // A collection's pages show the header and footer its language picks (#2126).
     const language = settings ? collectionLanguage(st, settings) : site;
-    return [header(language), { key: 'layout', owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP }, footer(language)];
+    return [
+      header(language),
+      { key: 'layout', owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP },
+      footer(language)
+    ];
   }
   const page = st.pages[pageId];
   const language = pageLanguage(st.site, page);

@@ -134,7 +134,11 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     const home = state.pages[state.site.homePageId];
     const shell = (part: 'header' | 'footer') =>
       state.site.shell[part].rootIds.map((nodeId) => ({ owner: { kind: 'shell' as const, id: part }, instancePath: [], nodeId }));
-    top = [...shell('header'), ...home.rootIds.map((nodeId) => ({ owner: { kind: 'page' as const, id: home.id }, instancePath: [], nodeId })), ...shell('footer')];
+    top = [
+      ...shell('header'),
+      ...home.rootIds.map((nodeId) => ({ owner: { kind: 'page' as const, id: home.id }, instancePath: [], nodeId })),
+      ...shell('footer')
+    ];
     await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [
       state,
       listThemes()
@@ -156,9 +160,10 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
       payload
     ] as const);
   const so = <K extends keyof So>(fn: K, arg?: unknown) =>
-    page.evaluate(([f, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[f as string](a), [fn, arg] as const) as Promise<
-      ReturnType<So[K]>
-    >;
+    page.evaluate(([f, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => unknown> }).so[f as string](a), [
+      fn,
+      arg
+    ] as const) as Promise<ReturnType<So[K]>>;
   const tracks = async () => (await frame.evaluate<Command[]>('window.got')).filter((m) => m.type === 'track');
   /** Select `ref`, once the canvas has asked the page where it is. */
   const selectTracked = async (ref: ElementRef | null) => {
@@ -226,7 +231,9 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     await page.keyboard.press('ArrowDown');
     expect(await so('selection')).toEqual(top[3]);
     // The canvas says so, and asks the page to show it.
-    await expect.poll(() => page.locator('main.canvas p[role="status"]').allTextContents()).toEqual(expect.arrayContaining([expect.stringMatching(/ selected\.$/)]));
+    await expect
+      .poll(() => page.locator('main.canvas p[role="status"]').allTextContents())
+      .toEqual(expect.arrayContaining([expect.stringMatching(/ selected\.$/)]));
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
     expect(await so('selection')).toEqual(top[1]);
@@ -234,7 +241,11 @@ describe.skipIf(!browserInstalled)('the keyboard and the canvas selection (#4151
     // Into a placed section, its first part, and out again.
     const placed = top.findIndex((r) => {
       const n = state.pages[state.site.homePageId].nodes[r.nodeId];
-      return r.owner.kind === 'page' && n?.kind === 'instance' && Object.keys(state.components[n.definitionId]?.parts ?? {}).some((p) => p !== 'root');
+      return (
+        r.owner.kind === 'page' &&
+        n?.kind === 'instance' &&
+        Object.keys(state.components[n.definitionId]?.parts ?? {}).some((p) => p !== 'root')
+      );
     });
     expect(placed).toBeGreaterThanOrEqual(0);
     await so('select', top[placed]);

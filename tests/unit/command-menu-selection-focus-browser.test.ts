@@ -137,10 +137,11 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
   };
   const frames = (n = 3) =>
     page.evaluate(
-      (k) => new Promise<void>((r) => {
-        const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : r());
-        next(k);
-      }),
+      (k) =>
+        new Promise<void>((r) => {
+          const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : r());
+          next(k);
+        }),
       n
     );
   /** The nodes the first insert made. */
@@ -172,7 +173,9 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
   });
 
   it('keeps the menu open until an insert has landed, then gives the keyboard to what it made', async () => {
-    await openAt('insert heading', (p) => p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ }));
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
     await frames();
@@ -193,7 +196,9 @@ describe.skipIf(!browserInstalled)('focus after the command menu selects somethi
   });
 
   it('leaves focus where the menu put it back when it is closed before the insert lands', async () => {
-    await openAt('insert heading', (p) => p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ }));
+    await openAt('insert heading', (p) =>
+      p.getByRole('group', { name: 'Insert', exact: true }).getByRole('option', { name: /^Insert Heading\b/ })
+    );
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate<number>('window.__applies.length')).toBe(1);
     await page.keyboard.press('Escape');

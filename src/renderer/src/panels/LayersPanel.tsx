@@ -517,7 +517,10 @@ function layerSections(
 }
 
 /** Each section's heading. */
-const SECTION_HEADS: Record<LayerListKey, { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode']) => string }> = {
+const SECTION_HEADS: Record<
+  LayerListKey,
+  { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode']) => string }
+> = {
   component: { icon: <Component />, label: () => 'Component layers' },
   header: { icon: <PanelTop />, label: () => 'Shared header' },
   layout: { icon: <LayoutTemplate />, label: (t) => (t?.archive ? 'Layout of the index' : 'Layout of every entry') },

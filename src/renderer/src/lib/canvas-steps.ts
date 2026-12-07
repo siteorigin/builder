@@ -55,7 +55,11 @@ export function canvasStep(
     at >= 0 || !sel
       ? at
       : rows.findIndex(
-          (r) => r.kind === 'layer' && r.owner.kind === sel.owner.kind && r.owner.id === sel.owner.id && r.id === (sel.instancePath[0] ?? sel.nodeId)
+          (r) =>
+            r.kind === 'layer' &&
+            r.owner.kind === sel.owner.kind &&
+            r.owner.id === sel.owner.id &&
+            r.id === (sel.instancePath[0] ?? sel.nodeId)
         );
   const ref = (r: ItemRow | undefined) => (r ? rowRef(st, r) : null);
   if (from < 0) {

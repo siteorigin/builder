@@ -94,7 +94,12 @@ describe('moving the selection from the canvas', () => {
     const n = page.nodes[placed!];
     if (n.kind !== 'instance') throw new Error('not a placement');
     const parts = Object.entries(home.components[n.definitionId].parts).filter(([pid, p]) => pid !== 'root' && !!p);
-    const part = (i: number): ElementRef => ({ owner: homeOwner, instancePath: [placed!], nodeId: parts[i][1].nodeId, partId: parts[i][0] });
+    const part = (i: number): ElementRef => ({
+      owner: homeOwner,
+      instancePath: [placed!],
+      nodeId: parts[i][1].nodeId,
+      partId: parts[i][0]
+    });
     const go = (sel: ElementRef | null, how: Parameters<typeof canvasStep>[3]) => canvasStep(home, homeLists, sel, how);
     expect(go(at(homeOwner, placed!), 'in')).toEqual(part(0));
     if (parts.length > 1) expect(go(part(0), 'next')).toEqual(part(1));
