@@ -14,6 +14,7 @@ import {
   loopText,
   redirectSourceProblem,
   libraryFileAt,
+  redirectRecord,
   redirectTargetKey
 } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
@@ -22,7 +23,7 @@ import { isArchiveAddressOf, type EntryAddress } from './collections';
 import { authorArchiveTail } from '@shared/archives';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
-import { dropAddress, keptPublishedAt, own, redirectIndex } from './apply-helpers';
+import { appendRedirect, dropAddress, isAddressKey, keptPublishedAt, own, redirectIndex, redirectKeys } from './apply-helpers';
 
 // ---------------------------------------------------------------------------
 // Redirects the author keeps (Site settings, under Redirects)
@@ -101,10 +102,52 @@ function redirectTarget(
 }
 
 /**
+ * Whether the redirects as kept, followed from `from` by the addresses they name, can come back round: to `from`, or
+ * into any loop. The website follows fewer of them (a page, an entry or an archive at an address ends the way there), so
+ * when these can't, its own reading finds no loop either and need not be worked out: a long list of redirects added at
+ * once (Import redirects, #4551) is checked without working out every redirect again for each one.
+ */
+function mayLoop(state: ProjectState, from: string): boolean {
+  const list: unknown[] = Array.isArray(state.site.redirects) ? state.site.redirects : [];
+  const known = redirectKeys(list);
+  // The redirect kept at an address, or 'many' for two (written by hand), where which one the website keeps is its own
+  // reading's to say. An address an export delivered for a page that has left it (keptPublishedAddresses) leads to that
+  // page, so a way that reaches only one of those ends there. Looked up record by record, never by indexing them all:
+  // a long import checks one address a line.
+  const at = (key: string): SiteRedirect | 'many' | undefined => {
+    if (known) {
+      if (known.twice.has(key)) return 'many';
+      const i = known.first.get(key);
+      return i === undefined ? undefined : (redirectRecord(list[i]) ?? undefined);
+    }
+    let found: SiteRedirect | undefined;
+    for (const item of list) {
+      const f = (item as { from?: unknown } | null)?.from;
+      if (typeof f !== 'string' || !isAddressKey(f, key)) continue;
+      const r = redirectRecord(item);
+      if (!r) continue;
+      if (found) return 'many';
+      found = r;
+    }
+    return found;
+  };
+  const seen = new Set<string>();
+  for (let key = from.toLowerCase(); ;) {
+    if (seen.has(key)) return true;
+    seen.add(key);
+    const r = at(key);
+    if (r === 'many') return true;
+    if (!r || r.to === undefined || isExternalRedirect(r.to)) return false;
+    key = redirectTargetKey(r.to);
+  }
+}
+
+/**
  * Refuses a redirect that would never arrive anywhere: one leading to itself, or round a loop of old addresses, as the
  * website has them (one kept at a draft's address included, see resolveRedirects).
  */
 function refuseRedirectLoop(state: ProjectState, from: string) {
+  if (!mayLoop(state, from)) return;
   const problem = resolveRedirects(state, 'website').problems.find((p) => p.from.toLowerCase() === from.toLowerCase());
   if (problem?.kind === 'loop')
     fail(
@@ -156,10 +199,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
-  state.site.redirects = [
-    ...(Array.isArray(state.site.redirects) ? state.site.redirects : []),
-    { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect
-  ];
+  appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
   if (!archiveOf) refuseRedirectLoop(state, from);
   return { from, ...target, ...temporary };
 }

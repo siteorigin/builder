@@ -26,7 +26,9 @@ const ENTRY = [
   'function App() {',
   '  const [project, setProject] = useState({ state: window.before, revision: 1 });',
   '  window.landInState = () => flushSync(() => setProject({ state: window.after, revision: 2 }));',
-  '  return h(RedirectsFields, { state: project.state, problems: [], revision: project.revision });',
+  // In a scroller as Site settings has it (.ssv-scroll), which a long list puts only the rows in view of in the page.
+  "  return h('div', { className: 'ssv-scroll', style: { height: '700px', overflow: 'auto' } },",
+  '    h(RedirectsFields, { state: project.state, problems: window.problems || [], revision: project.revision }));',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -252,5 +254,110 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await page.evaluate('window.answer()');
     await expect.poll(() => page.getByRole('form', { name: 'New redirect' }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Edit the redirect from /old-services/' }).count()).toBe(1);
+  });
+
+  /** The project shows `state` (with Project health's `problems`), as if it had changed elsewhere. */
+  const show = (state: unknown, problems: unknown[] = []) =>
+    page.evaluate(
+      ([s, p]) => {
+        const w = globalThis as unknown as { after: unknown; problems: unknown; take: () => void };
+        w.after = s;
+        w.problems = p;
+        w.take();
+      },
+      [state, problems] as const
+    );
+
+  it('imports the lines it can in one save, and says why the others are left out (#4551)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!;
+    await page.getByRole('button', { name: 'Import redirects' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import redirects' });
+    await dialog
+      .getByRole('textbox', { name: 'Redirects' })
+      .fill(['From,To,Status', '/old-about/,/about/,301', '/promo/,/nowhere/,302', '/old-about/,/contact/', '/,/about/'].join('\n'));
+    await expect
+      .poll(() => dialog.getByRole('status').textContent())
+      .toBe('2 redirects to add, 1 left out of the website for now, 2 lines can’t be added.');
+    const lines = dialog.getByRole('list', { name: 'Lines with something to know' }).getByRole('listitem');
+    expect(await lines.allInnerTexts()).toEqual([
+      expect.stringMatching(/^Line 3 \/promo\/,\/nowhere\/,302\s+Will be added, but:\s+The site has nothing at \/nowhere\/ yet/),
+      expect.stringMatching(/^Line 4 \/old-about\/,\/contact\/\s+Can’t be added:\s+\/old-about\/ already sends visitors on/),
+      expect.stringMatching(/^Line 5 \/,\/about\/\s+Can’t be added:\s+The Home page address cannot send visitors elsewhere/)
+    ]);
+    await dialog.getByRole('button', { name: 'Add 2 redirects' }).click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.add', from: '/old-about/', pageId: about.id },
+      { type: 'redirect.add', from: '/promo/', to: '/nowhere/', temporary: true }
+    ]);
+    // Against the project as checked: one that has moved on since refuses it.
+    expect(await page.evaluate('window.saves[0].batch.expectedRevision')).toBe(1);
+    await page.evaluate('window.answer()');
+    await expect.poll(() => dialog.count()).toBe(0);
+  });
+
+  it('checks the lines again when the project moved on before they were added, and sends them only when asked (#4551)', async () => {
+    await page.getByRole('button', { name: 'Import redirects' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import redirects' });
+    await dialog.getByRole('textbox', { name: 'Redirects' }).fill('/old-team/ /about/');
+    const add = dialog.getByRole('button', { name: 'Add 1 redirect' });
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    // The paste can't change while its save is on the way.
+    expect(await dialog.getByRole('textbox', { name: 'Redirects' }).getAttribute('readonly')).not.toBeNull();
+    await page.evaluate("window.saves.shift().resolve({ ok: false, error: { code: 'STALE_REVISION', message: 'The project changed.' } })");
+    await dialog.getByRole('alert').waitFor();
+    // Not sent again against the project it was refused at.
+    expect(await add.isDisabled()).toBe(true);
+    await page.evaluate('window.take()');
+    await expect.poll(() => add.isDisabled()).toBe(false);
+    expect(await saves()).toBe(0);
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.expectedRevision')).toBe(2);
+  });
+
+  it('tests an address hop by hop, to where visitors land (#4551)', async () => {
+    const state = applyOperations(before, [
+      { type: 'redirect.add', from: '/c/', to: '/about/#team' },
+      { type: 'redirect.add', from: '/b/', to: '/c/', temporary: true },
+      { type: 'redirect.add', from: '/a/', to: '/b/' }
+    ]).state;
+    await show(state);
+    await page.getByRole('button', { name: 'Test an address' }).click();
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('https://old.example.com/a?ref=mail');
+    const hops = page.getByRole('list', { name: 'Redirects on the way' }).getByRole('listitem');
+    expect((await hops.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
+      '301 /a/ sends visitors to /b/',
+      '302 /b/ sends visitors to /c/',
+      '301 /c/ sends visitors to /about/#team'
+    ]);
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(
+      /Visitors land on About at \/about\/\?ref=mail#team, through 3 redirects, sent straight there in one \(temporary \(302\)\)\./
+    );
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/never-was/');
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(/Nothing is at this address/);
+  });
+
+  it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    const many = Array.from({ length: 400 }, (_, i) => ({ from: `/old-${i}/`, custom: true, pageId: about }));
+    await show({ ...before, site: { ...before.site, redirects: many } }, [
+      { site: 'redirect:/old-390/', severity: 'warning', code: 'REDIRECT_PATH_MISSING', message: 'Leads nowhere.' }
+    ]);
+    await page.locator('[data-from="/old-0/"]').waitFor();
+    const drawn = () => page.locator('[data-row]').count();
+    expect(await drawn()).toBeLessThan(100);
+    expect(await page.locator('[data-from="/old-390/"]').count()).toBe(0);
+    // Project health asks for the first redirect that needs attention (lib/site-settings.ts): it is put in the page.
+    await page.evaluate(
+      "window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: 'site-redirects', scroll: false, focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' } }))"
+    );
+    const flagged = page.locator('.so-redirect:is(.has-error, .has-warning) .so-redirect-edit');
+    await expect.poll(() => flagged.getAttribute('aria-label')).toBe('Edit the redirect from /old-390/');
+    // Scrolled to the end, the last rows are drawn, and the list is still only what is in view.
+    await page.evaluate("const el = document.querySelector('.ssv-scroll'); el.scrollTo(0, el.scrollHeight)");
+    await page.locator('[data-from="/old-399/"]').waitFor();
+    expect(await drawn()).toBeLessThan(100);
   });
 });

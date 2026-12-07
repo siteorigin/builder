@@ -247,7 +247,8 @@ export function openSiteSettings(
     if (section && box && box.getClientRects().length && (!opts.fold || beside)) {
       const within = beside ?? box;
       // Its body opens once it is built (a group is built the first time it shows): asked again until the control is there.
-      openSection(beside ? opts.fold! : section, { scroll: false });
+      // The control is named too, so a long list that leaves rows out of the page (Redirects) puts its row in.
+      openSection(beside ? opts.fold! : section, { scroll: false, ...(typeof control === 'string' ? { focus: control } : {}) });
       // A group's one section has no fold of its own (Site search, Redirects): its card, named by the group's title,
       // stands for it.
       const fold = within.querySelector<HTMLElement>('.section-head');

@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { isDraftEntry, siteEntries, type SiteEntry } from '@shared/collections';
 import {
   loopText,
   redirectRecords,
@@ -17,6 +18,8 @@ import { isDraftPage } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
 import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react';
 import { Field, Segmented } from '../components/ui';
+import { WindowedRows, type WindowedRowsApi } from '../components/WindowedRows';
+import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
 import { claimRefusals, commitOps, toast, undoAction } from '../store';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
 
@@ -47,6 +50,8 @@ const FILE_HINT_NODE =
 const FIND_FROM = 8;
 /** The new redirect's form, among the forms whose typing is kept while another one is open. */
 const NEW = '\0new';
+/** From this many rows on, only those in or near the view are in the page (#4551): a migration's hundreds stay quick. */
+const WINDOW_FROM = 150;
 
 /**
  * Where a redirect sends visitors: a page's or entry's title with its address, or the address typed, with whether it
@@ -55,6 +60,7 @@ const NEW = '\0new';
  */
 function destination(
   state: ProjectState,
+  entries: ReadonlyMap<string, SiteEntry>,
   r: SiteRedirect,
   live: LiveRedirect | undefined
 ): { title?: string; path?: string; gone?: string; draft: boolean } {
@@ -64,7 +70,7 @@ function destination(
     return page ? { title: page.title, path: page.route, draft } : { gone: 'A page that no longer exists', draft: false };
   }
   if (r.entryId !== undefined) {
-    const entry = siteEntries(state).find((e) => e.entry.id === r.entryId);
+    const entry = entries.get(r.entryId);
     return entry ? { title: entry.entry.title, path: entry.route, draft } : { gone: 'An entry that no longer exists', draft: false };
   }
   return { path: r.to ?? '', draft };
@@ -206,6 +212,29 @@ export function RedirectsFields({
   const ranks = useRef(new Map<string, number>());
   const latched = useRef({ finds: false, filters: false });
   const kindsRef = useRef<HTMLDivElement>(null);
+  // Import redirects (a dialog) and Test an address (under the head), each open or not.
+  const [importing, setImporting] = useState(false);
+  const [testing, setTesting] = useState(false);
+  // A long list puts only the rows in view in the page (WindowedRows), in Site settings' scroller, with these kept there
+  // wherever it is scrolled: the row focus is in, and the row Project health, Chat or the command menu asks for.
+  const rowsApi = useRef<WindowedRowsApi | null>(null);
+  const [scrollBox, setScrollBox] = useState<HTMLElement | null>(null);
+  // Only while the Redirects group shows: Site settings keeps a group it has shown in the page, hidden, and a hidden list
+  // must not move with (or hold the scroll anchoring of) the scroller another group is using.
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const update = () => setScrollBox(el.getClientRects().length ? el.closest<HTMLElement>('.ssv-scroll') : null);
+    update();
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, []);
+  const scroller = useMemo(() => ({ current: scrollBox }), [scrollBox]);
+  const [focusRow, setFocusRow] = useState<string | null>(null);
+  const [askedRow, setAskedRow] = useState<string | null>(null);
+  // The first redirect that needs attention, in the list's order, which Project health asks for.
+  const flaggedFirst = useRef<string | null>(null);
   // A form opened on an existing redirect starts on where it sends visitors (a new one starts on its old address).
   const editing = draft && draft.from !== null ? draft.from : null;
   useEffect(() => {
@@ -218,11 +247,23 @@ export function RedirectsFields({
   // first, so a row the find box or the filter hides can be reached.
   useEffect(() => {
     const reveal = (e: Event) => {
-      if ((e as CustomEvent<{ id?: string }>).detail?.id !== 'site-redirects') return;
+      const detail = (e as CustomEvent<{ id?: string; focus?: string }>).detail;
+      if (detail?.id !== 'site-redirects') return;
       ranks.current.clear();
-      setQuery('');
-      setFlaggedOnly(false);
-      setHeld(new Set());
+      // The row it asks for is put in the page, wherever a long list is scrolled: one named by its old address (as
+      // CSS.escape wrote it), else the first that needs attention (lib/site-settings.ts). All of it is in the page before
+      // the caller looks for the control, in this same frame: never a row the list showed before it was made whole.
+      const named = /\[data-from="((?:[^"\\]|\\.)*)"\]/
+        .exec(detail.focus ?? '')?.[1]
+        ?.replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, hex: string | undefined, ch: string | undefined) =>
+          hex ? String.fromCodePoint(parseInt(hex, 16)) : (ch ?? '')
+        );
+      flushSync(() => {
+        setQuery('');
+        setFlaggedOnly(false);
+        setHeld(new Set());
+        setAskedRow(named ?? (/has-error|has-warning/.test(detail.focus ?? '') ? (flaggedFirst.current ?? null) : null));
+      });
     };
     window.addEventListener(OPEN_SECTION_EVENT, reveal);
     return () => window.removeEventListener(OPEN_SECTION_EVENT, reveal);
@@ -252,7 +293,9 @@ export function RedirectsFields({
   const openings = useRef(0);
   const kept = useRef(new Map<string, Draft>());
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
-  const posts = siteEntries(state);
+  // Worked out once per project state: a list of hundreds reads them per row.
+  const posts = useMemo(() => siteEntries(state), [state]);
+  const entryById = useMemo(() => new Map(posts.map((p) => [p.entry.id, p])), [posts]);
   // The entries by collection: under a heading each once more than one collection has some.
   const groups = useMemo(() => {
     const by = new Map<string, [string, string, typeof posts]>();
@@ -263,18 +306,27 @@ export function RedirectsFields({
     }
     return [...by.values()];
   }, [posts]);
-  const findings = (from: string) => problems.filter((d) => d.site === `redirect:${from}`);
+  const findingsBySite = useMemo(() => {
+    const by = new Map<string, Finding[]>();
+    for (const d of problems) if (d.site?.startsWith('redirect:')) by.set(d.site, [...(by.get(d.site) ?? []), d]);
+    return by;
+  }, [problems]);
+  const findings = (from: string) => findingsBySite.get(`redirect:${from}`) ?? [];
   // A finding about the whole list (more rules than a host reads), said above it.
   const general = problems.filter((d) => d.site === 'redirect:');
   // A redirect to a page or entry that is gone is left out too: Project health says so without naming its row, so the
   // row says it here, as an error.
   const goneOf = (r: SiteRedirect) =>
-    (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) ||
-    (r.entryId !== undefined && !posts.some((p) => p.entry.id === r.entryId));
+    (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) || (r.entryId !== undefined && !entryById.has(r.entryId));
   const severityOf = (r: SiteRedirect) => {
     const found = findings(r.from);
     return goneOf(r) || found.some((d) => d.severity === 'error') ? 'error' : found.length ? 'warning' : null;
   };
+  // Not one open in its form, which has no Edit button to focus.
+  flaggedFirst.current = list.find((r) => r.from !== editing && severityOf(r))?.from ?? null;
+  /** A row's element, put in the page first when a long list has left it out, so a control in it can take focus. */
+  const rowEl = (from: string) =>
+    rowsApi.current?.reveal(from) ?? root.current?.querySelector<HTMLElement>(`[data-from="${CSS.escape(from)}"]`) ?? null;
 
   // The list as the find box and the filter narrow it: the old address, where it goes (its title and address), and
   // for a page or entry, its address now. An old site's full address finds its old address by its path.
@@ -285,7 +337,7 @@ export function RedirectsFields({
   const narrowed = !!words || flaggedOnly;
   const matches = (r: SiteRedirect) => {
     if (!words) return true;
-    const where = destination(state, r, live.get(r.from));
+    const where = destination(state, entryById, r, live.get(r.from));
     return (
       [r.from, where.title, where.path, where.gone].some((t) => t?.toLowerCase().includes(words)) ||
       (!!wordsPath && [r.from, where.path?.startsWith('/') ? where.path : undefined].some((t) => t?.toLowerCase().includes(wordsPath)))
@@ -344,9 +396,8 @@ export function RedirectsFields({
   const refocus = (from: string | null) =>
     requestAnimationFrame(() =>
       (
-        root.current?.querySelector<HTMLElement>(
-          from === null ? '#site-redirects-add' : `[data-from="${CSS.escape(from)}"] .so-redirect-edit`
-        ) ?? root.current?.querySelector<HTMLElement>('#site-redirects-add')
+        (from === null ? null : rowEl(from)?.querySelector<HTMLElement>('.so-redirect-edit')) ??
+        root.current?.querySelector<HTMLElement>('#site-redirects-add')
       )?.focus()
     );
   const keyOf = (d: Draft) => d.from ?? NEW;
@@ -537,9 +588,8 @@ export function RedirectsFields({
     toast(`Removed the redirect from ${from}.`, 'info', undoAction(r));
     requestAnimationFrame(() =>
       (
-        root.current?.querySelector<HTMLElement>(
-          next ? `[data-from="${CSS.escape(next.from)}"] .so-redirect-edit` : '#site-redirects-add'
-        ) ?? root.current?.querySelector<HTMLElement>('#site-redirects-add, .so-redirect-form input, .so-redirect-find input')
+        (next ? rowEl(next.from)?.querySelector<HTMLElement>('.so-redirect-edit') : null) ??
+        root.current?.querySelector<HTMLElement>('#site-redirects-add, .so-redirect-form input, .so-redirect-find input')
       )?.focus()
     );
   };
@@ -844,6 +894,203 @@ export function RedirectsFields({
         })()
       : null;
   const shownText = narrowed ? `${rows.length} of ${count(list.length, 'redirect')}` : count(list.length, 'redirect');
+  const byFrom = new Map(rows.map((r) => [r.from, r]));
+  const posOf = new Map(rows.map((r, i) => [r.from, i]));
+  const tabbable = (row: HTMLElement) =>
+    [...row.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')].filter(
+      (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length
+    );
+  /**
+   * Tab from a row's last control (Shift+Tab from its first) goes on to the next row's (the one before's) when a long
+   * list has left that row out of the page, rather than past every row it left out.
+   */
+  const onListKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey || rows.length < WINDOW_FROM) return;
+    const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row]');
+    const at = row ? posOf.get(row.dataset.row!) : undefined;
+    if (!row || at === undefined) return;
+    const own = tabbable(row);
+    if (own[e.shiftKey ? 0 : own.length - 1] !== e.target) return;
+    const next = rows[at + (e.shiftKey ? -1 : 1)];
+    const sibling = (e.shiftKey ? row.previousElementSibling : row.nextElementSibling) as HTMLElement | null;
+    if (!next || sibling?.dataset.row === next.from) return;
+    const el = rowEl(next.from);
+    const to = el && tabbable(el)[e.shiftKey ? tabbable(el).length - 1 : 0];
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  };
+  /** One redirect's row: where it sends visitors, whether it ships, who added it, what needs attention, and its form. */
+  const rowOf = (r: SiteRedirect) => {
+    const where = destination(state, entryById, r, live.get(r.from));
+    const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
+    const heir = draftAt.get(r.from.toLowerCase());
+    const found = findings(r.from);
+    const severity = severityOf(r);
+    const isEditing = draft?.from === r.from;
+    // While the form is open, its Address field says what is wrong with the address: the row does not say it too,
+    // nor bring it back as the author types. A gone page or entry is said here, as Project health names no row.
+    const leads: Finding[] = [
+      ...(goneOf(r) && !isEditing
+        ? [
+            {
+              severity: 'error',
+              code: 'REDIRECT_TARGET',
+              message: `The ${r.pageId !== undefined ? 'page' : 'entry'} it sent visitors to no longer exists, so the website leaves this out. Choose another one with Edit.`
+            }
+          ]
+        : []),
+      // An address typed in the form is checked under it (invalid, nothing there, a loop): those leads wait.
+      ...(isEditing
+        ? found.filter(
+            (d) =>
+              d.code !== 'REDIRECT_PATH_INVALID' &&
+              !(draft?.kind === 'path' && (d.code === 'REDIRECT_PATH_MISSING' || d.code === 'REDIRECT_LOOP'))
+          )
+        : found)
+    ];
+    // An open row is ringed for what it still says; what its form says at a field is said there, never by a
+    // ring alone.
+    const shownSeverity = isEditing ? (leads.some((d) => d.severity === 'error') ? 'error' : leads.length ? 'warning' : null) : severity;
+    const tone = shownSeverity === 'error' ? ' has-error' : shownSeverity ? ' has-warning' : '';
+    return (
+      <div
+        key={r.from}
+        role="listitem"
+        aria-posinset={(posOf.get(r.from) ?? 0) + 1}
+        aria-setsize={rows.length}
+        data-row={r.from}
+        data-from={r.from}
+        className={`so-redirect${tone}${isEditing ? ' is-editing' : ''}`}
+      >
+        <div className="so-redirect-main">
+          <div className="so-redirect-route">
+            <code className="so-redirect-from">
+              <Marked text={r.from} words={!words || r.from.toLowerCase().includes(words) ? words : wordsPath} />
+            </code>
+            <span className="so-redirect-to">
+              <ArrowRight className="so-redirect-arrow" aria-hidden="true" />
+              <span className="sr-only">sends visitors to</span>
+              <span className={`so-redirect-dest${where.title === undefined && !where.gone ? ' is-path' : ''}`}>
+                {where.gone ? (
+                  <span className="so-redirect-gone">{where.gone}</span>
+                ) : where.title !== undefined ? (
+                  <>
+                    <Marked text={where.title} words={words} />{' '}
+                    {/* Home's address alone reads as a stray slash: in brackets, as a sentence names it. */}
+                    {where.path === '/' ? (
+                      <span className="so-redirect-root">
+                        (<code>/</code>)
+                      </span>
+                    ) : (
+                      <code>
+                        <Marked
+                          text={where.path ?? ''}
+                          words={!words || (where.path ?? '').toLowerCase().includes(words) ? words : wordsPath}
+                        />
+                      </code>
+                    )}
+                  </>
+                ) : (
+                  <code>
+                    <Marked
+                      text={where.path ?? ''}
+                      words={!words || (where.path ?? '').toLowerCase().includes(words) ? words : wordsPath}
+                    />
+                  </code>
+                )}
+              </span>
+            </span>
+          </div>
+          {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
+          {(where.draft || waiting.has(r.from)) && (
+            <div className="so-redirect-meta so-redirect-held">
+              {where.draft
+                ? 'Not exported while the page it leads to is a draft'
+                : redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
+                  ? 'Not exported until the website has its feed (a public URL and a published post in its feed)'
+                  : `Not exported until a post is published in ${waiting.get(r.from)}`}
+            </div>
+          )}
+          <div className="so-redirect-meta">
+            {r.custom ? 'Added by you' : 'Recorded when it moved'}
+            {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
+            {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
+            {r.temporary || throughTemporary ? ' ' : ''}
+            {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
+            {throughTemporary ? ' through a temporary one' : ''}
+          </div>
+          {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}
+        </div>
+        {!isEditing && (
+          <div className="so-redirect-buttons">
+            <button
+              type="button"
+              className="btn btn-sm so-redirect-edit"
+              aria-label={`Edit the redirect from ${r.from}`}
+              onClick={() => open(r)}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              aria-label={`Remove the redirect from ${r.from}`}
+              onClick={() => void remove(r.from)}
+            >
+              Remove
+            </button>
+          </div>
+        )}
+        {/* A problem leads with its glyph, in its tone: never the row's ring alone. It reads across the whole row,
+                    under the buttons and after them in focus order, as it is seen; while the form says the same thing at
+                    its field, it is said there only. */}
+        {leads.length > 0 && (
+          <div className="so-redirect-problems">
+            {leads.map((d, i) => {
+              const kind =
+                d.code === 'REDIRECT_LOOP'
+                  ? 'loop'
+                  : d.code === 'REDIRECT_PATH_MISSING'
+                    ? 'missing'
+                    : d.code === 'REDIRECT_CHAIN'
+                      ? 'chain'
+                      : '';
+              const lead = problemLead(
+                state,
+                r,
+                d,
+                kind ? resolvedProblems.get(`${kind}:${r.from}`) : undefined,
+                isEditing
+                  ? undefined
+                  : (to, temporary) => (
+                      <button
+                        type="button"
+                        className="link-btn so-redirect-fix"
+                        aria-label={`Send ${r.from} straight to ${to}`}
+                        onClick={() => void sendDirect(r, to, temporary)}
+                      >
+                        Send it there directly
+                      </button>
+                    )
+              );
+              const isError = d.severity === 'error';
+              return (
+                <div key={i} className={`so-redirect-problem is-${isError ? 'error' : 'warning'}`}>
+                  {isError ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+                  <span>
+                    <span className="sr-only">{isError ? 'Problem: ' : 'Warning: '}</span>
+                    {lead ?? d.message}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {isEditing && form}
+      </div>
+    );
+  };
   return (
     <div ref={root} className="so-redirects-fields">
       {/* How many there are, what needs attention, and the way to add or find one, above the list, kept in view as it scrolls. */}
@@ -864,12 +1111,26 @@ export function RedirectsFields({
               </span>
             )}
           </div>
-          {draft?.from !== null && (
-            <button type="button" id="site-redirects-add" className="btn btn-sm" onClick={() => open(null)}>
-              {/* A new redirect left half typed (another form opened) is picked up where it was. */}
-              {kept.current.has(NEW) ? 'Resume new redirect' : 'Add redirect'}
+          <div className="so-redirects-actions">
+            <button
+              type="button"
+              id="site-redirects-test"
+              className="btn btn-sm btn-ghost"
+              aria-expanded={testing}
+              onClick={() => setTesting((t) => !t)}
+            >
+              Test an address
             </button>
-          )}
+            <button type="button" id="site-redirects-import" className="btn btn-sm" onClick={() => setImporting(true)}>
+              Import redirects
+            </button>
+            {draft?.from !== null && (
+              <button type="button" id="site-redirects-add" className="btn btn-sm" onClick={() => open(null)}>
+                {/* A new redirect left half typed (another form opened) is picked up where it was. */}
+                {kept.current.has(NEW) ? 'Resume new redirect' : 'Add redirect'}
+              </button>
+            )}
+          </div>
         </div>
         {(finds || filters) && (
           <div className="so-redirect-find">
@@ -939,8 +1200,29 @@ export function RedirectsFields({
       {!list.length && draft?.from !== null && (
         <p className="so-redirects-empty">
           When a page or post already on the website moves, its old address is kept here so links to it keep working. Replacing an older
-          site? Add its old addresses with Add redirect.
+          site? Add its old addresses with Add redirect, or paste many at once with Import redirects.
         </p>
+      )}
+      {testing && (
+        <RedirectAddressTest
+          state={state}
+          onClose={() => {
+            setTesting(false);
+            requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('#site-redirects-test')?.focus());
+          }}
+        />
+      )}
+      {importing && (
+        <RedirectImportDialog
+          state={state}
+          revision={revision}
+          onClose={() => setImporting(false)}
+          onAdded={(froms) => {
+            setImporting(false);
+            // Added while the list is narrowed, they stay in view, as a redirect added with the form does.
+            if (narrowed) setHeld((h) => new Set([...h, ...froms]));
+          }}
+        />
       )}
       {general.map((d, i) => (
         <div key={i} className={`so-redirect-problem is-${d.severity === 'error' ? 'error' : 'warning'}`}>
@@ -965,9 +1247,7 @@ export function RedirectsFields({
                 onClick={() => {
                   if (sought.has) {
                     showAll();
-                    requestAnimationFrame(() =>
-                      root.current?.querySelector<HTMLElement>(`[data-from="${CSS.escape(sought.has!.from)}"] .so-redirect-edit`)?.focus()
-                    );
+                    requestAnimationFrame(() => rowEl(sought.has!.from)?.querySelector<HTMLElement>('.so-redirect-edit')?.focus());
                   } else open(null, sought.path);
                 }}
               >
@@ -981,176 +1261,36 @@ export function RedirectsFields({
         </div>
       )}
       {rows.length > 0 && (
-        <ul className="so-redirects" aria-label="Redirects">
-          {rows.map((r) => {
-            const where = destination(state, r, live.get(r.from));
-            const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
-            const heir = draftAt.get(r.from.toLowerCase());
-            const found = findings(r.from);
-            const severity = severityOf(r);
-            const isEditing = draft?.from === r.from;
-            // While the form is open, its Address field says what is wrong with the address: the row does not say it too,
-            // nor bring it back as the author types. A gone page or entry is said here, as Project health names no row.
-            const leads: Finding[] = [
-              ...(goneOf(r) && !isEditing
-                ? [
-                    {
-                      severity: 'error',
-                      code: 'REDIRECT_TARGET',
-                      message: `The ${r.pageId !== undefined ? 'page' : 'entry'} it sent visitors to no longer exists, so the website leaves this out. Choose another one with Edit.`
-                    }
-                  ]
-                : []),
-              // An address typed in the form is checked under it (invalid, nothing there, a loop): those leads wait.
-              ...(isEditing
-                ? found.filter(
-                    (d) =>
-                      d.code !== 'REDIRECT_PATH_INVALID' &&
-                      !(draft?.kind === 'path' && (d.code === 'REDIRECT_PATH_MISSING' || d.code === 'REDIRECT_LOOP'))
-                  )
-                : found)
-            ];
-            // An open row is ringed for what it still says; what its form says at a field is said there, never by a
-            // ring alone.
-            const shownSeverity = isEditing
-              ? leads.some((d) => d.severity === 'error')
-                ? 'error'
-                : leads.length
-                  ? 'warning'
-                  : null
-              : severity;
-            const tone = shownSeverity === 'error' ? ' has-error' : shownSeverity ? ' has-warning' : '';
-            return (
-              <li key={r.from} data-from={r.from} className={`so-redirect${tone}${isEditing ? ' is-editing' : ''}`}>
-                <div className="so-redirect-main">
-                  <div className="so-redirect-route">
-                    <code className="so-redirect-from">
-                      <Marked text={r.from} words={!words || r.from.toLowerCase().includes(words) ? words : wordsPath} />
-                    </code>
-                    <span className="so-redirect-to">
-                      <ArrowRight className="so-redirect-arrow" aria-hidden="true" />
-                      <span className="sr-only">sends visitors to</span>
-                      <span className={`so-redirect-dest${where.title === undefined && !where.gone ? ' is-path' : ''}`}>
-                        {where.gone ? (
-                          <span className="so-redirect-gone">{where.gone}</span>
-                        ) : where.title !== undefined ? (
-                          <>
-                            <Marked text={where.title} words={words} />{' '}
-                            {/* Home's address alone reads as a stray slash: in brackets, as a sentence names it. */}
-                            {where.path === '/' ? (
-                              <span className="so-redirect-root">
-                                (<code>/</code>)
-                              </span>
-                            ) : (
-                              <code>
-                                <Marked
-                                  text={where.path ?? ''}
-                                  words={!words || (where.path ?? '').toLowerCase().includes(words) ? words : wordsPath}
-                                />
-                              </code>
-                            )}
-                          </>
-                        ) : (
-                          <code>
-                            <Marked
-                              text={where.path ?? ''}
-                              words={!words || (where.path ?? '').toLowerCase().includes(words) ? words : wordsPath}
-                            />
-                          </code>
-                        )}
-                      </span>
-                    </span>
-                  </div>
-                  {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
-                  {(where.draft || waiting.has(r.from)) && (
-                    <div className="so-redirect-meta so-redirect-held">
-                      {where.draft
-                        ? 'Not exported while the page it leads to is a draft'
-                        : redirectTargetKey(waiting.get(r.from)!) === RSS_HREF
-                          ? 'Not exported until the website has its feed (a public URL and a published post in its feed)'
-                          : `Not exported until a post is published in ${waiting.get(r.from)}`}
-                    </div>
-                  )}
-                  <div className="so-redirect-meta">
-                    {r.custom ? 'Added by you' : 'Recorded when it moved'}
-                    {/* Temporary is the exception, so it is the one marked: in words, never in colour alone. */}
-                    {r.temporary || throughTemporary ? <span className="sr-only">,</span> : ', '}
-                    {r.temporary || throughTemporary ? ' ' : ''}
-                    {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
-                    {throughTemporary ? ' through a temporary one' : ''}
-                  </div>
-                  {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}
-                </div>
-                {!isEditing && (
-                  <div className="so-redirect-buttons">
-                    <button
-                      type="button"
-                      className="btn btn-sm so-redirect-edit"
-                      aria-label={`Edit the redirect from ${r.from}`}
-                      onClick={() => open(r)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      aria-label={`Remove the redirect from ${r.from}`}
-                      onClick={() => void remove(r.from)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                )}
-                {/* A problem leads with its glyph, in its tone: never the row's ring alone. It reads across the whole row,
-                    under the buttons and after them in focus order, as it is seen; while the form says the same thing at
-                    its field, it is said there only. */}
-                {leads.length > 0 && (
-                  <div className="so-redirect-problems">
-                    {leads.map((d, i) => {
-                      const kind =
-                        d.code === 'REDIRECT_LOOP'
-                          ? 'loop'
-                          : d.code === 'REDIRECT_PATH_MISSING'
-                            ? 'missing'
-                            : d.code === 'REDIRECT_CHAIN'
-                              ? 'chain'
-                              : '';
-                      const lead = problemLead(
-                        state,
-                        r,
-                        d,
-                        kind ? resolvedProblems.get(`${kind}:${r.from}`) : undefined,
-                        isEditing
-                          ? undefined
-                          : (to, temporary) => (
-                              <button
-                                type="button"
-                                className="link-btn so-redirect-fix"
-                                aria-label={`Send ${r.from} straight to ${to}`}
-                                onClick={() => void sendDirect(r, to, temporary)}
-                              >
-                                Send it there directly
-                              </button>
-                            )
-                      );
-                      const isError = d.severity === 'error';
-                      return (
-                        <div key={i} className={`so-redirect-problem is-${isError ? 'error' : 'warning'}`}>
-                          {isError ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-                          <span>
-                            <span className="sr-only">{isError ? 'Problem: ' : 'Warning: '}</span>
-                            {lead ?? d.message}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {isEditing && form}
-              </li>
-            );
-          })}
-        </ul>
+        // Focus in a row keeps it in the page while a long list scrolls.
+        <div
+          className="so-redirects-window"
+          onFocus={(e) => setFocusRow((e.target as HTMLElement).closest<HTMLElement>('[data-row]')?.dataset.row ?? null)}
+          // Focus gone from the list lets its row go with the rest.
+          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFocusRow(null)}
+          onKeyDown={onListKey}
+        >
+          {rows.length >= WINDOW_FROM ? (
+            <WindowedRows
+              api={rowsApi}
+              scroller={scroller}
+              // The first and last rows too, so Tab into the list from the head (Shift+Tab from below it) starts at its
+              // first (last) row, never at whichever the view shows.
+              keep={[editing, focusRow, askedRow, rows[0].from, rows[rows.length - 1].from]}
+              blocks={[
+                {
+                  key: 'redirects',
+                  rows: rows.map((r) => ({ key: r.from, kind: 'redirect' })),
+                  props: { className: 'so-redirects', role: 'list', 'aria-label': 'Redirects' }
+                }
+              ]}
+              row={(shape) => rowOf(byFrom.get(shape.key)!)}
+            />
+          ) : (
+            <div className="so-redirects" role="list" aria-label="Redirects">
+              {rows.map(rowOf)}
+            </div>
+          )}
+        </div>
       )}
       {/* A Node.js server reads no host's redirect rules: the server answers each old address itself (generator/host-redirects.ts). */}
       {runsOnNode(state.site) ? (
