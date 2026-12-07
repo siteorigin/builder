@@ -276,7 +276,13 @@ describe('where an image with no picture is chosen from (#4112)', () => {
   it('is a design section’s image field', () => {
     const s = createStarterState('blank', 'Studio', true);
     const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
-    const t = run(s, { type: 'node.insert', newNodeId: 'n_hero', owner: home, parentId: null, definitionId: projectDesign(s, SPLIT_HERO).id });
+    const t = run(s, {
+      type: 'node.insert',
+      newNodeId: 'n_hero',
+      owner: home,
+      parentId: null,
+      definitionId: projectDesign(s, SPLIT_HERO).id
+    });
     const [hero] = unfilled(t, 'n_hero');
     expect(destinationForDiagnostic(t, hero)).toEqual({ kind: 'prop', owner: home, nodeId: 'n_hero', prop: 'image' });
   });
