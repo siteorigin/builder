@@ -93,7 +93,28 @@ const api: BuilderApi = {
     open: releaseGate.during(projects.open),
     trustAndOpen: releaseGate.during(projects.trustAndOpen)
   },
-  project: { ...project, unlock: releaseGate.during(project.unlock) },
+  project: {
+    ...project,
+    unlock: releaseGate.during(project.unlock),
+    // Files to send off this computer are only ever ones the author dropped or chose: a page names File objects, whose
+    // paths are read here, and never writes a path itself (#4643). Without files, the main process asks with a chooser.
+    mediaHostUpload: (request: { id: string; folder: string; files?: File[] }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostUpload',
+        {
+          id: request?.id,
+          folder: request?.folder,
+          ...(request?.files ? { paths: Array.from(request.files, (f) => webUtils.getPathForFile(f)) } : {})
+        },
+        opening
+      ),
+    mediaHostReplace: (request: { id: string; key: string; file?: File }, opening: string) =>
+      ipcRenderer.invoke(
+        'project:mediaHostReplace',
+        { id: request?.id, key: request?.key, ...(request?.file ? { path: webUtils.getPathForFile(request.file) } : {}) },
+        opening
+      )
+  } as BuilderApi['project'],
   ai: bridge.namespace('ai'),
   notes: bridge.namespace('notes'),
   live: bridge.namespace('live'),
