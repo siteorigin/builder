@@ -332,14 +332,13 @@ export function diagnostics(session: CommandsHost): Diagnostic[] {
 
 /**
  * The advice Project health shows of the open project's state (adviceOf), when it has been worked out already, or
- * when it is quick to work out: the state is validated in the context of `since`, a state whose advice was worked
- * out, so only the documents changed since are checked again (an edit of one page's content). Undefined when every
- * page would be checked again (#4292).
+ * when it is quick to work out: every document but one (the page an edit of its content changed) has its advice kept
+ * from a state validated in the same context. Undefined when more would be checked again (#4292).
  */
-export function adviceReady(session: CommandsHost, since?: ProjectState): AdviceValidation | undefined {
+export function adviceReady(session: CommandsHost): AdviceValidation | undefined {
   const state = session.state;
   const known = session.checksOf(state).advice;
-  if (known || !since || since === state || !session.validation.shareParts(since, state)) return known;
+  if (known || session.validation.unadvised(state) > 1) return known;
   return adviceOf(session, state);
 }
 
@@ -428,8 +427,12 @@ export function problemsOf(session: CommandsHost, state: ProjectState): Diagnost
 }
 
 /** The advice only Project health shows of `state` (adviceValidation), worked out once. */
-export function adviceOf(session: CommandsHost, state: ProjectState): AdviceValidation {
-  return session.memo(state, 'advice', (st) => adviceValidation(st, session.validation));
+function adviceOf(session: CommandsHost, state: ProjectState): AdviceValidation {
+  return session.memo(state, 'advice', (st) => {
+    const advice = adviceValidation(st, session.validation);
+    session.validation.advised(st);
+    return advice;
+  });
 }
 
 /** What Project health shows of `state` with `advice` among its other problems, in the order `validateState` gives them. */

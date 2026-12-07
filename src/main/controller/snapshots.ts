@@ -108,10 +108,10 @@ export class SnapshotFeed {
   private feedTo: WebContents | null = null;
 
   /**
-   * The advice the editor was last shown worked out for its state, by session, with that state and its opening: it
-   * stands in for that of a state not worked out yet (healthOf). Weakly, so it goes with its project and never keeps it.
+   * The advice the editor was last shown worked out for its state, by session, with its opening: it stands in for that
+   * of a state not worked out yet (healthOf). Weakly, so it goes with its project and never keeps it.
    */
-  private advised = new WeakMap<ProjectSession, { opening: string; state: ProjectState; advice: AdviceValidation }>();
+  private advised = new WeakMap<ProjectSession, { opening: string; advice: AdviceValidation }>();
 
   /** The state whose advice the editor is to be sent once it is worked out (healthOf), if any. */
   private adviceWait: AdviceWait | null = null;
@@ -174,16 +174,26 @@ export class SnapshotFeed {
    */
   private healthOf(s: ProjectSession, feed: boolean): Diagnostic[] {
     const opening = this.peers.lifecycle.workspaceKey;
-    if (!feed || !opening || s.readOnly) return s.diagnostics();
-    const shown = this.advised.get(s);
-    const had = shown?.opening === opening ? shown : undefined;
-    const ready = s.adviceReady(had?.state);
+    if (!feed) return s.diagnostics();
+    // Shown whole now: no advice is waited for.
+    if (!opening || s.readOnly) {
+      this.forgetAdvice();
+      return s.diagnostics();
+    }
+    let ready: AdviceValidation | undefined;
+    try {
+      ready = s.adviceReady();
+    } catch {
+      /* worked out again, and said, on the next turn (settleAdvice): the edit is made, and its snapshot is sent */
+    }
     if (ready) {
-      this.advised.set(s, { opening, state: s.state, advice: ready });
+      this.forgetAdvice();
+      this.advised.set(s, { opening, advice: ready });
       return s.diagnostics();
     }
     this.awaitAdvice(s, opening);
-    return s.diagnosticsWith(had?.advice ?? NO_ADVICE);
+    const shown = this.advised.get(s);
+    return s.diagnosticsWith(shown?.opening === opening ? shown.advice : NO_ADVICE);
   }
 
   /**

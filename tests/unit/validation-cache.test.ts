@@ -63,6 +63,15 @@ function project() {
   return { s, home: s.site.homePageId, hero: hero.id };
 }
 
+/** pg_two's picture described: an edit of that page's content alone. */
+const altOnTwo = {
+  type: 'node.setContent',
+  owner: page('pg_two'),
+  nodeId: 'n_pic__two',
+  field: 'image',
+  value: { assetId: IMAGE.id, alt: 'A photo' }
+} as EditOperation;
+
 const heading = (home: string, hero: string, text: string): EditOperation =>
   ({ type: 'instance.setProp', owner: page(home), nodeId: hero, prop: 'heading', value: text }) as EditOperation;
 const altOn = (list: Diagnostic[], id: string) => list.find((d) => d.code === 'ALT_MISSING' && d.owner?.id === id);
@@ -495,5 +504,59 @@ describe('a page’s contrast and layout advice kept through edits of what it do
     s.pages.pg_one.rootIds.push(placed.id);
     const rename = (st: ProjectState) => apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation]);
     expect(kept(s, rename)).toEqual({ contrast: false, layout: true, alt: false });
+    // Kept as every other part is while nothing but another page's content changes.
+    expect(kept(s, (st) => apply(st, [altOnTwo]))).toEqual({ contrast: true, layout: true, alt: true });
+  });
+
+  it('keeps a document’s part apart for each owner and name it is checked under', () => {
+    const s = advised();
+    const keep = new ValidationCache().keeper(s);
+    const tree = s.pages.pg_one;
+    const as = (label: string) => keep.treeReading({ owner: page('pg_one'), tree, label }, 'test', [s.components], () => ({ label }));
+    expect(as('One')).toEqual({ label: 'One' });
+    expect(as('Renamed')).toEqual({ label: 'Renamed' });
+    expect(as('One')).toBe(as('One'));
+    expect(keep.treeReading({ owner: page('pg_two'), tree, label: 'One' }, 'test', [s.components], () => ({ label: 'Two' }))).toEqual({
+      label: 'Two'
+    });
+  });
+});
+
+describe('how much of a state’s advice is left to work out (#4292)', () => {
+  /** A cache that has worked out `s`'s advice, as a session's does for each state it shows. */
+  function advisedCache(s: ProjectState) {
+    const cache = new ValidationCache();
+    expectFresh(cache, s);
+    cache.advised(s);
+    return cache;
+  }
+
+  it('is the documents an edit changed, while the rest are kept in the same context', () => {
+    const { s } = project();
+    const cache = advisedCache(s);
+    expect(cache.unadvised(s)).toBe(0);
+    const edited = apply(s, [altOnTwo]);
+    coreValidation(edited, cache);
+    expect(cache.unadvised(edited)).toBe(1);
+  });
+
+  it('is every document once something they all read changes, or the theme packs are loaded again', () => {
+    const { s } = project();
+    const pages = Object.keys(s.pages).length;
+    const renamed = apply(s, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation]);
+    expect(advisedCache(s).unadvised(renamed)).toBeGreaterThan(pages);
+    const cache = advisedCache(s);
+    registerPacks([...listThemes()]);
+    expect(cache.unadvised(s)).toBeGreaterThan(pages);
+  });
+
+  it('counts the documents a validation in another context has checked since, such as a refused edit’s', () => {
+    const { s } = project();
+    const cache = advisedCache(s);
+    const edited = apply(s, [altOnTwo]);
+    coreValidation(edited, cache);
+    // A save gate checks a candidate that renames a page, which it then refuses: its context checked every page.
+    coreValidation(apply(edited, [{ type: 'page.update', pageId: 'pg_one', title: 'Refused' } as EditOperation]), cache);
+    expect(cache.unadvised(edited)).toBeGreaterThan(1);
   });
 });

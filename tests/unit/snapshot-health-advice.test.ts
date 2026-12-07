@@ -46,6 +46,7 @@ vi.mock('@pipeline/validate', async (load) => {
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
+const { listThemes, registerPacks } = await import('@catalogue/index');
 const { keptSampleKey } = await import('@pipeline/sample-content');
 
 const dirs: string[] = [];
@@ -97,6 +98,9 @@ async function openProject() {
   return { c, session, editor };
 }
 
+/** The opening the controller has open, read without asking for the project (which would work its advice out). */
+const opening = (c: InstanceType<typeof Controller>) => partOf<{ workspaceKey: string }>(c, 'lifecycle').workspaceKey;
+
 /** The editor holds exactly the project Project health reads whole (`snapshot()`, worked out at once). */
 async function settled(c: InstanceType<typeof Controller>, reader: ProjectFeedReader) {
   await vi.waitFor(() => expect(JSON.stringify(reader.snapshot)).toBe(JSON.stringify(c.snapshot())), { timeout: 10_000 });
@@ -129,7 +133,7 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     const { c, session, editor } = await openProject();
     const before = editor.reader.snapshot!;
     const from = editor.sent.length;
-    const r = await c.apply({ operations: [addPage()] }, { opening: c.snapshot()!.workspaceKey });
+    const r = await c.apply({ operations: [addPage()] }, { opening: opening(c) });
     expect(r.ok).toBe(true);
     const edited = session.state;
     expect(edited.pages.pg_added).toBeDefined();
@@ -151,10 +155,11 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     expect(last.change.base).not.toBeNull();
     expect(last.change.revision).toBe(first.change.revision);
     expect(added(last.snapshot).length).toBeGreaterThan(0);
-    await settled(c, editor.reader);
-    expect(last.snapshot!.diagnostics).toEqual(c.snapshot()!.diagnostics);
-    expect(session.diagnostics().every((d) => keys(last.snapshot).includes(key(d)))).toBe(true);
+    // Project health's problems as the session reads them, in their order, then the editor's own missing-file and
+    // refused-source findings (none here).
+    expect(last.snapshot!.diagnostics).toEqual(session.diagnostics());
     expect(advised.filter((st) => st === edited)).toHaveLength(1);
+    await settled(c, editor.reader);
   });
 
   it('sends an edit of one page’s content with its advice, worked out at once', async () => {
@@ -171,16 +176,45 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
           } as EditOperation
         ]
       },
-      { opening: c.snapshot()!.workspaceKey }
+      { opening: opening(c) }
     );
     expect(r.ok).toBe(true);
     const edited = session.state;
-    await settled(c, editor.reader);
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
     const sent = editor.sent.slice(from).filter((s) => s.state === edited);
     expect(sent.length).toBeGreaterThan(0);
-    expect(sent[0].advised).toBe(1);
-    expect(sent[0].snapshot!.diagnostics).toEqual(c.snapshot()!.diagnostics);
+    // Every copy of it sent has its advice, worked out once before the first.
+    for (const each of sent) expect(each.advised).toBe(1);
+    expect(sent[0].snapshot!.diagnostics).toEqual(session.diagnostics());
     expect(advised.filter((st) => st === edited)).toHaveLength(1);
+    await settled(c, editor.reader);
+  });
+
+  it('works an edit’s advice out on the next turn when the theme packs were loaded again before it', async () => {
+    const { c, session, editor } = await openProject();
+    registerPacks([...listThemes()]);
+    const from = editor.sent.length;
+    const r = await c.apply(
+      {
+        operations: [
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'page', id: session.state.site.homePageId },
+            ...textOnHome(session.state),
+            value: 'Words under new packs'
+          } as EditOperation
+        ]
+      },
+      { opening: opening(c) }
+    );
+    expect(r.ok).toBe(true);
+    const edited = session.state;
+    // Every document is checked against the packs loaded now: not while the edit is sent.
+    await vi.waitFor(() => expect(editor.sent.slice(from).filter((s) => s.state === edited && s.advised === 1).length).toBeGreaterThan(0));
+    const sent = editor.sent.slice(from).filter((s) => s.state === edited);
+    expect(sent[0].advised).toBe(0);
+    expect(sent.at(-1)!.snapshot!.diagnostics).toEqual(session.diagnostics());
+    await settled(c, editor.reader);
   });
 
   it('works nothing out for an editor that has gone, and sends the advice to the next one', async () => {
@@ -193,7 +227,7 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
         c.forgetEditorCopy();
       }
     };
-    const r = await c.apply({ operations: [addPage()] }, { opening: c.snapshot()!.workspaceKey });
+    const r = await c.apply({ operations: [addPage()] }, { opening: opening(c) });
     expect(r.ok).toBe(true);
     const edited = session.state;
     for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -214,8 +248,10 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     const { c, session, editor } = await openProject();
     const samples = (snap: ProjectSnapshot | null) => (snap?.diagnostics ?? []).filter((d) => d.code.startsWith('SAMPLE_'));
     const shown = samples(editor.reader.snapshot);
-    expect(shown.length).toBeGreaterThan(0);
-    const kept = new Set(shown.map(keptSampleKey));
+    expect(shown.length).toBeGreaterThan(1);
+    // Half of them kept as they are; the rest still shown, from the advice before and the new state's alike.
+    const kept = new Set(shown.slice(0, Math.ceil(shown.length / 2)).map(keptSampleKey));
+    const left = shown.map(keptSampleKey).filter((k) => !kept.has(k));
     const lifecycle = partOf<{ workspaceKey: string; saveLocalState(state: object, key: string): void }>(c, 'lifecycle');
     let keptAt = -1;
     editor.onSend = (sent) => {
@@ -232,7 +268,11 @@ describe('Project health’s advice and the editor’s copy of an edit (#4292)',
     const since = editor.sent.slice(keptAt);
     expect(since.length).toBeGreaterThan(1);
     expect(since[0].advised).toBe(0);
-    for (const sent of since) expect(samples(sent.snapshot).filter((d) => kept.has(keptSampleKey(d)))).toEqual([]);
+    for (const sent of since) {
+      const keys = samples(sent.snapshot).map(keptSampleKey);
+      expect(keys.filter((k) => kept.has(k))).toEqual([]);
+      expect(keys).toEqual(expect.arrayContaining(left));
+    }
     expect(advised.filter((st) => st === session.state)).toHaveLength(1);
     await settled(c, editor.reader);
   });

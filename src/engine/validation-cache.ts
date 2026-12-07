@@ -107,7 +107,8 @@ function sameContext(a: ProjectState, b: ProjectState): boolean {
 export class ValidationCache {
   private keepers = new WeakMap<ProjectState, { keeper: Keeper; themes: unknown; context: Context }>();
   private last?: { state: ProjectState; themes: unknown; cards: string; context: Context };
-  private trees = new WeakMap<NodeTree, { context: Context; kept: Map<string, unknown> }>();
+  /** Each tree's parts kept in a context, and whether advice (adviceValidation) was worked out for it there (advised). */
+  private trees = new WeakMap<NodeTree, { context: Context; kept: Map<string, unknown>; advised?: boolean }>();
   /** The parts kept by what they read (Keeper.sharedReading): one each, the last worked out. */
   private readings = new Map<string, Reading>();
   /** Each tree's parts kept by what they read (Keeper.treeReading), under their owner and name. */
@@ -169,15 +170,33 @@ export class ValidationCache {
   }
 
   /**
-   * Whether `b` is validated in the context `a` was (the same theme packs, the same cards broken, and every part of
-   * the project but the pages' trees the same): then a validation of `b` uses again each part a validation of `a`
-   * worked out for a document both hold, and works out only the documents that changed.
+   * Record that the advice of `state` (adviceValidation, with this cache) has been worked out: each of its documents'
+   * parts are kept for the next state validated in the same context (unadvised).
    */
-  shareParts(a: ProjectState, b: ProjectState): boolean {
-    const context = this.keepers.get(a)?.context;
-    if (!context) return false;
-    this.keeper(b);
-    return this.keepers.get(b)?.context === context;
+  advised(state: ProjectState): void {
+    const context = this.keepers.get(state)?.context;
+    if (!context) return;
+    for (const t of allTrees(state)) {
+      const entry = this.trees.get(t.tree);
+      if (entry?.context === context) entry.advised = true;
+    }
+  }
+
+  /**
+   * How many of `state`'s documents a validation of its advice would check afresh (#4292): each one edited since the
+   * advice of a state in its context was worked out, and each one a validation in another context (a save gate's
+   * candidate, the theme packs loaded again) has checked since. Collection layouts, which are never kept, are not counted.
+   */
+  unadvised(state: ProjectState): number {
+    this.keeper(state);
+    const context = this.keepers.get(state)?.context;
+    let count = 0;
+    for (const t of allTrees(state)) {
+      if (t.owner.kind === 'template' || t.owner.kind === 'archive') continue;
+      const entry = this.trees.get(t.tree);
+      if (!entry || entry.context !== context || !entry.advised) count++;
+    }
+    return count;
   }
 
   /**

@@ -2736,8 +2736,8 @@ export class ProjectSession extends EventEmitter {
   documentDiagnostics(state: ProjectState): Diagnostic[] {
     return sessionCommands.documentDiagnostics(this.host, state);
   }
-  adviceReady(since?: ProjectState): AdviceValidation | undefined {
-    return sessionCommands.adviceReady(this.host, since);
+  adviceReady(): AdviceValidation | undefined {
+    return sessionCommands.adviceReady(this.host);
   }
   diagnosticsWith(advice: AdviceValidation): Diagnostic[] {
     return sessionCommands.diagnosticsWith(this.host, advice);
