@@ -86,6 +86,17 @@ export function settleFormKeys(
 }
 
 /**
+ * `rows` rebuilt from `stored` (a change to the form's own field list normalizes every placement's rows, which keeps
+ * only the list's fields), with the placeholder marks the stored rows had, by row ID. Only a stored mark counts: one
+ * sent with a row is never trusted, since settling the keys alone decides them.
+ */
+export function keepPlaceholderMarks(stored: unknown, rows: unknown): void {
+  if (!Array.isArray(stored) || !Array.isArray(rows)) return;
+  const marked = new Set(stored.flatMap((r) => (r && typeof r.id === 'string' && r[PLACEHOLDER_NAME] === true ? [r.id] : [])));
+  for (const r of rows) if (r && typeof r === 'object' && marked.has((r as ListItem).id)) (r as ListItem)[PLACEHOLDER_NAME] = true;
+}
+
+/**
  * The key a label makes on its own, or '' when it has no words. A long label makes it of its first words, short
  * enough to stay a valid name once numbered: cut between characters, composed first so an accent typed as a separate
  * mark stays on its letter.
